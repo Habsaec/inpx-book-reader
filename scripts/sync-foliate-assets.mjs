@@ -67,8 +67,8 @@ if (fs.existsSync(path.join(dest, 'fb2-sections.js'))) {
   const fork = fs.readFileSync(readerFork, 'utf8');
   /* Both halves matter: an import without the call does nothing, and a call without the import
      is a ReferenceError at restore time. */
-  const importsRebucket = /import\s*\{[^}]*\bneedsRebucket\b[^}]*\}\s*from\s*['"][^'"]*fb2-rebucket\.js['"]/.test(fork);
-  const callsRebucket = fork.includes('rebucketAnchor(');
+  const importsRebucket = /import\s*\{[^}]*\bresolveFb2Position\b[^}]*\}\s*from\s*['"][^'"]*fb2-rebucket\.js['"]/.test(fork);
+  const callsRebucket = fork.includes('resolveFb2Position(');
   if (!importsRebucket || !callsRebucket) {
     throw new Error(
       'public/inpx-reader/reader.js must import and call fb2-rebucket.js '

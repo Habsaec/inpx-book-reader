@@ -17,7 +17,7 @@ import { createSuppressionCounter } from '/inpx-reader/reader-shared/suppression
 import { positionForBookFormat } from '/inpx-reader/position-sync.js';
 import { enrichAndroidPositionPayload } from '/inpx-reader/reader-shared/android-position.js';
 import { isStaleExplodedFb2Anchor, isTextAnchorLandingVerified } from '/inpx-reader/reader-shared/text-anchor.js';
-import { needsRebucket, rebucketAnchor } from '/inpx-reader/reader-shared/fb2-rebucket.js';
+import { resolveFb2Position } from '/inpx-reader/reader-shared/fb2-rebucket.js';
 import { createReaderTts, normalizeTtsSettings, TTS_SETTING_DEFAULTS } from '/inpx-reader/reader-shared/reader-tts.js';
 import {
   TAP_ZONE_IDS,
@@ -3219,54 +3219,29 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
   async function restoreFb2ReadingPosition(saved) {
     const fb2Href = String(saved?.fb2Href || '').trim();
     const frac = savedFraction(saved);
-    const sectionIndex = Number(saved?.sectionIndex);
-    const textOffset = Number(saved?.textOffset);
-    const linearCount = (view?.book?.sections || []).filter((s) => s?.linear !== 'no').length;
-    const currentTextLength = Number(
-      view?.renderer?.sectionTextLength ?? view?.lastLocation?.textSectionLength,
-    );
+    const sectionIndex = saved.sectionIndex == null ? NaN : Number(saved.sectionIndex);
+    const textOffset = saved.textOffset == null ? NaN : Number(saved.textOffset);
+    const linearCount = view.book.sections.filter((s) => s.linear !== 'no').length;
     const staleExplodedSection = isStaleExplodedFb2Anchor(saved, {
-      linearCount,
-      currentTextLength,
+      linearCount: view.book.fb2FictionCount ?? linearCount,
+      currentTextLength: Number(view?.renderer?.sectionTextLength ?? view?.lastLocation?.textSectionLength),
     });
-    /* #40, ported from the web reader: a position saved before the body was split into buckets
-       says "offset N into the whole body", but section 0 is now only the first bucket. The quote
-       survives splitting byte for byte, so it is located in the concatenated bucket text; when it
-       cannot be found we fall through to the fraction, which does not depend on the section layout. */
-    let restoreSection = sectionIndex;
-    let restoreOffset = textOffset;
-    if (needsRebucket(saved, linearCount)) {
-      const moved = rebucketAnchor(saved, (view?.book?.sections || []).map((s) => {
-        try { return s?.createDocument?.()?.body?.textContent || ''; } catch { return ''; }
-      }));
-      if (moved) {
-        restoreSection = moved.sectionIndex;
-        restoreOffset = moved.textOffset;
-      } else {
-        restoreSection = Number.NaN;
-      }
-    }
-    /* Verification and the page nudge must judge the translated anchor, not the stale one. */
-    const effectiveSaved = (restoreSection !== sectionIndex || restoreOffset !== textOffset)
-      ? { ...saved, sectionIndex: restoreSection, textOffset: restoreOffset }
-      : saved;
     if (!staleExplodedSection && await tryFastRestorePaginatorPage(saved)) return 'paginatorPage';
     if (
-      saved?.sectionIndex != null
-      && saved?.textOffset != null
-      && Number.isInteger(restoreSection)
-      && restoreSection >= 0
-      && Number.isInteger(restoreOffset)
-      && restoreOffset >= 0
+      saved?.textOffset != null
+      && Number.isInteger(sectionIndex)
+      && sectionIndex >= 0
+      && Number.isInteger(textOffset)
+      && textOffset >= 0
       && !staleExplodedSection
       && typeof view?.goToTextAnchor === 'function'
     ) {
       try {
-        await view.goToTextAnchor(restoreSection, restoreOffset, String(saved?.textQuote || ''));
+        await view.goToTextAnchor(sectionIndex, textOffset, String(saved?.textQuote || ''));
         await waitForLayoutSettled(1200);
         if (await tryRestorePaginatorPage(saved)) return 'paginatorPage';
-        if (await nudgeIfLandedOnePageEarly(effectiveSaved)) return 'textAnchor-nudge';
-        if (isTextAnchorLandingVerified(effectiveSaved, view?.lastLocation)) return 'textAnchor';
+        if (await nudgeIfLandedOnePageEarly(saved)) return 'textAnchor-nudge';
+        if (isTextAnchorLandingVerified(saved, view?.lastLocation)) return 'textAnchor';
       } catch {
         /* continue with coarse fallbacks */
       }
@@ -3291,7 +3266,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
 
   /**
    * Restore reading position.
-   * @returns {Promise<boolean>} true — после restore нужна доводка saved (paginator/nudge).
+   * @returns {Promise<object|false>} Saved coordinates — после restore нужна доводка saved (paginator/nudge).
    *   false — явный переход (?pos= закладка/заметка): saved settle запрещён.
    */
   async function restoreReadingPosition(saved, urlPos, opts = {}) {
@@ -3347,7 +3322,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     // EPUB converted from the FB2 («Формат скачивания») or the other way round: only the fraction applies.
     const formatSafe = positionForBookFormat(effectiveSaved, isFb2Active());
     if (formatSafe !== effectiveSaved) posLog('restore', { method: 'foreign-format-fraction', fraction: savedFraction(formatSafe) });
-    effectiveSaved = formatSafe;
+    effectiveSaved = isFb2Active() ? resolveFb2Position(formatSafe, view.book) : formatSafe;
     const cfi = String(effectiveSaved.position || '').trim();
     const fb2Href = String(effectiveSaved.fb2Href || '').trim();
     const frac = savedFraction(effectiveSaved);
@@ -3458,7 +3433,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
         posLog('restore', { method: 'fallback-next', ok: false, msg: e instanceof Error ? e.message : String(e) });
       }
     }
-    return true;
+    return effectiveSaved;
   }
 
   /* ===== Auto-mark as read when finished ===== */
@@ -8020,12 +7995,12 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
         await ensurePaginatorContentPage();
         await flushPendingSectionStyles();
       } else {
-        const saved = await loadSavedPosition();
+        const rawSaved = await loadSavedPosition();
         try {
-          const settleFromSaved = await restoreReadingPosition(saved, urlPos);
+          const saved = await restoreReadingPosition(rawSaved, urlPos);
           // При открытии закладки/заметки (?pos=) нельзя дотягивать paginator/nudge
           // к последней позиции чтения — иначе прыжок обратно «куда читали».
-          if (settleFromSaved && saved && view?.lastLocation) {
+          if (saved && view?.lastLocation) {
             // Same-layout reopen can still sit one page early after textAnchor;
             // snap/nudge again once fonts are fully ready. Skip if the fast
             // paginator jump already landed on the saved page.
@@ -8283,7 +8258,8 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     if (!opts?.force && !document.documentElement.classList.contains('is-restoring-position')) return false;
     positionSaveSuppression.begin();
     try {
-      await restoreReadingPosition(saved, null, { ignoreUrl: true });
+      saved = await restoreReadingPosition(saved, null, { ignoreUrl: true });
+      if (!saved) return false;
       if (
         saved.sectionIndex != null
         && saved.textOffset != null
