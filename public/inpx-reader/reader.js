@@ -3606,6 +3606,11 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     clearTimeout(overlayAnnTimer);
     overlayAnnTimer = setTimeout(() => applyAllAnnotations(), 80);
   }
+  window.__READER_RELOAD_BOOKMARKS__ = async function reloadReaderBookmarks() {
+    await loadBookmarks();
+    renderBmTab();
+  };
+
   window.__READER_RELOAD_ANNOTATIONS__ = async function reloadReaderAnnotations() {
     await loadAnnotations();
     applyAllAnnotations();

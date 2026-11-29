@@ -512,3 +512,5 @@ npm run lint
 - [ ] Сообщения об ошибках совпадают
 - [ ] Прогресс чтения синхронизируется
 - [ ] Закладки и заметки синхронизируются
+
+Cross-device reader regression coverage lives in e2e/cross-device-sync.mjs. When the parent supplies newer bookmarks after the iframe loads, bootstrap.js refreshes the open bookmark panel from the merged local store.

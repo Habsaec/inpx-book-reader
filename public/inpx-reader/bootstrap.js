@@ -1348,6 +1348,9 @@ function debugLog(hypothesisId, location, message, data) {
       const before = readReaderData();
       const merged = mergeReaderStores(before, e.data.data);
       writeReaderData(merged, { skipParentNotify: true });
+      if (JSON.stringify(before.bookmarks || []) !== JSON.stringify(merged.bookmarks || [])) {
+        void window.__READER_RELOAD_BOOKMARKS__?.();
+      }
       const beforeAnnSig = (before.annotations || []).map((a) => `${a.id}:${a.cfi}:${a.color || ''}`).join('|');
       const afterAnnSig = (merged.annotations || []).map((a) => `${a.id}:${a.cfi}:${a.color || ''}`).join('|');
       if (beforeAnnSig !== afterAnnSig && typeof window.__READER_RELOAD_ANNOTATIONS__ === 'function') {

@@ -158,9 +158,27 @@ async function main() {
       throw new Error('__READER_LOCAL_INIT__ failed: ' + JSON.stringify(initOk));
     }
 
+    // Open-book sync may finish after the reader has rendered an empty bookmark list.
+    await iframe.locator('#bookmarks-content .bm-empty').waitFor({ state: 'attached' });
+    await page.evaluate(() => {
+      const changedAt = new Date().toISOString();
+      document.getElementById('reader').contentWindow.postMessage({
+        type: 'inpx-reader-seed-store',
+        bookId: 'test-book-1',
+        data: {
+          positionVersion: 4,
+          bookmarksChangedAt: changedAt,
+          bookmarks: [{ id: 1, position: 'epubcfi(/6/2!/4/2)', title: 'Late synced bookmark', createdAt: changedAt }]
+        }
+      }, '*');
+    });
+    await iframe.locator('#bookmarks-content .bm-item-title').filter({ hasText: 'Late synced bookmark' })
+      .waitFor({ state: 'attached', timeout: 5000 });
+
     console.log('OK: книга открылась локально');
     console.log('  - foliate-view отрендерен');
     console.log('  - blob файл:', initOk.bytes, 'байт');
+    console.log('  - закладка появилась после получения данных от приложения');
     process.exitCode = 0;
   } catch (err) {
     console.error('FAIL:', err.message || err);

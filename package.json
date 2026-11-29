@@ -20,7 +20,8 @@
     "lint": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "node scripts/run-e2e.mjs"
+    "test:e2e": "node scripts/run-e2e.mjs",
+    "test:e2e:cross-device": "node e2e/cross-device-sync.mjs"
   },
   "dependencies": {
     "@capacitor-community/sqlite": "^7.0.3",
