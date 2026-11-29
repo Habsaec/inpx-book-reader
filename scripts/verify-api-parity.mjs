@@ -5,6 +5,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import ts from 'typescript';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const serverRoot = path.resolve(root, '../inpx-library-server');
@@ -14,8 +15,6 @@ const clientFile = path.join(root, 'src/lib/inpxClient.ts');
 const agentsFile = path.join(root, 'AGENTS.md');
 
 const ROUTE_RE = /app\.(?:get|post|put|patch|delete)\(\s*(?:\[\s*)?['"`](\/api[^'"`]+)['"`]/g;
-const CLIENT_LITERAL_RE = /['"`](\/api\/[^'"`$]+)['"`]/g;
-const CLIENT_TEMPLATE_RE = /`(\/api\/[^`]+)`/g;
 
 function normalize(p) {
   return p
@@ -53,14 +52,21 @@ function collectServerRoutes() {
 }
 
 function collectClientPaths() {
-  const text = fs.readFileSync(clientFile, 'utf8');
+  const source = ts.createSourceFile(clientFile, fs.readFileSync(clientFile, 'utf8'), ts.ScriptTarget.Latest);
   const paths = new Set();
-  for (const m of text.matchAll(CLIENT_LITERAL_RE)) {
-    if (!m[1].includes('/api/proxy')) paths.add(normalize(m[1]));
+  function visit(node) {
+    let value = '';
+    if (ts.isStringLiteralLike(node)) value = node.text;
+    if (ts.isTemplateExpression(node)) {
+      value = node.templateSpans.reduce(
+        (prefix, span) => prefix + '${value}' + span.literal.text,
+        node.head.text
+      );
+    }
+    if (value.startsWith('/api/') && !value.includes('/api/proxy')) paths.add(normalize(value));
+    ts.forEachChild(node, visit);
   }
-  for (const m of text.matchAll(CLIENT_TEMPLATE_RE)) {
-    if (!m[1].includes('/api/proxy')) paths.add(normalize(m[1]));
-  }
+  visit(source);
   return paths;
 }
 
