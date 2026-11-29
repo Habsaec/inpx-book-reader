@@ -56,3 +56,27 @@ for (const relative of sourceFiles) {
 
 console.log('Synced foliate assets from inpx-library-server → public/foliate');
 console.log(`Verified ${sourceFiles.length} Foliate assets; destination contains no orphans`);
+
+// The app reader is a fork and this sync never touches it. Once the upstream engine splits the
+// FB2 body into size-bounded sections (`fb2-sections.js`), a position saved before that split
+// carries `sectionIndex: 0` for the whole body and must be translated through its quote
+// (`fb2-rebucket.js`), otherwise a book opens at the start of the first section. Fail the build
+// instead of shipping that silently.
+const readerFork = path.join(root, 'public/inpx-reader/reader.js');
+if (fs.existsSync(path.join(dest, 'fb2-sections.js'))) {
+  const fork = fs.readFileSync(readerFork, 'utf8');
+  /* Both halves matter: an import without the call does nothing, and a call without the import
+     is a ReferenceError at restore time. */
+  const importsRebucket = /import\s*\{[^}]*\bneedsRebucket\b[^}]*\}\s*from\s*['"][^'"]*fb2-rebucket\.js['"]/.test(fork);
+  const callsRebucket = fork.includes('rebucketAnchor(');
+  if (!importsRebucket || !callsRebucket) {
+    throw new Error(
+      'public/inpx-reader/reader.js must import and call fb2-rebucket.js '
+      + `(import: ${importsRebucket}, call: ${callsRebucket}): the synced foliate splits the FB2 `
+      + 'body into sections, so a pre-split position has to be translated on restore. Port the '
+      + 'call from the server reader (restoreFb2ReadingPosition).'
+    );
+  }
+  console.log('Reader fork imports and calls fb2-rebucket.js — it matches the sectioned engine');
+}
+

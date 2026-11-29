@@ -17,6 +17,7 @@ import { createSuppressionCounter } from '/inpx-reader/reader-shared/suppression
 import { positionForBookFormat } from '/inpx-reader/position-sync.js';
 import { enrichAndroidPositionPayload } from '/inpx-reader/reader-shared/android-position.js';
 import { isStaleExplodedFb2Anchor, isTextAnchorLandingVerified } from '/inpx-reader/reader-shared/text-anchor.js';
+import { needsRebucket, rebucketAnchor } from '/inpx-reader/reader-shared/fb2-rebucket.js';
 import { createReaderTts, normalizeTtsSettings, TTS_SETTING_DEFAULTS } from '/inpx-reader/reader-shared/reader-tts.js';
 import {
   TAP_ZONE_IDS,
@@ -2000,26 +2001,56 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
       const [sStr, kStr] = String(t.href).split('#');
       if (kStr != null) { const s = Number(sStr); innerCount[s] = (innerCount[s] || 0) + 1; }
     }
-    const sectionDocs = new Map();
+    /* One pass per section instead of one Range.toString() per TOC entry (ported from the web
+       reader, 74d8017). On a 2500-section book the old shape spent ~40 s here, ~22 s building
+       those strings and ~66 s in GC before the first page was drawn: every entry serialized the
+       whole text before its marker, so the cost was quadratic in the book size.
+       The offsets must stay identical to `String(range.toString()).replace(/[\t\n\f\r ]+/g, ' ')
+       .trim().length`, hence the incremental whitespace collapse: a run counts as one space, a
+       leading or trailing run counts as none. */
+    const sectionOffsets = new Map();
+    const isFb2Space = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\f' || c === '\r';
+    const offsetsForSection = (sectionIndex) => {
+      const cached = sectionOffsets.get(sectionIndex);
+      if (cached) return cached;
+      const found = new Map();
+      sectionOffsets.set(sectionIndex, found);
+      try {
+        const doc = sections[sectionIndex]?.createDocument?.();
+        if (!doc || !doc.body) return found;
+        const walker = doc.createTreeWalker(doc.body, 1 /* SHOW_ELEMENT */ | 4 /* SHOW_TEXT */);
+        let out = '';
+        let pendingSpace = false;
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (node.nodeType === 1) {
+            const raw = node.getAttribute?.('data-foliate-id');
+            if (raw != null) {
+              const id = Number(raw);
+              if (!found.has(id)) found.set(id, out.length);
+            }
+            continue;
+          }
+          if (node.nodeType !== 3) continue;
+          const data = String(node.data || '');
+          for (let i = 0; i < data.length;) {
+            if (isFb2Space(data[i])) {
+              if (out.length) pendingSpace = true;
+              i++;
+              continue;
+            }
+            let j = i;
+            while (j < data.length && !isFb2Space(data[j])) j++;
+            if (pendingSpace) { out += ' '; pendingSpace = false; }
+            out += data.slice(i, j);
+            i = j;
+          }
+        }
+      } catch { /* a section that cannot be parsed has no offsets */ }
+      return found;
+    };
     const textOffsetFor = (sectionIndex, fragmentIndex) => {
       if (fragmentIndex == null) return 0;
-      try {
-        let doc = sectionDocs.get(sectionIndex);
-        if (!doc) {
-          doc = sections[sectionIndex]?.createDocument?.();
-          if (!doc) return null;
-          sectionDocs.set(sectionIndex, doc);
-        }
-        const marker = [...doc.querySelectorAll('[data-foliate-id]')]
-          .find((el) => Number(el.getAttribute('data-foliate-id')) === fragmentIndex);
-        if (!marker || !doc.body) return null;
-        const prefix = doc.createRange();
-        prefix.setStart(doc.body, 0);
-        prefix.setEndBefore(marker);
-        return String(prefix.toString() || '').replace(/[\t\n\f\r ]+/g, ' ').trim().length;
-      } catch {
-        return null;
-      }
+      return offsetsForSection(sectionIndex).get(Number(fragmentIndex)) ?? null;
     };
     return fb2FlatToc.map((t) => {
       let label = '';
@@ -3198,23 +3229,44 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
       linearCount,
       currentTextLength,
     });
+    /* #40, ported from the web reader: a position saved before the body was split into buckets
+       says "offset N into the whole body", but section 0 is now only the first bucket. The quote
+       survives splitting byte for byte, so it is located in the concatenated bucket text; when it
+       cannot be found we fall through to the fraction, which does not depend on the section layout. */
+    let restoreSection = sectionIndex;
+    let restoreOffset = textOffset;
+    if (needsRebucket(saved, linearCount)) {
+      const moved = rebucketAnchor(saved, (view?.book?.sections || []).map((s) => {
+        try { return s?.createDocument?.()?.body?.textContent || ''; } catch { return ''; }
+      }));
+      if (moved) {
+        restoreSection = moved.sectionIndex;
+        restoreOffset = moved.textOffset;
+      } else {
+        restoreSection = Number.NaN;
+      }
+    }
+    /* Verification and the page nudge must judge the translated anchor, not the stale one. */
+    const effectiveSaved = (restoreSection !== sectionIndex || restoreOffset !== textOffset)
+      ? { ...saved, sectionIndex: restoreSection, textOffset: restoreOffset }
+      : saved;
     if (!staleExplodedSection && await tryFastRestorePaginatorPage(saved)) return 'paginatorPage';
     if (
       saved?.sectionIndex != null
       && saved?.textOffset != null
-      && Number.isInteger(sectionIndex)
-      && sectionIndex >= 0
-      && Number.isInteger(textOffset)
-      && textOffset >= 0
+      && Number.isInteger(restoreSection)
+      && restoreSection >= 0
+      && Number.isInteger(restoreOffset)
+      && restoreOffset >= 0
       && !staleExplodedSection
       && typeof view?.goToTextAnchor === 'function'
     ) {
       try {
-        await view.goToTextAnchor(sectionIndex, textOffset, String(saved?.textQuote || ''));
+        await view.goToTextAnchor(restoreSection, restoreOffset, String(saved?.textQuote || ''));
         await waitForLayoutSettled(1200);
         if (await tryRestorePaginatorPage(saved)) return 'paginatorPage';
-        if (await nudgeIfLandedOnePageEarly(saved)) return 'textAnchor-nudge';
-        if (isTextAnchorLandingVerified(saved, view?.lastLocation)) return 'textAnchor';
+        if (await nudgeIfLandedOnePageEarly(effectiveSaved)) return 'textAnchor-nudge';
+        if (isTextAnchorLandingVerified(effectiveSaved, view?.lastLocation)) return 'textAnchor';
       } catch {
         /* continue with coarse fallbacks */
       }

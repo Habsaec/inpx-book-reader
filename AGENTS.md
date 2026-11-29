@@ -155,7 +155,7 @@ Cursor rules: `.cursor/rules/android-only.mdc`, `.cursor/rules/unified-ecosystem
 | `fraction` | Основной якорь — из Foliate `loc.fraction`, **не** % по оглавлению |
 | `progress` | Процент для UI, вычисляется из `fraction` |
 | `fb2Href` | Грубый fallback FB2 (`раздел` или `раздел#блок`); не отменяет различие точных `fraction` |
-| `textOffset` / `textQuote` / `textSectionLength` | Точный, независимый от вёрстки FB2-якорь внутри `sectionIndex`; имеет приоритет над `fraction` и `fb2Href` |
+| `textOffset` / `textQuote` / `textSectionLength` | Точный, независимый от вёрстки FB2-якорь внутри `sectionIndex`; имеет приоритет над `fraction` и `fb2Href`. **`sectionIndex` — номер секции тела, а тело FB2 с сервера режется на куски по 220 КБ** (`public/foliate/fb2-sections.js` в серверном репозитории, приезжает сюда через `sync-foliate-assets.mjs`): маленькая книга — одна секция (0), большая — несколько. Якорь, сохранённый до нарезки, нёс `sectionIndex: 0` для всего тела и переводится на нужную секцию по `textQuote` (`public/inpx-reader/reader-shared/fb2-rebucket.js`, порт серверного `fb2-rebucket.js`, вызывается в `restoreFb2ReadingPosition`); если цитата не находится — откат на `fraction`. Якорь KOSync приходит с `sectionIndex: null` и переводится так же |
 | `position` | CFI / paginator для EPUB; для FB2 пустой при наличии `fb2Href` |
 | `positionVersion` | Версия координат; при миграции `< 4` FB2/FBZ сбрасывают все координаты, EPUB сохраняет только CFI |
 | `revision` / `baseRevision` | Серверный CAS: запись принимается только от известной текущей ревизии; конфликт `409` уходит в диалог |
