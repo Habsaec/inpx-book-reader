@@ -106,6 +106,8 @@ interface MyBooksTabProps {
   onUpdateReaderBookmark?: (bookId: string, bmId: number, title: string) => void | Promise<void>;
   onGoCatalog?: () => void;
   onGoProfile?: () => void;
+  /** Back destination when a collection is opened from profile statistics. */
+  onReturnToProfile?: () => void;
   onOpenQueue?: () => void;
   /** Когда false — вкладка скрыта, но смонтирована (сохраняем seg / оверлеи). */
   isTabActive?: boolean;
@@ -163,6 +165,7 @@ export default function MyBooksTab({
   onUpdateReaderBookmark,
   onGoCatalog,
   onGoProfile,
+  onReturnToProfile,
   onOpenQueue,
   isTabActive = true,
   libraryRootEpoch = 0,
@@ -289,7 +292,8 @@ export default function MyBooksTab({
     setActiveShelfKey(null);
     setSmartPage(1);
     setNewShelfOpen(false);
-  }, []);
+    onReturnToProfile?.();
+  }, [onReturnToProfile]);
 
   // The tab stays mounted and keeps its section, so «load when the section changes» alone showed
   // a list as it was at the first visit: reload when the section comes on screen again and when
@@ -539,7 +543,7 @@ export default function MyBooksTab({
     };
   }, [seg, activeShelf, activeShelfKey, loadShelfBooks, shelfRevision, onAuthExpired, sectionRetry, smartPage, smartRequestedPageSize, serverConfig]);
 
-  const drilledIn = isTabActive && !wide && collectionOpen;
+  const drilledIn = isTabActive && collectionOpen && (!wide || Boolean(onReturnToProfile));
   usePageTitle(inShelfDrilldown ? activeShelfName ?? t('myBooksTab.shelf') : LIBRARY_SEG_LABELS[seg], closeCollection, drilledIn);
   useOverlayBackHandler(drilledIn, closeCollection);
 

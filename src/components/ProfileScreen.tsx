@@ -1,7 +1,7 @@
 import React from 'react';
 import { ChevronRight, Users } from 'lucide-react';
 import { theme } from '../lib/appTheme';
-import { InpxProfile } from '../lib/inpxClient';
+import type { InpxProfile, YearReviewBook } from '../lib/inpxClient';
 import { ServerConfig } from '../types';
 import SyncSettingsTab from './SyncSettingsTab';
 import type { AppAppearance, AppColorSource } from '../lib/serverTheme';
@@ -49,6 +49,10 @@ interface ProfileScreenProps {
   rootEpoch?: number;
   /** Stat tiles open the matching «Мои книги» collection. */
   onOpenLibrary?: (seg: LibrarySeg) => void;
+  onOpenBook: (book: YearReviewBook) => void;
+  onOpenAuthor: (name: string) => void;
+  onOpenGenre: (code: string) => void;
+  onOpenSeries: (name: string) => void;
   onAuthExpired?: () => void;
 }
 
@@ -109,6 +113,10 @@ export default function ProfileScreen({
   isTabActive = true,
   rootEpoch = 0,
   onOpenLibrary,
+  onOpenBook,
+  onOpenAuthor,
+  onOpenGenre,
+  onOpenSeries,
   onAuthExpired,
 }: ProfileScreenProps) {
   const username = profile?.user?.username?.trim() || serverConfig.username?.trim() || '';
@@ -255,6 +263,12 @@ export default function ProfileScreen({
           storageDirectory={storageDirectory}
           refreshKey={(isTabActive ? 1 : 0) + rootEpoch * 2 + (stats.readBooksCount || 0) * 1000}
           onAuthExpired={onAuthExpired}
+          onOpenBook={onOpenBook}
+          onOpenAuthor={onOpenAuthor}
+          onOpenGenre={onOpenGenre}
+          onOpenSeries={onOpenSeries}
+          onOpenRead={onOpenLibrary && (() => onOpenLibrary('read'))}
+          onOpenReading={onOpenLibrary && (() => onOpenLibrary('reading'))}
         />
       ) : null}
       {error && isOnline && !loading ? (

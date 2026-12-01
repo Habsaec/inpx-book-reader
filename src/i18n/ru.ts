@@ -847,6 +847,8 @@ export const ru = {
   'yearReview.topSeries': 'Серии года',
   'yearReview.emptyTitle': 'В {{year}} году прочитанных книг пока нет',
   'yearReview.emptyText': 'Книга попадает в итоги, когда вы дочитываете её или отмечаете «Прочитано».',
+  'yearReview.emptyAction': 'Продолжить чтение',
+  'yearReview.openRead': 'Открыть прочитанное',
   'bookActions.deleteFilesMessage.one': 'Файлы {{n}} книги будут удалены с устройства. Прогресс, закладки, заметки и полки сохранятся.',
   'bookActions.deleteFilesMessage.few': 'Файлы {{n}} книг будут удалены с устройства. Прогресс, закладки, заметки и полки сохранятся.',
   'bookActions.deleteFilesMessage.many': 'Файлы {{n}} книг будут удалены с устройства. Прогресс, закладки, заметки и полки сохранятся.',

@@ -217,6 +217,7 @@ export default function App() {
   const [profileRootEpoch, setProfileRootEpoch] = React.useState(0);
   /** Profile stat tile → open this «Мои книги» collection. */
   const [libraryOpenRequest, setLibraryOpenRequest] = React.useState<{ seg: LibrarySeg; n: number; folderId?: string } | null>(null);
+  const [libraryReturnToProfile, setLibraryReturnToProfile] = React.useState(false);
   /** Bumped when the header status icon opens connection settings. */
   const [connectionFocusEpoch, setConnectionFocusEpoch] = React.useState(0);
   /** Bumped by «Обновить» in the new-version snackbar — scroll Profile to the update block. */
@@ -304,6 +305,7 @@ export default function App() {
   const [ttsAutostart, setTtsAutostart] = React.useState<{ bookId: string; token: number } | null>(null);
 
   const handleTabChange = React.useCallback((tab: AppTab) => {
+    setLibraryReturnToProfile(false);
     // Leaving Catalog abandons drill-down/return stack so re-entry is a clean root.
     if (tab !== 'catalog') {
       setCatalogPendingSearch(null);
@@ -334,6 +336,12 @@ export default function App() {
     setLauncherAppsOpen(false);
     setActiveTab(tab);
   }, [activeTab, clearCatalogDrilldown]);
+
+  const handleOpenProfileCollection = (seg: LibrarySeg) => {
+    handleTabChange('library');
+    setLibraryReturnToProfile(true);
+    setLibraryOpenRequest((prev) => ({ seg, n: (prev?.n ?? 0) + 1 }));
+  };
   activeTabRef.current = activeTab;
   goHomeTabRef.current = () => handleTabChange('home');
 
@@ -1738,6 +1746,7 @@ export default function App() {
               onReorderShelves={isOnline ? handleReorderShelves : undefined}
               onGoCatalog={handleOpenCatalogRoot}
               onGoProfile={() => handleTabChange('profile')}
+              onReturnToProfile={libraryReturnToProfile ? () => handleTabChange('profile') : undefined}
               onOpenQueue={openQueueSheet}
               localReaderAnnotations={localReaderAnnotations}
               localReaderBookmarks={localReaderBookmarks}
@@ -1786,10 +1795,11 @@ export default function App() {
               updateFocusEpoch={updateFocusEpoch}
               isTabActive={activeTab === 'profile' && !activeReader}
               rootEpoch={profileRootEpoch}
-              onOpenLibrary={(seg) => {
-                handleTabChange('library');
-                setLibraryOpenRequest((prev) => ({ seg, n: (prev?.n ?? 0) + 1 }));
-              }}
+              onOpenBook={(book) => openBookDetailsExclusive(mapServerBook(book, serverConfig))}
+              onOpenAuthor={handleOpenAuthorFromBook}
+              onOpenGenre={handleOpenGenreFromBook}
+              onOpenSeries={handleOpenSeriesFromBook}
+              onOpenLibrary={handleOpenProfileCollection}
             />
           </TabScreenPanel>
           <NextInSeriesSheet

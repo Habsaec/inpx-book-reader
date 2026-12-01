@@ -845,6 +845,8 @@ export const en: Record<EnKey, string> = {
   'yearReview.topSeries': 'Series of the year',
   'yearReview.emptyTitle': 'No books read in {{year}} yet',
   'yearReview.emptyText': 'A book counts once you finish it or mark it «Read».',
+  'yearReview.emptyAction': 'Continue reading',
+  'yearReview.openRead': 'Open read books',
   'bookActions.deleteFilesMessage.one': 'The file of {{n}} book will be deleted from the device. Progress, bookmarks, notes and shelves stay.',
   'bookActions.deleteFilesMessage.other': 'The files of {{n}} books will be deleted from the device. Progress, bookmarks, notes and shelves stay.',
   'localBookFileVerification.aBook': 'book',

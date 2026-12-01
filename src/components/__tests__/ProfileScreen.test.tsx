@@ -6,7 +6,8 @@ import ProfileScreen from '../ProfileScreen';
 import { SnackbarProvider } from '../../ui/Snackbar';
 import { DialogProvider } from '../../ui/Dialog';
 import type { ServerConfig } from '../../types';
-import type { InpxProfile } from '../../lib/inpxClient';
+import * as inpxClient from '../../lib/inpxClient';
+import type { InpxProfile, YearReview } from '../../lib/inpxClient';
 
 const profile: InpxProfile = {
   user: { username: 'Habsaec', role: 'admin' },
@@ -58,6 +59,10 @@ function renderSettings(overrides: Partial<React.ComponentProps<typeof ProfileSc
         einkDetected={false}
         localBookCount={46}
         localInProgressCount={3}
+        onOpenBook={vi.fn()}
+        onOpenAuthor={vi.fn()}
+        onOpenGenre={vi.fn()}
+        onOpenSeries={vi.fn()}
         {...overrides}
       />
     </SnackbarProvider>
@@ -67,6 +72,7 @@ function renderSettings(overrides: Partial<React.ComponentProps<typeof ProfileSc
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
 });
 
 describe('ProfileScreen', () => {
@@ -123,6 +129,59 @@ describe('ProfileScreen', () => {
     renderSettings({ profile, loading: false, onOpenLibrary });
     fireEvent.click(screen.getByRole('button', { name: /34\s*Прочитано/ }));
     expect(onOpenLibrary).toHaveBeenCalledWith('read');
+  });
+
+  it('opens books, catalog pages and the read list from the year review', async () => {
+    const year = new Date().getFullYear();
+    const first = { id: '1:11', title: 'Первый роман', authors: 'Иванов,Иван' };
+    const last = { id: '1:12', title: 'Последний роман', authors: 'Иванов,Иван' };
+    const favorite = { id: '1:13', title: 'Лучший роман', authors: 'Иванов,Иван' };
+    const review: YearReview = {
+      year, allTime: false, total: 4, goal: 0, byMonth: Array(12).fill(0), busiestMonth: null,
+      byYear: [], busiestYear: null, first, last, favorite, covers: [first, last, favorite],
+      topAuthors: [{ name: 'иванов иван', displayName: 'Иванов Иван', count: 3 }],
+      topGenres: [{ name: 'sf_space', displayName: 'Космос', count: 3 }],
+      topSeries: [{ name: 'цикл', displayName: 'Цикл', count: 3 }],
+      ratedCount: 1, averageRating: 5, years: [year, year - 1],
+    };
+    const fetchReview = vi.spyOn(inpxClient, 'fetchYearReview').mockImplementation(async (_config, selected) =>
+      selected === 'all'
+        ? { ...review, year: 'all', allTime: true, byYear: [{ year: year - 1, count: 5 }], busiestYear: year - 1 }
+        : { ...review, year: selected ?? year },
+    );
+    const actions = { onOpenBook: vi.fn(), onOpenAuthor: vi.fn(), onOpenGenre: vi.fn(), onOpenSeries: vi.fn(), onOpenLibrary: vi.fn() };
+    renderSettings({ profile, loading: false, ...actions });
+
+    fireEvent.click(await screen.findByRole('button', { name: first.title }));
+    fireEvent.click(screen.getByRole('button', { name: /Первая книга года.*Первый роман/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Последняя прочитанная.*Последний роман/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Ваша любимая.*Лучший роман/ }));
+    expect(actions.onOpenBook.mock.calls).toEqual([[first], [first], [last], [favorite]]);
+
+    fireEvent.click(screen.getByRole('button', { name: /^Иванов Иван/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Космос/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Цикл/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Открыть прочитанное' }));
+    expect(actions.onOpenAuthor).toHaveBeenCalledWith('иванов иван');
+    expect(actions.onOpenGenre).toHaveBeenCalledWith('sf_space');
+    expect(actions.onOpenSeries).toHaveBeenCalledWith('цикл');
+    expect(actions.onOpenLibrary).toHaveBeenCalledWith('read');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Всё время' }));
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(`Самый читающий год.*${year - 1}`) }));
+    expect(fetchReview).toHaveBeenLastCalledWith(serverConfig, year - 1);
+    expect(await screen.findByText(`Итоги ${year - 1} года`)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Всё время' }));
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${year - 1}:`) }));
+    expect(await screen.findByText(`Итоги ${year - 1} года`)).toBeTruthy();
+
+    fetchReview.mockResolvedValue({
+      ...review, year: 'all', allTime: true, total: 0, covers: [], byYear: [], years: [],
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Всё время' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Продолжить чтение' }));
+    expect(actions.onOpenLibrary).toHaveBeenLastCalledWith('reading');
   });
 
   it('keeps a zero bookmark count visible', () => {
