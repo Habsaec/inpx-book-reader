@@ -5,6 +5,7 @@ describe('isReaderNativeBridgeMethod', () => {
   it('allows iframe TTS and front-light methods', () => {
     expect(isReaderNativeBridgeMethod('speak')).toBe(true);
     expect(isReaderNativeBridgeMethod('getVoices')).toBe(true);
+    expect(isReaderNativeBridgeMethod('openTtsBackgroundSettings')).toBe(true);
     expect(isReaderNativeBridgeMethod('setBrightness')).toBe(true);
   });
 

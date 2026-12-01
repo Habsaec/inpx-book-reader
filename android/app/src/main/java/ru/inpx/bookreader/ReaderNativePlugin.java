@@ -6,8 +6,12 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Insets;
 import android.os.Build;
+import android.os.PowerManager;
+import android.provider.Settings;
+import android.net.Uri;
 import android.speech.tts.Voice;
 import android.util.Base64;
+import android.util.Log;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
@@ -35,12 +39,26 @@ public class ReaderNativePlugin extends Plugin {
     private static volatile boolean volumeKeysCaptureEnabled = false;
 
     public static boolean isVolumeKeysCaptureEnabled() {
-        return volumeKeysCaptureEnabled;
+        ReaderNativePlugin plugin = instance;
+        return volumeKeysCaptureEnabled && !TtsMediaState.snapshot().active
+            && (plugin == null || !plugin.ttsManager.isSessionActive());
     }
 
     /** Native teardown path when WebView/plugin may not run JS cleanup. */
     public static void resetVolumeKeysCapture() {
         volumeKeysCaptureEnabled = false;
+    }
+
+    static void setTtsBackgroundPlayback(boolean playing) {
+        ReaderNativePlugin plugin = instance;
+        if (plugin == null || plugin.getActivity() == null) return;
+        plugin.getActivity().runOnUiThread(() -> {
+            if (plugin.getBridge() == null) return;
+            WebView webView = plugin.getBridge().getWebView();
+            if (webView instanceof ReaderCapacitorWebView) {
+                ((ReaderCapacitorWebView) webView).setTtsPlaybackActive(playing);
+            }
+        });
     }
     private final ExecutorService coverExecutor = Executors.newSingleThreadExecutor();
 
@@ -543,11 +561,14 @@ public class ReaderNativePlugin extends Plugin {
         ttsManager.ensureSystemDefault(() -> {
             JSArray voices = new JSArray();
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                Voice defaultVoice = ttsManager.isReady() ? ttsManager.getTts().getDefaultVoice() : null;
                 for (Voice voice : ttsManager.listVoices()) {
                     JSObject item = new JSObject();
                     item.put("name", voice.getName());
                     item.put("lang", voice.getLocale() != null ? voice.getLocale().toLanguageTag() : "");
                     item.put("uri", voice.getName());
+                    item.put("localService", !voice.isNetworkConnectionRequired());
+                    item.put("default", voice.equals(defaultVoice));
                     voices.put(item);
                 }
             } else {
@@ -609,7 +630,11 @@ public class ReaderNativePlugin extends Plugin {
 
     @PluginMethod
     public void stopTts(PluginCall call) {
-        ttsManager.stop();
+        if (Boolean.TRUE.equals(call.getBoolean("keepSession", false)) && TtsMediaState.snapshot().active) {
+            ttsManager.cancelSpeech();
+        } else {
+            ttsManager.stop();
+        }
         call.resolve();
     }
 
@@ -631,6 +656,30 @@ public class ReaderNativePlugin extends Plugin {
         ret.put("speaking", ttsManager.isSpeaking());
         ret.put("paused", ttsManager.isPaused());
         call.resolve(ret);
+    }
+
+    /** A user-requested shortcut for phones whose battery manager stops TTS. */
+    @PluginMethod
+    public void openTtsBackgroundSettings(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            PowerManager pm = (PowerManager) getContext().getSystemService(android.content.Context.POWER_SERVICE);
+            String pkg = getContext().getPackageName();
+            Intent details = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg));
+            Intent intent = pm != null && !pm.isIgnoringBatteryOptimizations(pkg)
+                ? new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + pkg))
+                : details;
+            try {
+                getActivity().startActivity(intent);
+                call.resolve();
+            } catch (RuntimeException first) {
+                try {
+                    getActivity().startActivity(details);
+                    call.resolve();
+                } catch (RuntimeException second) {
+                    call.reject("Cannot open Android settings", second);
+                }
+            }
+        });
     }
 
     /**
@@ -656,18 +705,22 @@ public class ReaderNativePlugin extends Plugin {
         TtsMediaState.setSleepEndsAt(active ? sleepEndsAt : 0L);
 
         if (!active) {
-            Intent stop = new Intent(getContext(), TtsForegroundService.class);
-            getContext().stopService(stop);
+            ttsManager.stop();
             call.resolve();
             return;
         }
 
         Intent refresh = new Intent(getContext(), TtsForegroundService.class);
         refresh.setAction(TtsForegroundService.ACTION_REFRESH);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            getContext().startForegroundService(refresh);
-        } else {
-            getContext().startService(refresh);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                getContext().startForegroundService(refresh);
+            } else {
+                getContext().startService(refresh);
+            }
+        } catch (RuntimeException e) {
+            call.reject("Cannot start read aloud in the background", e);
+            return;
         }
 
         if (coverBase64 != null && !coverBase64.trim().isEmpty()) {
@@ -730,10 +783,14 @@ public class ReaderNativePlugin extends Plugin {
     private void refreshTtsForeground() {
         Intent refresh = new Intent(getContext(), TtsForegroundService.class);
         refresh.setAction(TtsForegroundService.ACTION_REFRESH);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            getContext().startForegroundService(refresh);
-        } else {
-            getContext().startService(refresh);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                getContext().startForegroundService(refresh);
+            } else {
+                getContext().startService(refresh);
+            }
+        } catch (RuntimeException e) {
+            Log.w("InpxTts", "Cannot refresh playback service", e);
         }
     }
 

@@ -75,7 +75,7 @@ To change the server later: **Profile → Connection**.
 
 **My books.** Reading, want to read, finished, ratings, favorites, shelves and smart shelves, all bookmarks and notes. Yearly goal and stats in the profile.
 
-**Reading.** FB2, FB2.ZIP and EPUB from the downloaded file, no network needed. Themes, fonts, margins, line spacing, pages or scrolling, configurable tap zones. Bookmarks and color-coded notes. Read aloud (TTS): a player with paragraph and sentence navigation, speed, pitch, sleep timer, sentence and word highlighting; controls in the notification shade and on the lock screen.
+**Reading.** FB2, FB2.ZIP and EPUB from the downloaded file, no network needed. Themes, fonts, margins, line spacing, pages or scrolling, configurable tap zones. Bookmarks and color-coded notes. Read aloud (TTS): voice selection in the player, paragraph and sentence navigation, speed, pitch, sleep timer, sentence and word highlighting; controls in the notification shade and on the lock screen. During read aloud (including pause), volume keys adjust media volume. Reading continues with the screen off; online voices require a connection. A speech error pauses at the failed sentence so you can change voice and resume.
 
 **Sync.** Position, bookmarks, notes and «finished» marks are shared with the web reader and other devices. If the book is being read elsewhere, the app asks where to continue — no silent «jumps». Offline changes are queued and sent to the server later.
 

@@ -1,6 +1,8 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
 export interface ReaderVoice {
+  localService?: boolean;
+  default?: boolean;
   name: string;
   lang: string;
   uri: string;
@@ -69,10 +71,11 @@ interface ReaderNativePlugin {
   speak(options: { text: string; utteranceId?: string; rate?: number; pitch?: number; lang?: string; voice?: string; volume?: number; queue?: boolean }): Promise<void>;
   /** Sleep timer: accelerometer while enabled; movement arrives in the reader iframe as the `ttsMotion` event. */
   setMotionWatch(options: { enabled: boolean; threshold?: number; spanMs?: number }): Promise<{ active: boolean }>;
-  stopTts(): Promise<void>;
+  stopTts(options?: { keepSession?: boolean }): Promise<void>;
   pauseTts(): Promise<void>;
   resumeTts(): Promise<void>;
   getTtsState(): Promise<{ speaking: boolean; paused: boolean }>;
+  openTtsBackgroundSettings(): Promise<void>;
   updateTtsMediaSession(options: {
     title?: string;
     artist?: string;
@@ -124,6 +127,7 @@ export const READER_NATIVE_BRIDGE_METHODS = [
   'pauseTts',
   'resumeTts',
   'getTtsState',
+  'openTtsBackgroundSettings',
   'updateTtsMediaSession',
   'setMotionWatch',
 ] as const satisfies ReadonlyArray<keyof ReaderNativePlugin>;

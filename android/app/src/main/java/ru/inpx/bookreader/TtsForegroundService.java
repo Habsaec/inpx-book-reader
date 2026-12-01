@@ -7,6 +7,7 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.media.AudioManager;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
@@ -43,6 +44,7 @@ public class TtsForegroundService extends Service {
             wakeLock.setReferenceCounted(false);
         }
         mediaSession = new MediaSessionCompat(this, "inpx-reader-tts");
+        mediaSession.setPlaybackToLocal(AudioManager.STREAM_MUSIC);
         mediaSession.setCallback(new MediaSessionCompat.Callback() {
             @Override
             public void onPlay() {
@@ -70,6 +72,10 @@ public class TtsForegroundService extends Service {
             }
         });
         mediaSession.setActive(true);
+        // Even a quick start → cancel must fulfil startForegroundService's
+        // contract. Publish before onStartCommand can decide to stop an idle
+        // session; otherwise Android can kill the entire reader on its timeout.
+        publishSessionAndNotification(TtsMediaState.snapshot());
     }
 
     @Override
@@ -115,7 +121,6 @@ public class TtsForegroundService extends Service {
             snap = TtsMediaState.snapshot();
         }
 
-        acquireWakeLock();
         publishSessionAndNotification(snap);
         return START_NOT_STICKY;
     }
@@ -153,6 +158,10 @@ public class TtsForegroundService extends Service {
 
     private void publishSessionAndNotification(TtsMediaState.Snapshot snap) {
         if (mediaSession == null) return;
+        // Renew on each playback refresh, rather than silently losing the lock
+        // four hours after the session began. A paused player needs no CPU lock.
+        releaseWakeLock();
+        if (snap.playing) acquireWakeLock();
 
         String title = snap.title != null && !snap.title.isEmpty() ? snap.title : UiLocale.str(this, R.string.tts_title);
         String artist = snap.artist != null ? snap.artist : "";

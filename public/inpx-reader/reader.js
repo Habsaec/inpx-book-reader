@@ -4631,6 +4631,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
   }
 
   function handleVolumePageTurn(direction) {
+    if (ttsChainActive) return;
     let mapped = direction === 'next' ? 'next' : 'prev';
     if (S.volumeKeys === 'inverted') {
       mapped = mapped === 'next' ? 'prev' : 'next';
@@ -5180,7 +5181,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
       hideSelMenu();
       activeSel = null;
       initReaderMediaSessionHandlers();
-      setChromeVisible(true);
+      setChromeVisible(false);
     },
     onSpeechStart: () => { void startTtsKeepalivePlayback(); },
     canAdvance: ttsCanAdvanceAfterUtterance,
@@ -5208,6 +5209,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
         setTimeout(resolve, 400);
       })),
     voiceHint: rt('app.voiceHint'),
+    openBackgroundSettings: () => window.__INPX_NATIVE?.openTtsBackgroundSettings?.(),
     onSleepChange: onTtsSleepChange,
     onStateChange: ({ active, paused }) => {
       ttsChainActive = active;

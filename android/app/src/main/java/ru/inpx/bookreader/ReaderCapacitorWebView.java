@@ -12,9 +12,30 @@ public class ReaderCapacitorWebView extends CapacitorWebView {
 
     private static volatile boolean systemTextSelectionMenuEnabled = true;
     private static ActionMode dummyActionMode;
+    private boolean ttsPlaybackActive;
+    private int actualWindowVisibility = View.VISIBLE;
 
     public ReaderCapacitorWebView(Context context, AttributeSet attrs) {
         super(context, attrs);
+    }
+
+    /**
+     * The speech queue lives in the reader iframe. A foreground service/wakelock
+     * protects the app process, but Chromium still suspends an invisible WebView
+     * after the screen goes off. Keep this WebView running only during playback,
+     * including chapter loads; restore its real visibility on pause/stop.
+     * This does not turn the screen on or hold a screen wakelock.
+     */
+    public void setTtsPlaybackActive(boolean active) {
+        if (ttsPlaybackActive == active) return;
+        ttsPlaybackActive = active;
+        super.onWindowVisibilityChanged(active ? View.VISIBLE : actualWindowVisibility);
+    }
+
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        actualWindowVisibility = visibility;
+        super.onWindowVisibilityChanged(ttsPlaybackActive ? View.VISIBLE : visibility);
     }
 
     public static void setSystemTextSelectionMenuEnabled(boolean enabled) {

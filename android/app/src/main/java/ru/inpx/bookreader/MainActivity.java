@@ -3,6 +3,7 @@ package ru.inpx.bookreader;
 import android.content.Intent;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
+import android.media.AudioManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -79,6 +80,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(LauncherHomePlugin.class);
         registerPlugin(SleepScreenPlugin.class);
         super.onCreate(savedInstanceState);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
         lightSwipe = new FrontLightSwipe(this, lightSwipeHost);
         installWebViewFileChooser();
         installRenderProcessRecovery();
@@ -278,14 +280,14 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (event.getAction() == KeyEvent.ACTION_DOWN && ReaderNativePlugin.isVolumeKeysCaptureEnabled()) {
+        if (ReaderNativePlugin.isVolumeKeysCaptureEnabled()) {
             int keyCode = event.getKeyCode();
             if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
-                dispatchVolumePageTurn("next");
+                if (event.getAction() == KeyEvent.ACTION_DOWN) dispatchVolumePageTurn("next");
                 return true;
             }
             if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
-                dispatchVolumePageTurn("prev");
+                if (event.getAction() == KeyEvent.ACTION_DOWN) dispatchVolumePageTurn("prev");
                 return true;
             }
         }

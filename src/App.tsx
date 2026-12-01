@@ -164,6 +164,10 @@ function shelvesEqual(a: Shelf[], b: Shelf[]): boolean {
 export default function App() {
   const snackbar = useSnackbar();
   const [activeTab, setActiveTab] = React.useState<AppTab>('home');
+  const [hasOpenedCatalog, setHasOpenedCatalog] = React.useState(false);
+  React.useEffect(() => {
+    if (activeTab === 'catalog') setHasOpenedCatalog(true);
+  }, [activeTab]);
   const [nextSeriesResult, setNextSeriesResult] = React.useState<NextInSeriesResult | null>(null);
   const [readerNextInSeries, setReaderNextInSeries] = React.useState<{
     bookId: string;
@@ -1639,6 +1643,7 @@ export default function App() {
             />
           </TabScreenPanel>
 
+          {(activeTab === 'catalog' || hasOpenedCatalog) && (
           <TabScreenPanel active={activeTab === 'catalog'}>
             <React.Suspense fallback={<div className="flex-1 px-5 py-4"><BookListSkeleton count={8} /></div>}>
               <CatalogTab
@@ -1692,6 +1697,7 @@ export default function App() {
               />
             </React.Suspense>
           </TabScreenPanel>
+          )}
 
           <TabScreenPanel active={activeTab === 'library'}>
             <MyBooksTab

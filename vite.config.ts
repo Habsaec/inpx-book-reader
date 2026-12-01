@@ -31,6 +31,8 @@ export default defineConfig(() => {
   return {
     base: './',
     plugins: [react(), tailwindcss(), unwrapCssLayersPlugin()],
+    // Only the SPA entry needs dependency discovery. Android builds contain copies of bundled HTML.
+    optimizeDeps: { entries: ['index.html'] },
     build: {
       outDir: 'dist',
       emptyOutDir: true,
@@ -40,7 +42,6 @@ export default defineConfig(() => {
             if (id.includes('node_modules/motion')) return 'motion';
             if (id.includes('node_modules/lucide-react')) return 'icons';
             if (id.includes('node_modules/react-dom') || id.includes('node_modules/react/')) return 'react-vendor';
-            if (id.includes('/src/components/CatalogTab')) return 'catalog';
             if (id.includes('/src/components/FoliateReader')) return 'reader';
           },
         },

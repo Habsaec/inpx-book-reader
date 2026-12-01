@@ -236,7 +236,7 @@
     "app.volumeBack": "Vol+ back",
     "app.volumeForward": "Vol+ forward",
     "app.volumeKeys": "Volume keys",
-    "app.volumeKeysHint": "Turn pages with the volume keys (Android). Brightness — swipe at the left edge.",
+    "app.volumeKeysHint": "Volume keys turn pages. During read aloud, including when paused, they adjust audio volume. Brightness — swipe at the left edge.",
     "app.warmth": "Warmth {{raw}}/{{max}}",
     "app.weight": "Weight",
     "app.weightBold": "Bold",

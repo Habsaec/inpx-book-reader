@@ -69,8 +69,8 @@
     speak(opts) {
       return postNative('speak', opts);
     },
-    stopTts() {
-      return postNative('stopTts', {});
+    stopTts(options) {
+      return postNative('stopTts', options || {});
     },
     pauseTts() {
       return postNative('pauseTts', {});
@@ -80,6 +80,9 @@
     },
     getTtsState() {
       return postNative('getTtsState', {});
+    },
+    openTtsBackgroundSettings() {
+      return postNative('openTtsBackgroundSettings', {});
     },
     updateTtsMediaSession(opts) {
       return postNative('updateTtsMediaSession', opts || {});
@@ -142,8 +145,8 @@
         name: v.name,
         lang: v.lang,
         voiceURI: v.uri || v.name,
-        localService: true,
-        default: false,
+        localService: v.localService !== false,
+        default: Boolean(v.default),
       }));
       window.dispatchEvent(new Event('voiceschanged'));
       return voicesCache.slice();
@@ -161,6 +164,10 @@
       if (typeof u.onerror === 'function') u.onerror({ error: err });
     } else if (typeof u.onend === 'function') {
       u.onend();
+    }
+    // Voice previews have no player session to publish an explicit Stop.
+    if (!queue.size && !document.body.classList.contains('reader-tts-active')) {
+      nativeApi.stopTts().catch(() => {});
     }
   }
 
@@ -193,7 +200,7 @@
     cancel() {
       queue.clear();
       paused = false;
-      nativeApi.stopTts().catch(() => {});
+      nativeApi.stopTts({ keepSession: document.body.classList.contains('reader-tts-active') }).catch(() => {});
     },
     /** TtsPlaybackManager pauses the whole queue and replays it on resume. */
     pause() {

@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "shots",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["vite", "--config", "scripts/shots/reader/vite.config.ts"],
+      "port": 4179,
+      "url": "http://127.0.0.1:4179"
+    }
+  ]
+}

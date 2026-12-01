@@ -11,6 +11,7 @@ import android.provider.Settings;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
+import android.util.Log;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -167,6 +168,9 @@ public final class TtsPlaybackManager implements TextToSpeech.OnInitListener {
                     public void onStart(String utteranceId) {
                         handler.post(() -> {
                             if (paused) return;
+                            synchronized (pending) {
+                                if (!pending.containsKey(utteranceId)) return;
+                            }
                             speaking = true;
                             emitEvent("ttsStart", utteranceId);
                         });
@@ -192,8 +196,16 @@ public final class TtsPlaybackManager implements TextToSpeech.OnInitListener {
                     }
 
                     @Override
+                    public void onError(String utteranceId, int errorCode) {
+                        Log.w("InpxTts", "Speech engine error: " + errorCode);
+                        onError(utteranceId);
+                    }
+
+                    @Override
                     public void onStop(String utteranceId, boolean interrupted) {
-                        handler.post(() -> finishUtterance(utteranceId, interrupted ? "ttsEnd" : null));
+                        // Our pause/stop already retained or cleared pending. Any other
+                        // interruption is a failure, never proof the sentence was read.
+                        handler.post(() -> finishUtterance(utteranceId, "ttsError"));
                     }
                 });
             }
@@ -213,7 +225,7 @@ public final class TtsPlaybackManager implements TextToSpeech.OnInitListener {
         if (paused) return;
         boolean empty;
         synchronized (pending) {
-            pending.remove(utteranceId);
+            if (pending.remove(utteranceId) == null) return;
             empty = pending.isEmpty();
         }
         speaking = !empty;
@@ -224,9 +236,15 @@ public final class TtsPlaybackManager implements TextToSpeech.OnInitListener {
     /** @param queueAdd true — после уже отданных фраз (QUEUE_ADD), false — вместо них (QUEUE_FLUSH) */
     public void speak(String text, String utteranceId, float speechRate, float speechPitch, String voice, String lang, float speechVolume, boolean queueAdd) {
         if (text == null || text.trim().isEmpty()) return;
+        final String id = utteranceId != null ? utteranceId : ("u" + System.currentTimeMillis());
         cancelPendingStopService();
-        startForegroundService();
         sessionActive = true;
+        ReaderNativePlugin.setTtsBackgroundPlayback(true);
+        if (!startForegroundService()) {
+            stop();
+            emitEvent("ttsError", id);
+            return;
+        }
 
         if (speechRate > 0) {
             rate = Math.max(0.5f, Math.min(3f, speechRate));
@@ -243,7 +261,6 @@ public final class TtsPlaybackManager implements TextToSpeech.OnInitListener {
             language = lang;
         }
 
-        final String id = utteranceId != null ? utteranceId : ("u" + System.currentTimeMillis());
         synchronized (pending) {
             if (!queueAdd) pending.clear();
             pending.put(id, new Pending(text, itemVolume));
@@ -251,7 +268,13 @@ public final class TtsPlaybackManager implements TextToSpeech.OnInitListener {
         paused = false;
 
         ensureSystemDefault(() -> {
-            if (!ready || tts == null) return;
+            synchronized (pending) {
+                if (!pending.containsKey(id) || paused) return;
+            }
+            if (!ready || tts == null) {
+                finishUtterance(id, "ttsError");
+                return;
+            }
             applyVoice();
             tts.setSpeechRate(rate);
             tts.setPitch(pitch);
@@ -264,14 +287,19 @@ public final class TtsPlaybackManager implements TextToSpeech.OnInitListener {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             Bundle params = new Bundle();
             params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, itemVolume);
-            tts.speak(text, mode, params, id);
+            if (tts.speak(text, mode, params, id) == TextToSpeech.ERROR) {
+                Log.w("InpxTts", "Speech request rejected by engine");
+                finishUtterance(id, "ttsError");
+            }
         } else {
             tts.speak(text, mode, null);
         }
     }
 
     public void stop() {
+        cancelPendingStopService();
         sessionActive = false;
+        ReaderNativePlugin.setTtsBackgroundPlayback(false);
         paused = false;
         speaking = false;
         synchronized (pending) {
@@ -281,7 +309,23 @@ public final class TtsPlaybackManager implements TextToSpeech.OnInitListener {
             if (tts != null) {
                 tts.stop();
             }
-            stopForegroundService();
+            // A new speak() may already have started another session while
+            // this stop was waiting on the main thread (voice/rate changes).
+            if (!sessionActive) stopForegroundService();
+        });
+    }
+
+    /** Flush a sentence for skip/voice/rate changes without ending the playback
+     * service. Restarting a foreground service from the lock screen is denied
+     * by Android even though the user already started the reading session. */
+    public void cancelSpeech() {
+        paused = false;
+        speaking = false;
+        synchronized (pending) {
+            pending.clear();
+        }
+        handler.post(() -> {
+            if (tts != null) tts.stop();
         });
     }
 
@@ -291,6 +335,7 @@ public final class TtsPlaybackManager implements TextToSpeech.OnInitListener {
             if (pending.isEmpty()) return;
         }
         paused = true;
+        ReaderNativePlugin.setTtsBackgroundPlayback(false);
         speaking = false;
         handler.post(() -> {
             if (tts != null) {
@@ -309,7 +354,13 @@ public final class TtsPlaybackManager implements TextToSpeech.OnInitListener {
         }
         paused = false;
         cancelPendingStopService();
-        startForegroundService();
+        ReaderNativePlugin.setTtsBackgroundPlayback(true);
+        if (!startForegroundService()) {
+            paused = true;
+            ReaderNativePlugin.setTtsBackgroundPlayback(false);
+            for (Map.Entry<String, Pending> e : items) emitEvent("ttsError", e.getKey());
+            return;
+        }
         sessionActive = true;
         ensureSystemDefault(() -> {
             if (!ready || tts == null || paused) return;
@@ -469,13 +520,22 @@ public final class TtsPlaybackManager implements TextToSpeech.OnInitListener {
         utteranceCallback.onEvent(type, utteranceId, start, end);
     }
 
-    private void startForegroundService() {
+    private boolean startForegroundService() {
         Intent intent = new Intent(appContext, TtsForegroundService.class);
         intent.setAction(TtsForegroundService.ACTION_REFRESH);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            appContext.startForegroundService(intent);
-        } else {
-            appContext.startService(intent);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                appContext.startForegroundService(intent);
+            } else {
+                appContext.startService(intent);
+            }
+            return true;
+        } catch (RuntimeException e) {
+            // Android can deny a new playback session if the screen was locked
+            // before the first phrase arrived. Report failure instead of
+            // letting the plugin exception crash the entire reader.
+            Log.w("InpxTts", "Cannot start playback service", e);
+            return false;
         }
     }
 
