@@ -25,6 +25,17 @@ describe('resolveBookDownloadFormat', () => {
     expect(resolveBookDownloadFormat(fb2, 'epub3')).toEqual({ format: 'epub3', ext: 'epub' });
   });
 
+  it('follows the Kobo KEPUB variants as EPUB files', () => {
+    const kobo = { ext: 'fb2', downloadFormats: ['fb2', 'kepub', 'kepub3'] };
+    expect(resolveBookDownloadFormat(kobo, 'kepub')).toEqual({ format: 'kepub', ext: 'epub' });
+    expect(resolveBookDownloadFormat(kobo, 'kepub3')).toEqual({ format: 'kepub3', ext: 'epub' });
+    expect(downloadFormatLabel('kepub3')).toBe('KEPUB3');
+    // KEPUB3 switched off for FB2 books by the admin → fall back to the original file and say so.
+    expect(downloadFormatFallback({ ext: 'fb2', downloadFormats: ['fb2', 'epub2'] }, 'kepub3')).toBe('kepub3');
+    expect(isDownloadFormatOffOnServer('kepub3', ['fb2', 'epub2'])).toBe(true);
+    expect(isDownloadFormatOffOnServer('kepub3', ['fb2', 'epub2', 'kepub3'])).toBe(false);
+  });
+
   it('saves FB2.ZIP as .fb2.zip when the server offers it', () => {
     expect(resolveBookDownloadFormat(fb2, 'fb2zip')).toEqual({ format: 'fb2zip', ext: 'fb2.zip' });
     expect(resolveBookDownloadFormat({ ext: 'fb2', downloadFormats: ['fb2'] }, 'fb2zip')).toBeNull();

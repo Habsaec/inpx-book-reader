@@ -856,6 +856,7 @@ const APP_DOWNLOAD_FORMAT_OPTIONS = [
   ['', t('syncSettingsTab.original')],
   ['epub2', 'EPUB'],
   ['epub3', 'EPUB3'],
+  ['kepub3', 'KEPUB3'],
   ['fb2zip', 'FB2.ZIP'],
 ] as const;
 

@@ -4,7 +4,8 @@ import type { Book } from '../types';
 /**
  * «Формат скачивания» — the account preference shared with the web UI
  * (`/api/preferences.downloadFormat`, '' = original file). The app follows it only for
- * formats its own reader opens: the EPUB family (converted from FB2 by the server's fb2cng) and
+ * formats its own reader opens: the EPUB family (converted from FB2 by the server's fb2cng —
+ * EPUB2 / EPUB3 and the Kobo KEPUB / KEPUB3 variants, all saved as `.epub`) and
  * FB2.ZIP (the same FB2 zipped, 2–4× smaller on the phone; Foliate reads it as FBZ, so the exact
  * reading position is kept). KFX / AZW8 / AZW3 (Kindle formats, AZW3 since fbc 2.0) still download
  * the original file — the FB2 reads better here than a KF8 built from it. A converted EPUB syncs its
@@ -17,10 +18,11 @@ const APP_READABLE_FORMATS: Record<string, string> = {
   epub2: 'epub',
   epub3: 'epub',
   kepub: 'epub',
+  kepub3: 'epub',
   fb2zip: 'fb2.zip',
 };
 
-const FORMAT_LABELS: Record<string, string> = { fb2zip: 'FB2.ZIP', epub2: 'EPUB' };
+const FORMAT_LABELS: Record<string, string> = { fb2zip: 'FB2.ZIP', epub2: 'EPUB', kepub: 'KEPUB', kepub3: 'KEPUB3' };
 
 /** Label of a server format code for messages (`fb2zip` → `FB2.ZIP`). */
 export function downloadFormatLabel(format: string | null | undefined): string {
