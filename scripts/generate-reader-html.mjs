@@ -81,8 +81,15 @@ function buildReaderHtml(lang) {
   // eslint-disable-next-line no-new-func
   const renderReader = new Function(...Object.keys(stubs), `return ${fnSource}`)(...Object.values(stubs));
   // The app fills the title at runtime (reader.js), so the template gets a placeholder that is cut out.
-  let html = renderReader({ book: { id: '', ext: 'fb2' }, details: { title: '__READER_TITLE__' }, user: null, lite: false })
-    .replace(/__READER_TITLE__/g, '');
+  // A signed-in stub: the server's reader template now renders the bookmark/notes chrome only for an
+  // authenticated user (server commit 78ab8d0), and the app is always signed in — without it the
+  // generated page loses the bookmark button, bookmarks/notes tabs and the selection-menu note action.
+  let html = renderReader({
+    book: { id: '', ext: 'fb2' },
+    details: { title: '__READER_TITLE__' },
+    user: { username: 'app', role: 'user' },
+    lite: false,
+  }).replace(/__READER_TITLE__/g, '');
 
   function replaceOnce(pattern, value, what) {
     if (!pattern.test(html)) throw new Error(`generate-reader-html: ${what} not found in the server template`);
@@ -396,8 +403,15 @@ function buildReaderHtml(lang) {
           </div>
         </section>`;
 
-  replaceOnce(/(<div class="panel-body rs-body" data-panel-tab="settings" hidden>)[\s\S]*?(\n {4}<\/div>\n {2}<\/div>\n<\/div>\n)/,
-    `$1${androidSettings}$2`, 'settings panel');
+  /* The server template now opens the navigation panel as `<section class="panel">` (web a11y,
+     server commit e131ba5) and the settings body still emits its closing `</section>` before the
+     panel/overlay `</div>`s — browsers tolerate that with implied end tags, but the app HTML is
+     written to be well-formed: settings-body `</div>`, panel `</section>`, overlay `</div>`. */
+  replaceOnce(
+    /(<div class="panel-body rs-body" data-panel-tab="settings" hidden>)[\s\S]*?(\n {4}<\/section>\n {2}<\/div>\n<\/div>\n)/,
+    `$1${androidSettings}\n    </div>\n  </section>\n</div>\n`,
+    'settings panel',
+  );
 
   /** AlReaderX-пакет: статус, goto, chrome footer — вне settings panel. */
   function injectAlReaderChrome(source) {
@@ -416,7 +430,8 @@ function buildReaderHtml(lang) {
     );
 
     out = out.replace(
-      /(<\/div>\s*\n)(<div class="reader-tts-dock")/,
+      // Quick menu closes with `</nav>` since the server's reader a11y change (was `</div>`).
+      /(<\/(?:nav|div)>\s*)(<div class="reader-tts-dock")/,
       `$1
   <div class="reader-status-strip" id="reader-status-strip" aria-hidden="true">
     <div class="rss-side rss-left">
@@ -471,10 +486,12 @@ function buildReaderHtml(lang) {
 
   html = injectAlReaderChrome(html);
 
+  // The server's reader template wraps the book in `<main id="reader-body">` since the a11y change
+  // (was `<div>`); keep the app's restore veil in front of whichever element the template uses.
   html = html.replace(
-    /<div id="reader-body">/,
+    /<(div|main) id="reader-body">/,
     `<div class="reader-restore-veil" id="reader-restore-veil" hidden></div>
-  <div id="reader-body">`,
+  <$1 id="reader-body">`,
   );
 
   // Полноэкранный wallpaper underlay (Android WebView; создаётся и из reader.js)

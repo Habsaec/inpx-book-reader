@@ -2177,14 +2177,31 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
   function setProgress(pct, tocItem) {
     setProgressFromFraction(pct / 100, tocItem);
   }
-  /** «Глава 3Всякому…» → «Глава 3 Всякому…» */
-  function formatChapterLabel(raw) {
-    let s = '';
+  /**
+   * FB2 <title> может состоять из нескольких <p> (автор + название, «Глава N» + заголовок):
+   * общий конвертер (public/foliate/fb2.js) склеивает их textContent без разделителя —
+   * «Глава 1В Альвидре все спокойно», «Сергей ПлотниковЧумной доктор». Разделяем по границам
+   * «цифра→заглавная» и «строчная→заглавная»; только для FB2-пунктов с якорем (#), которые
+   * строятся из таких многоабзацных title. Порт серверного public/reader.js (fb2TocLabel).
+   */
+  function fb2TocLabel(raw, href) {
+    let text = '';
     try {
-      s = typeof raw === 'string' ? raw : formatLanguageMap(raw);
+      text = typeof raw === 'string' ? raw : formatLanguageMap(raw);
     } catch {
-      s = String(raw || '');
+      text = String(raw || '');
     }
+    text = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!text || !isFb2Active() || !String(href || '').includes('#')) return text;
+    return text
+      .replace(/(\d)([A-ZА-ЯЁ])/g, '$1 \u2014 $2')
+      .replace(/([a-zа-яё])([A-ZА-ЯЁ])/g, '$1 \u2014 $2');
+  }
+
+  /** «Глава 3Всякому…» → «Глава 3 Всякому…» */
+  function formatChapterLabel(raw, href = '') {
+    let s = fb2TocLabel(raw, href);
+    if (!s) return '';
     s = s.replace(/\s+/g, ' ').trim();
     if (!s) return '';
     s = s.replace(
@@ -2205,7 +2222,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
       if (progressText) progressText.textContent = pctDisplay + '%';
     }
     if (tocItem?.label) {
-      const label = formatChapterLabel(tocItem.label);
+      const label = formatChapterLabel(tocItem.label, tocItem.href);
       if (ftChapter) ftChapter.textContent = label;
       if (toolbarChapter) toolbarChapter.textContent = label;
       lastPageInfo.chapterLabel = label;
@@ -3452,7 +3469,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
       ? (saved.fb2Href || loc.cfi || saved.position || '')
       : (loc.cfi || saved.position || '');
     if (!pos) return;
-    const title = loc.tocItem?.label || rtp('readerJs.positionPct', { n: Math.round((loc.fraction ?? 0) * 100) });
+    const title = fb2TocLabel(loc.tocItem?.label, loc.tocItem?.href) || rtp('readerJs.positionPct', { n: Math.round((loc.fraction ?? 0) * 100) });
     api('POST', '/bookmarks', { position: pos, title }).then(r => {
       if (r.ok) {
         postReaderHaptic('medium');
@@ -7653,7 +7670,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
   function buildToc(toc, depth) {
     if (!toc) return;
     for (const item of toc) {
-      tocData.push({ href: item.href, label: (item.label || '').trim(), depth });
+      tocData.push({ href: item.href, label: fb2TocLabel(item.label, item.href), depth });
       if (item.subitems?.length) buildToc(item.subitems, depth + 1);
     }
   }
@@ -7940,7 +7957,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
           const tocItem = loc.tocItem ?? detail.tocItem;
           let chapterTitle = '';
           try {
-            chapterTitle = tocItem?.label ? formatChapterLabel(tocItem.label) : '';
+            chapterTitle = tocItem?.label ? formatChapterLabel(tocItem.label, tocItem.href) : '';
           } catch { /* ignore */ }
           const chapterKey = tocItem?.href || chapterTitle || '';
           if (chapterKey && chapterKey !== lastChapterKey) {

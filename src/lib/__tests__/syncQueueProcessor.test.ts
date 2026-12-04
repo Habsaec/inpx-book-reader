@@ -32,6 +32,7 @@ vi.mock('../inpxClient', () => ({
   toggleFavoriteAuthorApi: vi.fn().mockResolvedValue(true),
   toggleFavoriteSeriesApi: vi.fn().mockResolvedValue(true),
   isAuthError: () => false,
+  isServerBusyError: vi.fn().mockReturnValue(false),
   isUnreachableServerError: vi.fn().mockReturnValue(false),
   ApiError: class ApiError extends Error {
     status: number;
@@ -171,6 +172,30 @@ describe('syncQueueProcessor', () => {
     expect(pending).toHaveLength(1);
     expect(pending[0]?.attempts).toBe(0);
     expect(pending[0]?.bookId).toBe('7');
+  });
+
+  it('does not burn attempts on a transient 503 SERVER_BUSY (retried next cycle)', async () => {
+    const { enqueueSyncOp, getPendingSyncOps, initLocalDb } = await import('../localDb');
+    const inpxClient = await import('../inpxClient');
+    await initLocalDb();
+    await enqueueSyncOp('remove_history', 'book-busy', {});
+    await enqueueSyncOp('remove_history', 'book-after-busy', {});
+    vi.mocked(inpxClient.isUnreachableServerError).mockReturnValue(false);
+    vi.mocked(inpxClient.isServerBusyError).mockReturnValue(true);
+    vi.mocked(inpxClient.deleteReadingHistoryApi).mockReset();
+    vi.mocked(inpxClient.deleteReadingHistoryApi).mockRejectedValue(
+      new inpxClient.ApiError('Server busy, retry later', 503),
+    );
+    const { processSyncQueue } = await import('../syncQueueProcessor');
+    const n = await processSyncQueue({ url: 'http://x', connectionStatus: 'connected' });
+    expect(n).toBe(0);
+    expect(inpxClient.deleteReadingHistoryApi).toHaveBeenCalledTimes(1);
+    const pending = await getPendingSyncOps();
+    expect(pending).toHaveLength(2);
+    expect(pending.every((op) => op.attempts === 0)).toBe(true);
+    // Leave the shared mocks clean for the tests that run after this one.
+    vi.mocked(inpxClient.isServerBusyError).mockReturnValue(false);
+    vi.mocked(inpxClient.deleteReadingHistoryApi).mockReset();
   });
 
   it('stops processing when server is unreachable', async () => {

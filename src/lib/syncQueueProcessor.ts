@@ -8,6 +8,7 @@ import {
   fetchFavorites,
   fetchShelves,
   isAuthError,
+  isServerBusyError,
   isUnreachableServerError,
   removeBookFromServerShelf,
   toggleFavoriteAuthorApi,
@@ -309,6 +310,11 @@ async function runSyncQueue(config: ServerConfig): Promise<number> {
     } catch (e) {
       if (isAuthError(e)) throw e;
       if (isUnreachableServerError(e)) break;
+      /* 503 + Retry-After (SQLITE_BUSY, full download/7z queue) is a transient server state, not a
+         bad op: stop this cycle and retry later without spending one of MAX_SYNC_OP_ATTEMPTS.
+         Otherwise a reindex/restore window burns all 8 attempts and the read / favorite / shelf
+         toggle is skipped forever. */
+      if (isServerBusyError(e)) break;
       await incrementSyncOpAttempts(op.id);
     }
   }
