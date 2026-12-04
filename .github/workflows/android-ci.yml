@@ -42,6 +42,11 @@ jobs:
       - name: Unit tests
         run: npm run test
 
+      # Guards MUST run before build:app: build:app re-syncs the shared reader code from the server
+      # sibling checkout first, so it would silently fix that drift instead of failing the build.
+      - name: Verify shared reader code and API parity
+        run: npm run verify:guards
+
       - name: Build web assets
         run: npm run build:app
 

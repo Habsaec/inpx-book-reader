@@ -334,7 +334,12 @@ npm run android:open
 
 # Линтинг типов
 npm run lint
+
+# Guard'ы парности клиент↔сервер (общий код читалки, позиции, API-контракт)
+npm run verify:guards
 ```
+
+`npm run verify:guards` — три zero-dependency проверки: `verify-position-sync` (копии `position-sync.js` / `reader-shared/*` не разошлись с сервером), `verify-reader-position-shadow`, `verify-api-parity` (HTTP-метод+путь каждого вызова из `inpxClient.ts` и из `api()` форка `public/inpx-reader/reader.js`, служебные `/health` и `/download/:id?format=`, b64-перезапись id с control-символами, реестр форматов скачивания: `downloadFormatPreference.ts` ↔ серверный `src/download-formats.js` ↔ этот AGENTS.md). CI (`.github/workflows/android-ci.yml`) запускает их **до** `npm run build:app`: build:app сам синкает общий код с сервером и иначе замаскировал бы drift вместо падения сборки.
 
 ## 📱 Android-specific особенности
 
