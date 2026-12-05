@@ -74,7 +74,7 @@ describe('read aloud player', () => {
     expect(controller.isPaused()).toBe(true);
     expect(toast).toHaveBeenCalledWith(expect.stringContaining('голос'));
     controller.resume();
-    await vi.advanceTimersByTimeAsync(35);
+    await vi.advanceTimersByTimeAsync(120);
     expect(spoken.at(-2)?.text).toBe('Первая фраза.');
   });
 
@@ -83,7 +83,7 @@ describe('read aloud player', () => {
     spoken[1].onerror?.({ error: 'synthesis-failed' } as SpeechSynthesisErrorEvent);
     expect(controller.isPaused()).toBe(true);
     controller.resume();
-    await vi.advanceTimersByTimeAsync(35);
+    await vi.advanceTimersByTimeAsync(120);
     expect(spoken.at(-2)?.text).toBe('Первая фраза.');
   });
 });

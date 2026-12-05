@@ -5,7 +5,10 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Bitmap;
 import android.media.AudioManager;
 import android.os.Build;
@@ -14,7 +17,9 @@ import android.os.PowerManager;
 import android.support.v4.media.MediaMetadataCompat;
 import android.support.v4.media.session.MediaSessionCompat;
 import android.support.v4.media.session.PlaybackStateCompat;
+import android.util.Log;
 import androidx.core.app.NotificationCompat;
+import androidx.core.content.ContextCompat;
 import androidx.media.app.NotificationCompat.MediaStyle;
 
 public class TtsForegroundService extends Service {
@@ -33,11 +38,32 @@ public class TtsForegroundService extends Service {
 
     private PowerManager.WakeLock wakeLock;
     private MediaSessionCompat mediaSession;
+    private boolean noisyReceiverRegistered = false;
+
+    /**
+     * Вынули наушники или отключились Bluetooth-наушники: Android рассылает
+     * {@link AudioManager#ACTION_AUDIO_BECOMING_NOISY}. Обычный плеер в этот момент встаёт на
+     * паузу, иначе речь продолжает звучать из динамика телефона на всю комнату. Пауза идёт тем
+     * же путём, что и кнопка в уведомлении, — читалка получает `ttsMediaAction("pause")`.
+     */
+    private final BroadcastReceiver becomingNoisyReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null
+                || !AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())) {
+                return;
+            }
+            TtsPlaybackManager manager = TtsPlaybackManager.getInstance(TtsForegroundService.this);
+            if (!manager.isSessionActive() || manager.isPaused()) return;
+            handleAction(ACTION_PAUSE);
+        }
+    };
 
     @Override
     public void onCreate() {
         super.onCreate();
         createChannel();
+        registerBecomingNoisyReceiver();
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
         if (pm != null) {
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "inpx:reader-tts");
@@ -274,8 +300,34 @@ public class TtsForegroundService extends Service {
         );
     }
 
+    private void registerBecomingNoisyReceiver() {
+        if (noisyReceiverRegistered) return;
+        try {
+            // The broadcast is sent by the system, so NOT_EXPORTED still delivers it and no other
+            // app can pause our playback with a hand-crafted intent.
+            ContextCompat.registerReceiver(
+                this,
+                becomingNoisyReceiver,
+                new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            );
+            noisyReceiverRegistered = true;
+        } catch (Exception e) {
+            Log.w("InpxTts", "becoming-noisy receiver not registered", e);
+        }
+    }
+
+    private void unregisterBecomingNoisyReceiver() {
+        if (!noisyReceiverRegistered) return;
+        noisyReceiverRegistered = false;
+        try {
+            unregisterReceiver(becomingNoisyReceiver);
+        } catch (Exception ignored) { /* already gone */ }
+    }
+
     @Override
     public void onDestroy() {
+        unregisterBecomingNoisyReceiver();
         releaseWakeLock();
         if (mediaSession != null) {
             mediaSession.setActive(false);
