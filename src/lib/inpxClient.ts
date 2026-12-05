@@ -232,7 +232,7 @@ export { CONNECTION_TIMEOUT_MS, API_TIMEOUT_MS };
 export class ApiError extends Error {
   readonly status: number;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, readonly retryAfterMs = 0) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
@@ -245,7 +245,7 @@ export const SERVER_BUSY_MESSAGE = t('inpxClient.theServerIsBusyPreparing');
 const SERVER_BUSY_RETRY_MS = 15_000;
 const SERVER_BUSY_ATTEMPTS = 4;
 
-export function isServerBusyError(err: unknown): boolean {
+export function isServerBusyError(err: unknown): err is ApiError {
   return err instanceof ApiError && err.status === 503;
 }
 
@@ -472,12 +472,23 @@ function messageFromErrorBody(text: string, status: number): string {
   return statusFallbackMessage(status);
 }
 
+function retryAfterMs(response: Response): number {
+  if (response.status !== 503) return 0;
+  const header = response.headers.get('Retry-After')?.trim() || '';
+  if (/^\d+$/.test(header)) {
+    const delay = Number(header) * 1000;
+    if (Number.isSafeInteger(delay)) return delay;
+  }
+  const retryAt = Date.parse(header);
+  return Number.isFinite(retryAt) ? Math.max(0, retryAt - Date.now()) : SERVER_BUSY_RETRY_MS;
+}
+
 async function apiJson<T>(config: ServerConfig, path: string, init: RequestInit = {}): Promise<T> {
   return withTimeoutSignal(API_TIMEOUT_MS, init.signal ?? undefined, async (signal) => {
     const res = await apiFetch(config, path, { ...init, signal });
     if (!res.ok) {
       const text = await res.text().catch(() => '');
-      throw new ApiError(messageFromErrorBody(text, res.status), res.status);
+      throw new ApiError(messageFromErrorBody(text, res.status), res.status, retryAfterMs(res));
     }
     if (res.status === 204) return undefined as T;
     try {
@@ -1510,7 +1521,13 @@ export async function addReaderBookmarkApi(
 }
 
 export async function deleteReaderBookmarkApi(config: ServerConfig, bookId: string, bmId: number): Promise<void> {
-  await apiDelete(config, apiBookPath(bookId, `bookmarks/${bmId}`));
+  try {
+    await apiDelete(config, apiBookPath(bookId, `bookmarks/${bmId}`));
+  } catch (e) {
+    /* DELETE is idempotent: a retried sync whose first 200 was lost finds the row already gone. */
+    if (e instanceof ApiError && e.status === 404) return;
+    throw e;
+  }
 }
 
 export async function patchReaderBookmarkApi(
@@ -1592,7 +1609,13 @@ export async function addReaderAnnotationApi(
 }
 
 export async function deleteReaderAnnotationApi(config: ServerConfig, bookId: string, aid: number): Promise<void> {
-  await apiDelete(config, apiBookPath(bookId, `annotations/${aid}`));
+  try {
+    await apiDelete(config, apiBookPath(bookId, `annotations/${aid}`));
+  } catch (e) {
+    /* Same as the bookmark delete: an already-removed annotation is success, not a retry. */
+    if (e instanceof ApiError && e.status === 404) return;
+    throw e;
+  }
 }
 
 export interface ReaderAnnotationListItem {
@@ -2574,6 +2597,31 @@ export async function revokeDeviceToken(config: ServerConfig, tokenId: string): 
   if (!res.ok && res.status !== 404) {
     throw new Error(t('inpxClient.couldNotRevokeTheDevice', { status: res.status }));
   }
+}
+
+export interface ServerDevice {
+  tokenId: string;
+  deviceName: string;
+  createdAt: string;
+  current: boolean;
+}
+
+/** Devices holding one of the ten signed-in slots (`GET /api/auth/devices`). */
+export async function fetchServerDevices(config: ServerConfig): Promise<{ limit: number; devices: ServerDevice[] }> {
+  const data = await apiJson<{ limit?: number; devices?: ServerDevice[] }>(config, '/api/auth/devices');
+  return {
+    limit: Number(data?.limit) || 0,
+    devices: Array.isArray(data?.devices)
+      ? data.devices
+        .filter((item) => item && typeof item.tokenId === 'string' && item.tokenId)
+        .map((item) => ({
+          tokenId: item.tokenId,
+          deviceName: String(item.deviceName || 'INPX Reader'),
+          createdAt: String(item.createdAt || ''),
+          current: Boolean(item.current),
+        }))
+      : [],
+  };
 }
 
 export interface AppPairingPayload {

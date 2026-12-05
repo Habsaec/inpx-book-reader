@@ -47,11 +47,16 @@ import {
 } from '../../public/inpx-reader/reader-shared/position-revision.js';
 
 function localBookmarksRev(data: OfflineReaderData): string {
-  return data.bookmarksChangedAt || data.updatedAt || SYNC_EPOCH;
+  // Only legacy records with bookmark edits can use the general store timestamp.
+  return data.bookmarksChangedAt
+    || ((data.bookmarks.length || data.deletedBookmarkPositions?.length) ? data.updatedAt : null)
+    || SYNC_EPOCH;
 }
 
 function localAnnotationsRev(data: OfflineReaderData): string {
-  return data.annotationsChangedAt || data.updatedAt || SYNC_EPOCH;
+  return data.annotationsChangedAt
+    || ((data.annotations.length || data.deletedAnnotationCfis?.length) ? data.updatedAt : null)
+    || SYNC_EPOCH;
 }
 
 async function fetchEnrichedServerPosition(
@@ -372,40 +377,6 @@ export async function finalizeReadingPositionSync(
   }
 }
 
-async function deleteAllServerBookmarks(
-  config: ServerConfig,
-  bookId: string,
-  serverBookmarks: Awaited<ReturnType<typeof fetchReaderBookmarks>>,
-): Promise<boolean> {
-  let hadFailures = false;
-  for (const bm of serverBookmarks) {
-    try {
-      await deleteReaderBookmarkApi(config, bookId, bm.id);
-    } catch (e) {
-      if (isAuthError(e)) throw e;
-      hadFailures = true;
-    }
-  }
-  return hadFailures;
-}
-
-async function deleteAllServerAnnotations(
-  config: ServerConfig,
-  bookId: string,
-  serverAnnotations: Awaited<ReturnType<typeof fetchReaderAnnotations>>,
-): Promise<boolean> {
-  let hadFailures = false;
-  for (const ann of serverAnnotations) {
-    try {
-      await deleteReaderAnnotationApi(config, bookId, ann.id);
-    } catch (e) {
-      if (isAuthError(e)) throw e;
-      hadFailures = true;
-    }
-  }
-  return hadFailures;
-}
-
 async function pushLocalBookmarks(
   config: ServerConfig,
   bookId: string,
@@ -432,20 +403,6 @@ async function pushLocalBookmarks(
       remainingTombstones.add(bm.position);
       hadFailures = true;
     }
-  }
-
-  if (
-    next.length === 0 &&
-    serverBookmarks.length > 0 &&
-    deletedPositions.size > 0 &&
-    serverBookmarks.every((bookmark) => deletedPositions.has(bookmark.position))
-  ) {
-    const wipeFailed = await deleteAllServerBookmarks(config, bookId, serverBookmarks);
-    return {
-      bookmarks: next,
-      deletedPositions: wipeFailed ? [...deletedPositions] : [],
-      hadFailures: wipeFailed,
-    };
   }
 
   for (const bm of next) {
@@ -509,20 +466,6 @@ async function pushLocalAnnotations(
       remainingTombstones.add(ann.cfi);
       hadFailures = true;
     }
-  }
-
-  if (
-    next.length === 0 &&
-    serverAnnotations.length > 0 &&
-    deletedCfis.size > 0 &&
-    serverAnnotations.every((annotation) => deletedCfis.has(annotation.cfi))
-  ) {
-    const wipeFailed = await deleteAllServerAnnotations(config, bookId, serverAnnotations);
-    return {
-      annotations: next,
-      deletedCfis: wipeFailed ? [...deletedCfis] : [],
-      hadFailures: wipeFailed,
-    };
   }
 
   for (const ann of next) {
@@ -636,12 +579,14 @@ export async function syncOfflineReaderForBook(
     localBookmarksRev(local),
     syncMeta.bookmarkCount,
     prevBmCount,
+    local.bookmarks.length,
   );
   const serverAnnotationsNewer = isServerCollectionNewer(
     syncMeta.annotationsRev,
     localAnnotationsRev(local),
     syncMeta.annotationCount,
     prevAnnCount,
+    local.annotations.length,
   );
 
   let bookmarks = [...local.bookmarks];

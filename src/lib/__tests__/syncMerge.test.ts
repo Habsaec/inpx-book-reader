@@ -51,28 +51,28 @@ describe('fileDigest', () => {
 describe('syncMerge', () => {
   it('detects newer server bookmark revision', () => {
     expect(
-      isServerCollectionNewer('2026-01-02T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 2, 2),
+      isServerCollectionNewer('2026-01-02T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 2, 2, 2),
     ).toBe(true);
     expect(
-      isServerCollectionNewer('2026-01-01T00:00:00.000Z', '2026-01-02T00:00:00.000Z', 2, 2),
+      isServerCollectionNewer('2026-01-01T00:00:00.000Z', '2026-01-02T00:00:00.000Z', 2, 2, 2),
     ).toBe(false);
   });
 
   it('pulls a non-empty server collection on first sync without revision metadata', () => {
     expect(
-      isServerCollectionNewer('1970-01-01T00:00:00.000Z', '1970-01-01T00:00:00.000Z', 2, -1),
+      isServerCollectionNewer('1970-01-01T00:00:00.000Z', '1970-01-01T00:00:00.000Z', 2, -1, 0),
     ).toBe(true);
     expect(
-      isServerCollectionNewer('1970-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 2, -1),
+      isServerCollectionNewer('1970-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 2, -1, 1),
     ).toBe(false);
   });
 
   it('does not wipe local bookmarks when empty server is older than local edits', () => {
     expect(
-      isServerCollectionNewer('2026-01-01T00:00:00.000Z', '2026-01-02T00:00:00.000Z', 0, 3),
+      isServerCollectionNewer('2026-01-01T00:00:00.000Z', '2026-01-02T00:00:00.000Z', 0, 3, 3),
     ).toBe(false);
     expect(
-      isServerCollectionNewer('2026-01-02T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 0, 3),
+      isServerCollectionNewer('2026-01-02T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 0, 3, 3),
     ).toBe(true);
   });
 

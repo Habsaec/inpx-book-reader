@@ -452,16 +452,8 @@ function parseJsStringList(text) {
   return m ? [...m[1].matchAll(/'([^']+)'|"([^"]+)"/g)].map((x) => x[1] || x[2]) : [];
 }
 
-function parseJsStringMap(text, name) {
-  const m = new RegExp(`${name}\\s*=\\s*\\{([\\s\\S]*?)\\}`).exec(text);
-  const out = new Map();
-  if (!m) return out;
-  for (const x of m[1].matchAll(/([A-Za-z0-9_]+)\s*:\s*'([^']*)'/g)) out.set(x[1], x[2]);
-  return out;
-}
-
-function parseTsStringMap(text, name) {
-  const m = new RegExp(`${name}\\s*(?::[^=]+)?=\\s*\\{([\\s\\S]*?)\\n\\s*\\};`).exec(text);
+function parseStringMap(text, name) {
+  const m = new RegExp(`\\b${name}\\s*(?::[^=]+)?=\\s*\\{([\\s\\S]*?)\\}`).exec(text);
   const out = new Map();
   if (!m) return out;
   for (const x of m[1].matchAll(/([A-Za-z0-9_]+)\s*:\s*'([^']*)'/g)) out.set(x[1], x[2]);
@@ -477,13 +469,14 @@ function checkDownloadFormats() {
   const serverText = fs.readFileSync(serverFormatsFile, 'utf8');
   const convertible = parseJsStringList(serverText);
   const zipMatch = /FB2_ZIP_FORMAT\s*=\s*'([^']+)'/.exec(serverText);
-  const serverLabels = parseJsStringMap(serverText, 'FORMAT_LABELS');
+  const serverLabels = parseStringMap(serverText, 'FORMAT_LABELS');
   const serverFormats = new Set(['fb2', zipMatch ? zipMatch[1] : 'fb2zip', ...convertible]);
   if (serverFormats.size <= 2) fail('could not read the server download-format list', ['src/download-formats.js FB2_CONVERTIBLE_FORMATS']);
 
   const clientText = fs.readFileSync(formatPrefsFile, 'utf8');
-  const clientReadable = parseTsStringMap(clientText, 'APP_READABLE_FORMATS');
-  const clientLabels = parseTsStringMap(clientText, 'FORMAT_LABELS');
+  const clientReadable = parseStringMap(clientText, 'APP_READABLE_FORMATS');
+  const clientLabels = parseStringMap(clientText, 'FORMAT_LABELS');
+  if (!clientLabels.size || !serverLabels.size) fail('could not read client/server FORMAT_LABELS');
   const optionsText = fs.readFileSync(settingsTabFile, 'utf8');
   const optionsBlock = /APP_DOWNLOAD_FORMAT_OPTIONS\s*=\s*\[([\s\S]*?)\]\s*as const/.exec(optionsText);
   const optionCodes = optionsBlock
@@ -500,6 +493,7 @@ function checkDownloadFormats() {
     if (!serverFormats.has(code)) fail(`client format ${code} is unknown to the server`, ['downloadFormatPreference.ts APP_READABLE_FORMATS vs src/download-formats.js']);
   }
   for (const code of optionCodes) {
+    if (!clientReadable.has(code)) fail(`app download-format option ${code} is not readable by the app`, ['SyncSettingsTab.tsx ↔ downloadFormatPreference.ts']);
     if (!serverFormats.has(code)) fail(`app downloads-format option ${code} is unknown to the server`, ['SyncSettingsTab.tsx APP_DOWNLOAD_FORMAT_OPTIONS']);
   }
   for (const code of docsFormats) {

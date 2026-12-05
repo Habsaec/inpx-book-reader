@@ -48,15 +48,16 @@ export function isServerCollectionNewer(
   localRev: string,
   serverCount: number,
   prevServerCount: number,
+  localCount: number,
 ): boolean {
-  if (parseSyncTs(serverRev) > parseSyncTs(localRev)) return true;
-  if (serverCount > 0 && prevServerCount < 0 && parseSyncTs(localRev) === 0) return true;
+  const serverTime = parseSyncTs(serverRev);
+  const localTime = parseSyncTs(localRev);
+  if (serverTime > localTime) return true;
+  if (serverCount > 0 && prevServerCount < 0 && localTime === 0) return true;
+  // Recover a collection whose revision was stored before its missing entries arrived.
+  if (serverTime === localTime && serverCount > localCount) return true;
   // Empty server wipe is only authoritative when the server rev is at least as new as local.
-  return (
-    serverCount === 0
-    && prevServerCount > 0
-    && parseSyncTs(serverRev) >= parseSyncTs(localRev)
-  );
+  return serverCount === 0 && prevServerCount > 0 && serverTime === localTime;
 }
 
 export const CROSS_DEVICE_POSITION_MESSAGE =

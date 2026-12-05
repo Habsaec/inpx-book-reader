@@ -34,7 +34,7 @@ import {
 } from '../lib/libraryFolders';
 import { insecureHttpWarning, serverHostLabel } from '../lib/serverUrl';
 import { clearServerCredentials } from '../lib/secureServerConfig';
-import { parsePairingQrPayload, redeemPairingCode, saveUserPreferences } from '../lib/inpxClient';
+import { parsePairingQrPayload, redeemPairingCode, saveUserPreferences, fetchServerDevices, revokeDeviceToken, type ServerDevice } from '../lib/inpxClient';
 import {
   downloadFormatLabel,
   isAppReadableDownloadFormat,
@@ -170,6 +170,9 @@ export default function SyncSettingsTab({
   const [pickingFolder, setPickingFolder] = React.useState(false);
   const [forgetting, setForgetting] = React.useState(false);
   const [scanning, setScanning] = React.useState(false);
+  const [devices, setDevices] = React.useState<ServerDevice[]>([]);
+  const [deviceLimit, setDeviceLimit] = React.useState(0);
+  const [revokingDevice, setRevokingDevice] = React.useState('');
   const authActionGen = React.useRef(0);
   const { viewMode: homeViewMode, setViewMode: setHomeViewMode } = useCatalogViewMode('home');
   const { viewMode: booksViewMode, setViewMode: setBooksViewMode } = useCatalogViewMode('books');
@@ -198,6 +201,49 @@ export default function SyncSettingsTab({
   const themeTextMuted = theme.textMuted;
 
   const httpWarning = insecureHttpWarning(serverConfig.url);
+
+  /* The ten device slots are server-side; show them so a lost reader can be unlinked. */
+  React.useEffect(() => {
+    if (!connected) {
+      setDevices([]);
+      return undefined;
+    }
+    let cancelled = false;
+    void fetchServerDevices(serverConfig)
+      .then((result) => {
+        if (cancelled) return;
+        setDevices(result.devices);
+        setDeviceLimit(result.limit);
+      })
+      .catch(() => { /* the account summary still works offline */ });
+    return () => { cancelled = true; };
+  }, [connected, serverConfig.url, serverConfig.username, serverConfig.deviceToken]);
+
+  const handleRevokeDevice = async (device: ServerDevice) => {
+    if (revokingDevice) return;
+    const accepted = await dialog.confirm({
+      title: t('syncSettingsTab.unlinkDevice'),
+      message: t('syncSettingsTab.unlinkDeviceConfirm'),
+      confirmLabel: t('syncSettingsTab.unlinkDevice'),
+      cancelLabel: t('common.cancel'),
+      destructive: true,
+    });
+    if (!accepted) return;
+    setRevokingDevice(device.tokenId);
+    try {
+      await revokeDeviceToken(serverConfig, device.tokenId);
+      setDevices((previous) => previous.filter((item) => item.tokenId !== device.tokenId));
+      snackbar.show(t('syncSettingsTab.deviceUnlinked'), undefined, 'success');
+    } catch (error) {
+      snackbar.show(
+        error instanceof Error ? error.message : t('syncSettingsTab.couldNotUnlinkTheDevice'),
+        undefined,
+        'error',
+      );
+    } finally {
+      setRevokingDevice('');
+    }
+  };
 
   const handlePickFolder = async () => {
     setPickingFolder(true);
@@ -441,6 +487,42 @@ export default function SyncSettingsTab({
                 <p className={`mt-2 ${textStyles.caption} ${themeTextMuted}`}>{t('common.server')}</p>
                 <p className={`${textStyles.body} ${theme.text} break-all`}>{serverConfig.url}</p>
               </div>
+              {devices.length > 0 ? (
+                <div className={`p-4 ${radii.lg} ${theme.card} space-y-2`}>
+                  <div>
+                    <p className={`${textStyles.bodyBold} ${theme.text}`}>{t('syncSettingsTab.devices')}</p>
+                    <p className={`${textStyles.caption} ${themeTextMuted}`}>
+                      {t('syncSettingsTab.devicesHint', { limit: deviceLimit || 10 })}
+                    </p>
+                  </div>
+                  {devices.map((device) => (
+                    <div key={device.tokenId} className={`flex items-center justify-between gap-3 pt-2 border-t ${theme.divider}`}>
+                      <div className="min-w-0">
+                        <p className={`${textStyles.body} ${theme.text} truncate`}>
+                          {device.deviceName}
+                          {device.current ? ` · ${t('syncSettingsTab.thisDevice')}` : ''}
+                        </p>
+                        {device.createdAt ? (
+                          <p className={`${textStyles.caption} ${themeTextMuted}`}>
+                            {new Date(device.createdAt).toLocaleDateString(getLocale())}
+                          </p>
+                        ) : null}
+                      </div>
+                      {!device.current ? (
+                        <Button
+                          variant="ghost"
+                          className="!text-[var(--app-danger)]"
+                          onClick={() => void handleRevokeDevice(device)}
+                          loading={revokingDevice === device.tokenId}
+                          disabled={Boolean(revokingDevice)}
+                        >
+                          {t('syncSettingsTab.unlinkDevice')}
+                        </Button>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              ) : null}
               <Button fullWidth variant="secondary" onClick={() => setEditingAccount(true)}>
                 {t('syncSettingsTab.changeTheServerOrAccount')}
               </Button>

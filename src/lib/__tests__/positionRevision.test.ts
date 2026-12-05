@@ -29,6 +29,9 @@ vi.mock('../inpxClient', async (importOriginal) => {
 });
 
 import {
+  ApiError,
+  deleteReaderAnnotationApi,
+  deleteReaderBookmarkApi,
   fetchReaderAnnotations,
   fetchReaderBookmarks,
   fetchReadingPosition,
@@ -44,6 +47,7 @@ import {
   syncPositionOnBookOpen,
 } from '../offlineSync';
 import type { ServerConfig } from '../../types';
+import { summarizeReaderSyncPending } from '../syncStats';
 
 const config: ServerConfig = {
   url: 'http://test/',
@@ -87,9 +91,82 @@ describe('revision/CAS position sync', () => {
     vi.mocked(saveReadingPosition).mockReset();
     vi.mocked(fetchReaderBookmarks).mockReset();
     vi.mocked(fetchReaderAnnotations).mockReset();
+    vi.mocked(deleteReaderBookmarkApi).mockReset();
+    vi.mocked(deleteReaderAnnotationApi).mockReset();
     vi.mocked(fetchReaderBookmarks).mockResolvedValue([]);
     vi.mocked(fetchReaderAnnotations).mockResolvedValue([]);
     vi.mocked(fetchReaderBookSyncMeta).mockResolvedValue(null);
+  });
+
+  it.each([false, true])('pulls missing web bookmarks and notes after saving the position (previously skipped: %s)', async (previouslySkipped) => {
+    const bookId = 'book-1';
+    const revision = '2026-07-12T10:00:00.000Z';
+    writeOfflineReaderData(bookId, localPosition(previouslySkipped ? {
+      bookmarksChangedAt: revision,
+      annotationsChangedAt: revision,
+      serverBookmarksRev: revision,
+      serverAnnotationsRev: revision,
+      serverBookmarkCount: 1,
+      serverAnnotationCount: 1,
+    } : {}));
+    vi.mocked(fetchReadingPosition).mockResolvedValue(serverPosition());
+    vi.mocked(fetchReaderBookSyncMeta).mockResolvedValue({
+      positionRevision: 3,
+      positionUpdatedAt: null,
+      bookmarksRev: revision,
+      annotationsRev: revision,
+      bookmarkCount: 1,
+      annotationCount: 1,
+    });
+    const bookmark = { id: 7, position: 'chapter-2', title: 'Bookmark' };
+    const annotation = { id: 8, cfi: 'epubcfi(/6/4)', text: 'Text', note: '', color: 'yellow' };
+    vi.mocked(fetchReaderBookmarks).mockResolvedValue([bookmark]);
+    vi.mocked(fetchReaderAnnotations).mockResolvedValue([annotation]);
+
+    await syncOfflineReaderForBook(config, bookId, undefined, { skipPosition: true });
+
+    expect(readOfflineReaderData(bookId)).toMatchObject({
+      bookmarks: [bookmark],
+      annotations: [annotation],
+    });
+  });
+
+  it('retries deletion of the last offline bookmark and annotation after a 503', async () => {
+    const bookId = 'book-1';
+    const deletedPosition = 'chapter-2';
+    const deletedCfi = 'epubcfi(/6/4)';
+    const localStamp = '2026-07-12T10:00:00.000Z';
+    writeOfflineReaderData(bookId, localPosition({
+      bookmarksChangedAt: localStamp,
+      annotationsChangedAt: localStamp,
+      deletedBookmarkPositions: [deletedPosition],
+      deletedAnnotationCfis: [deletedCfi],
+    }));
+    vi.mocked(fetchReadingPosition).mockResolvedValue(serverPosition());
+    vi.mocked(fetchReaderBookSyncMeta).mockResolvedValue({
+      positionRevision: 3,
+      positionUpdatedAt: null,
+      bookmarksRev: '2026-07-12T11:00:00.000Z',
+      annotationsRev: '2026-07-12T11:00:00.000Z',
+      bookmarkCount: 1,
+      annotationCount: 1,
+    });
+    vi.mocked(fetchReaderBookmarks).mockResolvedValue([{ id: 7, position: deletedPosition, title: 'Bookmark' }]);
+    vi.mocked(fetchReaderAnnotations).mockResolvedValue([{ id: 8, cfi: deletedCfi, text: 'Text', note: '', color: 'yellow' }]);
+    vi.mocked(deleteReaderBookmarkApi).mockRejectedValueOnce(new ApiError('busy', 503));
+    vi.mocked(deleteReaderAnnotationApi).mockRejectedValueOnce(new ApiError('busy', 503));
+
+    await syncOfflineReaderForBook(config, bookId, undefined, { skipPosition: true });
+    expect(readOfflineReaderData(bookId)).toMatchObject({
+      bookmarks: [], annotations: [],
+      deletedBookmarkPositions: [deletedPosition], deletedAnnotationCfis: [deletedCfi],
+    });
+    expect(summarizeReaderSyncPending([bookId])).toMatchObject({ bookmarkBooks: 1, annotationBooks: 1 });
+
+    await syncOfflineReaderForBook(config, bookId, undefined, { skipPosition: true });
+    expect(vi.mocked(deleteReaderBookmarkApi)).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(deleteReaderAnnotationApi)).toHaveBeenCalledTimes(2);
+    expect(readOfflineReaderData(bookId)).toMatchObject({ deletedBookmarkPositions: [], deletedAnnotationCfis: [] });
   });
 
   it('prompts for a newer differing server revision when local is clean but meaningful', async () => {

@@ -37,15 +37,14 @@ function hasPendingPosition(bookId: string): boolean {
 
 function hasPendingBookmarks(bookId: string): boolean {
   const data = readOfflineReaderData(bookId);
+  if (data.deletedBookmarkPositions?.length) return true;
   if (!data.bookmarksChangedAt) return false;
-  const deletes = data.deletedBookmarkPositions?.length ?? 0;
   if (!data.serverBookmarksRev) {
-    return data.bookmarks.length > 0 || deletes > 0;
+    return data.bookmarks.length > 0;
   }
   // После sync счётки совпали, а rev на клиенте мог остаться «грязным» (EPOCH vs ISO).
   if (
-    deletes === 0
-    && data.serverBookmarkCount != null
+    data.serverBookmarkCount != null
     && data.serverBookmarkCount >= 0
     && data.serverBookmarkCount === data.bookmarks.length
   ) {
@@ -56,14 +55,13 @@ function hasPendingBookmarks(bookId: string): boolean {
 
 function hasPendingAnnotations(bookId: string): boolean {
   const data = readOfflineReaderData(bookId);
+  if (data.deletedAnnotationCfis?.length) return true;
   if (!data.annotationsChangedAt) return false;
-  const deletes = data.deletedAnnotationCfis?.length ?? 0;
   if (!data.serverAnnotationsRev) {
-    return data.annotations.length > 0 || deletes > 0;
+    return data.annotations.length > 0;
   }
   if (
-    deletes === 0
-    && data.serverAnnotationCount != null
+    data.serverAnnotationCount != null
     && data.serverAnnotationCount >= 0
     && data.serverAnnotationCount === data.annotations.length
   ) {

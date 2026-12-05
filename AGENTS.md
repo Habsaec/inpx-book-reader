@@ -75,8 +75,9 @@ Cursor rules: `.cursor/rules/android-only.mdc`, `.cursor/rules/unified-ecosystem
 #### Аутентификация и профиль
 - `GET /api/profile` — данные профиля пользователя (`user.email` — email аккаунта, additive; `userStats.wantCount` — «Хочу прочитать», additive; `userStats.smartShelvesCount` — умные полки, additive: «Полки» в профиле = `shelvesCount + smartShelvesCount`)
 - `GET /api/account-email` / `POST /api/account-email` (`{ email }`, пусто = очистить) — email аккаунта `users.email`; 400 `PROFILE_INVALID_EMAIL`, 409 `PROFILE_EMAIL_TAKEN`. Отдельно от `GET/POST /api/ereader-email`
-- `POST /api/auth/device` — выдать device token (Android, после Basic Auth)
-- `DELETE /api/auth/device/:tokenId` — отозвать device token
+- `POST /api/auth/device` — выдать device token (Android, после Basic Auth); на лимите 10 устройств — 409 `CONFLICT`
+- `GET /api/auth/devices` — активные device-токены аккаунта (`tokenId`, `deviceName`, `createdAt`, `current` для Bearer вызывающего); Настройки → Подключение показывает список и «Отвязать» для потерянного устройства (additive: на старом сервере 404 — блок скрыт)
+- `DELETE /api/auth/device/:tokenId` — отозвать device token (идемпотентно: 404 = уже отозван)
 - `POST /api/auth/pairing` — создать одноразовый QR pairing-код (на сайте; пароль не включается)
 - `POST /api/auth/pairing/redeem` — обменять pairing `code` на device Bearer (`deviceToken`, `username`, `serverUrl`); вход через «Сканировать QR» в онбординге и настройках
 - `GET /api/favorites` — избранные авторы и серии (`authors`: `name`, `displayName`, `bookCount`, `coverBookId`; `series`: `name`, `displayName`, `bookCount`, `previewBookIds`). Since the favorites speed-up `coverBookId` is always null (an author = portrait or a placeholder with two letters in the written order («Головачев Василий» → ГВ), `authorInitials` in `AuthorPortrait.tsx`, no user icon any more; the app no longer passes it to `EntityPreviewRow`) and `previewBookIds` holds the first six volumes of the series (`ShelfCoverStack` draws up to six)
@@ -133,12 +134,12 @@ Cursor rules: `.cursor/rules/android-only.mdc`, `.cursor/rules/unified-ecosystem
 - `POST /api/books/:id/position/release` `{ sessionId }` (`releaseReadingPositionSession`) — при закрытии читалки, после `finalizeReadingPositionSync` (`useBookActions`): снимает удержание этой сессии. Без него закрытое открытие 4 мин оставалось «активным» держателем, новое открытие (новый `sessionId`) получало 409, позиция после выхода оставалась старой, а в вебе — прежний %. Локальная строка `progress` с `lastRead` в будущем (часы устройства ушли назад) больше не держит старый процент (`upsertProgressFromLocalReader`)
 - `GET /api/books/:id/bookmarks` — закладки книги
 - `POST /api/books/:id/bookmarks` — добавить закладку
-- `DELETE /api/books/:id/bookmarks/:bmId` — удалить закладку
+- `DELETE /api/books/:id/bookmarks/:bmId` — удалить закладку; 404 на повторный DELETE считается успехом (`deleteReaderBookmarkApi`), а `pushLocalBookmarks` отправляет удаление ровно один раз: раньше после точечных удалений шёл второй проход «удалить все», получал 200 → 404 и навсегда оставлял операцию в очереди повтора
 - `PATCH /api/books/:id/bookmarks/:bmId` — переименовать закладку (`title`, до 500 символов)
 - `GET /api/books/:id/annotations` — заметки книги
 - `POST /api/books/:id/annotations` — добавить заметку
 - `PATCH /api/books/:id/annotations/:aid` — изменить текст заметки и/или цвет выделения (`note`, `color`)
-- `DELETE /api/books/:id/annotations/:aid` — удалить заметку
+- `DELETE /api/books/:id/annotations/:aid` — удалить заметку; 404 тоже успех, по той же причине (`deleteReaderAnnotationApi`, `pushLocalAnnotations`)
 
 #### История и activity sync
 - `GET /api/reader-activity-sync-meta` — ревизии «прочитано» и истории чтения
@@ -231,7 +232,9 @@ Android-приложение имеет **собственный мобильн�
 - ✅ Пользовательские полки
 - ✅ Отметки «прочитано»
 
-Очередь офлайн-правок (`src/lib/syncQueueProcessor.ts`) повторяет операцию в следующем цикле без штрафа, если сервер ответил временным `503 + Retry-After` (занятая SQLite / переполнена очередь 7z): такие 503 не расходуют `MAX_SYNC_OP_ATTEMPTS`, иначе за окно индексации/восстановления все 8 попыток сгорали и «прочитано» / избранное / полка не доезжали до сервера.
+Очередь офлайн-правок (`src/lib/syncQueueProcessor.ts`) повторяет операцию после паузы из Retry-After без штрафа, если сервер ответил временным `503 + Retry-After` (занятая SQLite / переполнена очередь 7z): такие 503 не расходуют `MAX_SYNC_OP_ATTEMPTS`, иначе за окно индексации/восстановления все 8 попыток сгорали и «прочитано» / избранное / полка не доезжали до сервера.
+
+При временной ошибке удаления закладки или заметки приложение сохраняет локальную отметку об удалении. Фоновая синхронизация повторяет удаление даже при совпадающих ревизиях. Для маршрутов с bookId запись должна принадлежать этой книге. Ответ 404 при повторном удалении означает, что записи для этой книги уже нет.
 
 ---
 
@@ -529,3 +532,4 @@ npm run verify:guards
 - [ ] Закладки и заметки синхронизируются
 
 Cross-device reader regression coverage lives in e2e/cross-device-sync.mjs. When the parent supplies newer bookmarks after the iframe loads, bootstrap.js refreshes the open bookmark panel from the merged local store.
+Saving a position does not advance the revision of an empty bookmark or annotation collection. On the next book sync, matching revisions with missing local entries are repaired from the server.

@@ -184,6 +184,7 @@ function resolveShelfServerId(shelfKey: string): number | null {
 }
 
 let queueChain: Promise<unknown> = Promise.resolve();
+const busyUntilByAccount = new Map<string, number>();
 
 export function processSyncQueue(config: ServerConfig): Promise<number> {
   const run = queueChain.then(() => runSyncQueue(config));
@@ -194,6 +195,12 @@ export function processSyncQueue(config: ServerConfig): Promise<number> {
 async function runSyncQueue(config: ServerConfig): Promise<number> {
   // The queue belongs to the account that owns the local personal data — never push it under another one.
   if (!isPersonalDataOwner(config)) return 0;
+  const account = JSON.stringify([config.url, config.username]);
+  const now = Date.now();
+  for (const [key, until] of busyUntilByAccount) {
+    if (until <= now) busyUntilByAccount.delete(key);
+  }
+  if (busyUntilByAccount.has(account)) return 0;
   hydrateShelfIds();
   const ops = await getPendingSyncOps();
 
@@ -314,7 +321,10 @@ async function runSyncQueue(config: ServerConfig): Promise<number> {
          bad op: stop this cycle and retry later without spending one of MAX_SYNC_OP_ATTEMPTS.
          Otherwise a reindex/restore window burns all 8 attempts and the read / favorite / shelf
          toggle is skipped forever. */
-      if (isServerBusyError(e)) break;
+      if (isServerBusyError(e)) {
+        busyUntilByAccount.set(account, Date.now() + e.retryAfterMs);
+        break;
+      }
       await incrementSyncOpAttempts(op.id);
     }
   }

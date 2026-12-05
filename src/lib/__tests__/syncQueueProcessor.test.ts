@@ -36,7 +36,7 @@ vi.mock('../inpxClient', () => ({
   isUnreachableServerError: vi.fn().mockReturnValue(false),
   ApiError: class ApiError extends Error {
     status: number;
-    constructor(message: string, status: number) {
+    constructor(message: string, status: number, readonly retryAfterMs = 0) {
       super(message);
       this.name = 'ApiError';
       this.status = status;
@@ -184,18 +184,29 @@ describe('syncQueueProcessor', () => {
     vi.mocked(inpxClient.isServerBusyError).mockReturnValue(true);
     vi.mocked(inpxClient.deleteReadingHistoryApi).mockReset();
     vi.mocked(inpxClient.deleteReadingHistoryApi).mockRejectedValue(
-      new inpxClient.ApiError('Server busy, retry later', 503),
+      new inpxClient.ApiError('Server busy, retry later', 503, 15_000),
     );
     const { processSyncQueue } = await import('../syncQueueProcessor');
-    const n = await processSyncQueue({ url: 'http://x', connectionStatus: 'connected' });
-    expect(n).toBe(0);
-    expect(inpxClient.deleteReadingHistoryApi).toHaveBeenCalledTimes(1);
-    const pending = await getPendingSyncOps();
-    expect(pending).toHaveLength(2);
-    expect(pending.every((op) => op.attempts === 0)).toBe(true);
-    // Leave the shared mocks clean for the tests that run after this one.
-    vi.mocked(inpxClient.isServerBusyError).mockReturnValue(false);
-    vi.mocked(inpxClient.deleteReadingHistoryApi).mockReset();
+    const config = { url: 'http://server-busy', connectionStatus: 'connected' as const };
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      expect(await processSyncQueue(config)).toBe(0);
+      expect(await processSyncQueue(config)).toBe(0);
+      expect(inpxClient.deleteReadingHistoryApi).toHaveBeenCalledTimes(1);
+      const pending = await getPendingSyncOps();
+      expect(pending).toHaveLength(2);
+      expect(pending.every((op) => op.attempts === 0)).toBe(true);
+
+      clock.mockReturnValue(now + 15_000);
+      vi.mocked(inpxClient.deleteReadingHistoryApi).mockResolvedValue(undefined);
+      expect(await processSyncQueue(config)).toBe(2);
+      expect(await getPendingSyncOps()).toHaveLength(0);
+    } finally {
+      clock.mockRestore();
+      vi.mocked(inpxClient.isServerBusyError).mockReturnValue(false);
+      vi.mocked(inpxClient.deleteReadingHistoryApi).mockReset();
+    }
   });
 
   it('stops processing when server is unreachable', async () => {

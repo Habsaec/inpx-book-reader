@@ -92,6 +92,31 @@ describe('ApiError helpers', () => {
   });
 });
 
+describe('idempotent reader deletes', () => {
+  it('treats a 404 on DELETE bookmark/annotation as success', async () => {
+    const { deleteReaderBookmarkApi, deleteReaderAnnotationApi } = await import('../inpxClient');
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ ok: false }), {
+      status: 404,
+      headers: { 'Content-Type': 'application/json' },
+    })));
+
+    await expect(deleteReaderBookmarkApi(baseConfig, 'b1', 7)).resolves.toBeUndefined();
+    await expect(deleteReaderAnnotationApi(baseConfig, 'b1', 7)).resolves.toBeUndefined();
+    vi.unstubAllGlobals();
+  });
+
+  it('still reports other DELETE failures', async () => {
+    const { deleteReaderBookmarkApi } = await import('../inpxClient');
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'boom' }), {
+      status: 500,
+      headers: { 'Content-Type': 'application/json' },
+    })));
+
+    await expect(deleteReaderBookmarkApi(baseConfig, 'b1', 7)).rejects.toBeInstanceOf(ApiError);
+    vi.unstubAllGlobals();
+  });
+});
+
 describe('testConnection', () => {
   it('marks Bearer-only 401 as authExpired', async () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
