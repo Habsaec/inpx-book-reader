@@ -533,3 +533,4 @@ npm run verify:guards
 
 Cross-device reader regression coverage lives in e2e/cross-device-sync.mjs. When the parent supplies newer bookmarks after the iframe loads, bootstrap.js refreshes the open bookmark panel from the merged local store.
 Saving a position does not advance the revision of an empty bookmark or annotation collection. On the next book sync, matching revisions with missing local entries are repaired from the server.
+The shared reader checksum uses LF for both Windows and Linux checkouts. When the sibling server checkout is present, the guard compares its position sync source and shared modules with the Android copies.

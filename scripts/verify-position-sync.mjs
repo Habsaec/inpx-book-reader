@@ -18,12 +18,17 @@ const readerOnlyShared = new Set([
   'text-anchor.js',
 ]);
 
+function hashJs(file) {
+  const source = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+  return createHash('sha256').update(source).digest('hex');
+}
+
 if (!fs.existsSync(appFile)) {
   console.error('Missing', appFile, '— run: node scripts/sync-shared-reader.mjs');
   process.exit(1);
 }
 
-const actual = createHash('sha256').update(fs.readFileSync(appFile)).digest('hex');
+const actual = hashJs(appFile);
 
 if (fs.existsSync(checksumPath)) {
   const expected = fs.readFileSync(checksumPath, 'utf8').trim().split(/\s+/)[0];
@@ -31,8 +36,9 @@ if (fs.existsSync(checksumPath)) {
     console.error('position-sync.js checksum mismatch — run: node scripts/sync-shared-reader.mjs');
     process.exit(1);
   }
-} else if (fs.existsSync(serverFile)) {
-  const serverHash = createHash('sha256').update(fs.readFileSync(serverFile)).digest('hex');
+}
+if (fs.existsSync(serverFile)) {
+  const serverHash = hashJs(serverFile);
   if (serverHash !== actual) {
     console.error('position-sync.js differs from server — run: node scripts/sync-shared-reader.mjs');
     process.exit(1);
@@ -48,8 +54,8 @@ if (fs.existsSync(serverSharedDir) && fs.existsSync(appSharedDir)) {
       console.error(`Missing reader-shared/${name} — run: node scripts/sync-shared-reader.mjs`);
       process.exit(1);
     }
-    const serverHash = createHash('sha256').update(fs.readFileSync(serverPath)).digest('hex');
-    const appHash = createHash('sha256').update(fs.readFileSync(appPath)).digest('hex');
+    const serverHash = hashJs(serverPath);
+    const appHash = hashJs(appPath);
     if (serverHash !== appHash) {
       console.error(`reader-shared/${name} checksum mismatch — run: node scripts/sync-shared-reader.mjs`);
       process.exit(1);

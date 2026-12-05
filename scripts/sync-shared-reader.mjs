@@ -48,6 +48,7 @@ for (const name of fs.readdirSync(sharedSrcDir)) {
 }
 
 const checksumPath = path.join(root, 'public/inpx-reader/.position-sync.sha256');
-const hash = createHash('sha256').update(fs.readFileSync(copies[0].dest)).digest('hex');
+const source = fs.readFileSync(copies[0].dest, 'utf8').replace(/\r\n/g, '\n');
+const hash = createHash('sha256').update(source).digest('hex');
 fs.writeFileSync(checksumPath, `${hash}  position-sync.js\n`);
 console.log('Wrote position-sync checksum:', hash.slice(0, 12) + '…');
