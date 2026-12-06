@@ -206,6 +206,7 @@
     pause() {
       if (!queue.size) return;
       paused = true;
+      for (const u of queue.values()) u._started = false;
       nativeApi.pauseTts().catch(() => {});
     },
     resume() {
@@ -234,7 +235,8 @@
 
   window.addEventListener('inpx-native-tts-start', (e) => {
     const u = queue.get(e.detail?.utteranceId);
-    if (!u) return;
+    if (!u || u._started) return;
+    u._started = true;
     paused = false;
     if (typeof u.onstart === 'function') u.onstart();
   });

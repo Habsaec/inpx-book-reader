@@ -547,10 +547,13 @@ export function createReaderTts(host) {
   let pos = null;
   let inflight = [];
   let advancing = false;
+  const pendingMoves = [];
   let sentenceRange = null;
   let wordCache = null;
   let paraTimer = null;
+  let speechTimer = null;
   let liveTimer = null;
+  let previewTimer = null;
   let sleepMode = 0;
   let sleepDeadline = 0;
   let sleepTicker = null;
@@ -558,8 +561,8 @@ export function createReaderTts(host) {
   let menu = null;
   let motionOn = false;
   let motionStop = null;
-  /** When the last phrase was handed to the engine, and how many times a stalled one was retried. */
-  let lastSpeakAt = 0;
+  /** When the current phrase became eligible to start. */
+  let waitForStartSince = 0;
   let stallTries = 0;
   const watchedDocs = new WeakSet();
 
@@ -698,28 +701,36 @@ export function createReaderTts(host) {
    * the engine a moment to flush its queue before handing it the next phrase.
    */
   function speakLater(delay = 100) {
+    if (advancing || speechTimer !== null) return;
     const tk = token;
-    setTimeout(() => { if (tk === token) speakStep(); }, delay);
+    speechTimer = setTimeout(() => {
+      speechTimer = null;
+      if (tk === token) speakStep();
+    }, delay);
   }
 
-  function interrupt() {
+  function interrupt({ moving = false } = {}) {
+    const flush = !moving || inflight.length > 0;
     token++;
+    clearTimeout(speechTimer);
+    speechTimer = null;
     clearTimeout(paraTimer);
     paraTimer = null;
     inflight = [];
-    cancelSpeech();
+    waitForStartSince = Date.now();
+    if (flush) cancelSpeech();
   }
 
   function markSegment(seg) {
     if (seg?.mark == null) return;
-    try { view()?.tts?.setMark(String(seg.mark)); } catch (e) { console.warn('[reader TTS]', e); }
+    try { view()?.tts?.setMark(String(seg.mark), pos.b - iterAt); } catch (e) { console.warn('[reader TTS]', e); }
   }
 
   /** (Re)start speaking at `pos`, with an empty engine queue. */
   function speakStep() {
     clearTimeout(paraTimer);
     paraTimer = null;
-    if (!active || paused) return;
+    if (!active || paused || advancing) return;
     if (!view()?.tts) { stop(); return; }
     if (sleepDeadline && Date.now() >= sleepDeadline) { fireSleep(); return; }
     if (!segAt(pos)) {
@@ -727,7 +738,7 @@ export function createReaderTts(host) {
       if (!pos) { void finishSection(); return; }
     }
     inflight = [];
-    lastSpeakAt = Date.now();
+    waitForStartSince = Date.now();
     markSegment(segAt(pos));
     renderTitle();
     if (enqueue(pos)) fillAhead();
@@ -752,7 +763,7 @@ export function createReaderTts(host) {
     const u = new U(seg.text);
     applyUtterance(u);
     const tk = token;
-    const item = { u, pos: p, seg, at: Date.now(), started: false };
+    const item = { u, pos: p, seg, started: false };
     u.onstart = () => {
       if (tk !== token || !active) return;
       item.started = true;
@@ -810,6 +821,7 @@ export function createReaderTts(host) {
     if (sleepDeadline && Date.now() >= sleepDeadline) { fireSleep(); return; }
     if (inflight.length) {
       // Already in the engine and starting now; onstart may come late on some engines.
+      waitForStartSince = Date.now();
       markSegment(inflight[0].seg);
       renderTitle();
       fillAhead();
@@ -843,14 +855,14 @@ export function createReaderTts(host) {
   }
 
   /** End of the section: open the next one and continue there. */
-  async function advanceSection() {
+  async function advanceSection(seq) {
     // Held for the whole call, not only around nextSection(): a second tap after the load but
     // before the new section is prepared must not open another one.
     advancing = true;
     try {
       for (let depth = 0; depth < 15; depth++) {
         const v = view();
-        if (!active || !v) return false;
+        if (!active || seq !== startSeq || !v) return false;
         const before = v.renderer?.getContents?.()?.[0]?.index;
         try {
           const loaded = waitForLoad(v, 1500);
@@ -861,7 +873,7 @@ export function createReaderTts(host) {
           console.warn('[reader TTS]', e);
           return false;
         }
-        if (!active) return false;
+        if (seq !== startSeq) return false;
         const c = v.renderer?.getContents?.()?.[0];
         if (!c?.doc?.body || c.index === before) return false;
         try {
@@ -870,7 +882,7 @@ export function createReaderTts(host) {
           console.warn('[reader TTS]', e);
           continue;
         }
-        if (!v.tts) return false;
+        if (seq !== startSeq || !v.tts) return false;
         installHighlighter(v);
         let first = null;
         try { first = v.tts.start(); } catch (e) { console.warn('[reader TTS]', e); }
@@ -882,7 +894,7 @@ export function createReaderTts(host) {
       }
       return false;
     } finally {
-      advancing = false;
+      if (seq === startSeq) advancing = false;
     }
   }
 
@@ -890,16 +902,21 @@ export function createReaderTts(host) {
     // Two quick «next» taps at the last sentence used to run two advanceSection() loops: the
     // renderer jumped a chapter further and the load handler stopped the reading in between.
     if (advancing) return;
-    const tk = token;
-    const ok = await advanceSection();
-    if (tk !== token || !active) return;
+    // Pausing invalidates utterances, while stopping or restarting invalidates the transition.
+    const seq = startSeq;
+    const ok = await advanceSection(seq);
+    if (seq !== startSeq || !active) return;
     if (!ok) {
       stop();
       host.toast?.(str('bookEnd'));
       return;
     }
     if (sleepMode === 'chapter') { fireSleep(); return; }
-    speakStep();
+    // Apply presses received during the load to the new chapter, in arrival order.
+    while (pendingMoves.length && !advancing) pendingMoves.shift()();
+    if (advancing || speechTimer !== null) return;
+    if (paused) afterMove();
+    else speakStep();
   }
 
   /**
@@ -916,7 +933,7 @@ export function createReaderTts(host) {
     if (!s) return;
     const head = inflight[0];
     if (head?.started) return;
-    if (Date.now() - (head ? head.at : lastSpeakAt) < STALL_MS) return;
+    if (Date.now() - waitForStartSince < STALL_MS) return;
     if (!head && (s.speaking || s.pending)) return;
     if (++stallTries > 3) {
       paused = true;
@@ -1069,10 +1086,15 @@ export function createReaderTts(host) {
     }
     for (const c of v.renderer?.getContents?.() || []) watchDocActivity(c.doc);
     let first = null;
+    let startMark = null;
     const from = opts.range?.cloneRange ? opts.range.cloneRange()
       : v.lastLocation?.range?.cloneRange ? v.lastLocation.range.cloneRange() : null;
     try {
-      first = from ? v.tts.from(from) : v.tts.start();
+      if (from && v.tts.blockFrom) {
+        ({ ssml: first, mark: startMark } = v.tts.blockFrom(from));
+      } else {
+        first = from ? v.tts.from(from) : v.tts.start();
+      }
     } catch (e) {
       console.warn('[reader TTS]', e);
     }
@@ -1081,7 +1103,13 @@ export function createReaderTts(host) {
     }
     if (!first) { host.toast?.(str('noText')); return false; }
     resetBlocks(first);
-    pos = firstPosFrom(0);
+    if (startMark != null) {
+      // Marks are sequential within a paragraph. A footnote-only sentence may be filtered out.
+      const i = blocks.get(0).findIndex(seg => seg.mark != null && Number(seg.mark) >= Number(startMark));
+      pos = i >= 0 ? { b: 0, i } : firstPosFrom(1);
+    } else {
+      pos = firstPosFrom(0);
+    }
     if (!pos) { host.toast?.(str('noText')); return false; }
     active = true;
     paused = false;
@@ -1094,8 +1122,11 @@ export function createReaderTts(host) {
   function stop() {
     // A start() still waiting for voices must not turn the player back on after Stop.
     startSeq++;
+    stallTries = 0;
     interrupt();
     clearTimeout(liveTimer);
+    clearTimeout(previewTimer);
+    previewTimer = null;
     try { view()?.tts?.clearHighlight?.(); } catch { /* */ }
     clearOverlays();
     active = false;
@@ -1103,6 +1134,7 @@ export function createReaderTts(host) {
     blocks.clear();
     pos = null;
     advancing = false;
+    pendingMoves.length = 0;
     sentenceRange = null;
     wordCache = null;
     if (sleepMode) setSleep(0);
@@ -1131,8 +1163,11 @@ export function createReaderTts(host) {
     if (!active) { void start(); return; }
     if (!paused) return;
     paused = false;
+    stallTries = 0;
+    waitForStartSince = Date.now();
     if (sleepDeadline && Date.now() >= sleepDeadline) setSleep(0);
     render();
+    if (advancing) return;
     const s = synth();
     if (host.nativePause && s?.speaking) {
       if (!external) {
@@ -1168,11 +1203,13 @@ export function createReaderTts(host) {
   }
 
   function nextSentence() {
-    if (!active || !pos) return;
-    interrupt();
+    if (!active) return;
+    if (advancing) { pendingMoves.push(nextSentence); return; }
+    if (!pos) return;
+    interrupt({ moving: true });
     const np = nextPos(pos);
     if (!np) {
-      if (!paused) void finishSection();
+      void finishSection();
       return;
     }
     pos = np;
@@ -1180,22 +1217,26 @@ export function createReaderTts(host) {
   }
 
   function prevSentence() {
-    if (!active || !pos) return;
+    if (!active) return;
+    if (advancing) { pendingMoves.push(prevSentence); return; }
+    if (!pos) return;
     // Nothing before this sentence: leave the voice alone. Cancelling and re-speaking the same
     // phrase here was the most fragile path — some engines lose the re-queued phrase.
     const pp = prevPos(pos);
     if (!pp) { host.toast?.(str('noPrev')); return; }
-    interrupt();
+    interrupt({ moving: true });
     pos = pp;
     afterMove();
   }
 
   function nextParagraph() {
-    if (!active || !pos) return;
-    interrupt();
+    if (!active) return;
+    if (advancing) { pendingMoves.push(nextParagraph); return; }
+    if (!pos) return;
+    interrupt({ moving: true });
     const np = firstPosFrom(pos.b + 1);
     if (!np) {
-      if (!paused) void finishSection();
+      void finishSection();
       return;
     }
     pos = np;
@@ -1204,14 +1245,16 @@ export function createReaderTts(host) {
 
   /** Back to the start of this paragraph; from its first sentence — to the previous one. */
   function prevParagraph() {
-    if (!active || !pos) return;
+    if (!active) return;
+    if (advancing) { pendingMoves.push(prevParagraph); return; }
+    if (!pos) return;
     if (pos.i > 0) {
-      interrupt();
+      interrupt({ moving: true });
       pos = { b: pos.b, i: 0 };
     } else {
       const pp = prevPos(pos);
       if (!pp) { host.toast?.(str('noPrev')); return; }
-      interrupt();
+      interrupt({ moving: true });
       pos = { b: pp.b, i: 0 };
     }
     afterMove();
@@ -1223,7 +1266,12 @@ export function createReaderTts(host) {
   }
 
   function applyLive() {
-    if (!active || paused) return;
+    if (!active) return;
+    if (paused) {
+      // Drop any paused native queue so resume() speaks with the new voice/rate/pitch.
+      if (inflight.length || synth()?.speaking) interrupt();
+      return;
+    }
     clearTimeout(liveTimer);
     liveTimer = setTimeout(() => {
       if (!active || paused) return;
@@ -1796,12 +1844,21 @@ export function createReaderTts(host) {
     const s = synth();
     const U = window.SpeechSynthesisUtterance;
     if (!s || !U) { host.toast?.(str('unavailable')); return; }
+    clearTimeout(previewTimer);
+    previewTimer = null;
+    const wasBusy = Boolean(s.speaking || s.pending);
     cancelSpeech();
     const v = pickVoice();
     const vBase = String(v?.lang || bookLang()).toLowerCase().split(/[-_]/)[0];
     const u = new U(vBase === 'en' ? STRINGS.en.previewText : vBase === 'ru' ? STRINGS.ru.previewText : str('previewText'));
     applyUtterance(u);
-    try { s.speak(u); } catch (e) { console.warn('[reader TTS]', e); }
+    const run = () => {
+      previewTimer = null;
+      if (active) return;
+      try { s.speak(u); } catch (e) { console.warn('[reader TTS]', e); }
+    };
+    if (wasBusy) previewTimer = setTimeout(run, 100);
+    else run();
   }
 
   function openSettings() {

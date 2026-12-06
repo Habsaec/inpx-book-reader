@@ -37,4 +37,20 @@ it('keeps the native session for sentence changes, ends an idle preview and expl
   synth.speak(preview);
   window.dispatchEvent(new CustomEvent('inpx-native-tts-end', { detail: { utteranceId: preview._id } }));
   expect(calls.at(-1)).toEqual(expect.objectContaining({ method: 'stopTts', data: {} }));
+
+  // Duplicate ttsStart delivery (notifyListeners + evaluateJavascript) invokes onstart once,
+  // and resets after pause() so resume fires onstart again.
+  const u = new nativeWindow.SpeechSynthesisUtterance('Dedup test.');
+  const onstart = vi.fn();
+  u.onstart = onstart;
+  document.body.classList.add('reader-tts-active');
+  synth.speak(u);
+  window.dispatchEvent(new CustomEvent('inpx-native-tts-start', { detail: { utteranceId: u._id } }));
+  window.dispatchEvent(new CustomEvent('inpx-native-tts-start', { detail: { utteranceId: u._id } }));
+  expect(onstart).toHaveBeenCalledTimes(1);
+  synth.pause();
+  synth.resume();
+  window.dispatchEvent(new CustomEvent('inpx-native-tts-start', { detail: { utteranceId: u._id } }));
+  expect(onstart).toHaveBeenCalledTimes(2);
+  window.dispatchEvent(new CustomEvent('inpx-native-tts-end', { detail: { utteranceId: u._id } }));
 });

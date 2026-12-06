@@ -27,6 +27,7 @@
     <string name="download_channel_description">Фоновая загрузка книг из библиотеки</string>
     <string name="tts_title">Озвучка</string>
     <string name="tts_reading_book">Чтение книги</string>
+    <string name="tts_action_prev">Назад</string>
     <string name="tts_action_pause">Пауза</string>
     <string name="tts_action_play">Играть</string>
     <string name="tts_action_next">Далее</string>

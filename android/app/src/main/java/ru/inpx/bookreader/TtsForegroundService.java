@@ -10,9 +10,14 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.graphics.Bitmap;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
 import android.media.AudioManager;
+import android.media.AudioTrack;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.support.v4.media.MediaMetadataCompat;
 import android.support.v4.media.session.MediaSessionCompat;
@@ -39,6 +44,10 @@ public class TtsForegroundService extends Service {
     private PowerManager.WakeLock wakeLock;
     private MediaSessionCompat mediaSession;
     private boolean noisyReceiverRegistered = false;
+    private boolean mediaButtonsPlaying = false;
+    private AudioTrack mediaButtonTrack;
+    private final Handler mediaButtonHandler = new Handler(Looper.getMainLooper());
+    private final Runnable releaseMediaButtonAudio = this::releaseMediaButtonTrack;
 
     /**
      * Вынули наушники или отключились Bluetooth-наушники: Android рассылает
@@ -94,6 +103,16 @@ public class TtsForegroundService extends Service {
 
             @Override
             public void onSkipToNext() {
+                handleAction(ACTION_NEXT);
+            }
+
+            @Override
+            public void onRewind() {
+                handleAction(ACTION_PREV);
+            }
+
+            @Override
+            public void onFastForward() {
                 handleAction(ACTION_NEXT);
             }
         });
@@ -154,6 +173,9 @@ public class TtsForegroundService extends Service {
     private void handleAction(String action) {
         TtsMediaState.Snapshot before = TtsMediaState.snapshot();
         if (ACTION_PLAY.equals(action)) {
+            // Wake the WebView even if pending was cleared while paused (e.g. skip/voice change on pause),
+            // so the JS controller receives ttsMediaAction("play") with the screen off.
+            ReaderNativePlugin.setTtsBackgroundPlayback(true);
             TtsPlaybackManager.getInstance(this).resume();
             TtsMediaState.update(before.title, before.artist, true, true);
             ReaderNativePlugin.emitTtsMediaAction("play");
@@ -210,9 +232,12 @@ public class TtsForegroundService extends Service {
         // No ACTION_SEEK_TO — TTS has no timeline to scrub.
         long actions = PlaybackStateCompat.ACTION_PLAY
             | PlaybackStateCompat.ACTION_PAUSE
+            | PlaybackStateCompat.ACTION_PLAY_PAUSE
             | PlaybackStateCompat.ACTION_STOP
             | PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS
-            | PlaybackStateCompat.ACTION_SKIP_TO_NEXT;
+            | PlaybackStateCompat.ACTION_SKIP_TO_NEXT
+            | PlaybackStateCompat.ACTION_REWIND
+            | PlaybackStateCompat.ACTION_FAST_FORWARD;
         int state = snap.playing
             ? PlaybackStateCompat.STATE_PLAYING
             : PlaybackStateCompat.STATE_PAUSED;
@@ -246,13 +271,18 @@ public class TtsForegroundService extends Service {
             .setStyle(
                 new MediaStyle()
                     .setMediaSession(mediaSession.getSessionToken())
-                    .setShowActionsInCompactView(0, 1)
+                    .setShowActionsInCompactView(0, 1, 2)
             );
 
         if (cover != null && !cover.isRecycled()) {
             builder.setLargeIcon(cover);
         }
 
+        builder.addAction(
+            android.R.drawable.ic_media_previous,
+            UiLocale.str(this, R.string.tts_action_prev),
+            actionPendingIntent(ACTION_PREV, 5)
+        );
         if (snap.playing) {
             builder.addAction(
                 android.R.drawable.ic_media_pause,
@@ -286,6 +316,55 @@ public class TtsForegroundService extends Service {
             );
         } else {
             startForeground(NOTIFICATION_ID, notification);
+        }
+
+        boolean playing = snap.active && snap.playing;
+        if (playing && !mediaButtonsPlaying) {
+            registerMediaButtonPlayback();
+        } else if (!playing && mediaButtonsPlaying) {
+            releaseMediaButtonTrack();
+        }
+        mediaButtonsPlaying = playing;
+    }
+
+    /**
+     * The TTS engine plays under its own UID. Android picks the headset's media session from
+     * apps with recent audio playback, so report one brief silent track under the reader's UID
+     * when it starts or resumes. Release it once the system has seen the playback.
+     */
+    private void registerMediaButtonPlayback() {
+        int sampleRate = 16000;
+        short[] silence = new short[sampleRate / 5];
+        try {
+            mediaButtonTrack = new AudioTrack.Builder()
+                .setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .build())
+                .setAudioFormat(new AudioFormat.Builder()
+                    .setSampleRate(sampleRate)
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build())
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .setBufferSizeInBytes(silence.length * Short.BYTES)
+                .build();
+            if (mediaButtonTrack.write(silence, 0, silence.length) != silence.length) {
+                releaseMediaButtonTrack();
+                return;
+            }
+            mediaButtonTrack.play();
+            mediaButtonHandler.postDelayed(releaseMediaButtonAudio, 300);
+        } catch (RuntimeException e) {
+            releaseMediaButtonTrack();
+            Log.w("InpxTts", "Could not register playback for media buttons", e);
+        }
+    }
+
+    private void releaseMediaButtonTrack() {
+        mediaButtonHandler.removeCallbacks(releaseMediaButtonAudio);
+        if (mediaButtonTrack != null) {
+            mediaButtonTrack.release();
+            mediaButtonTrack = null;
         }
     }
 
@@ -328,6 +407,7 @@ public class TtsForegroundService extends Service {
     @Override
     public void onDestroy() {
         unregisterBecomingNoisyReceiver();
+        releaseMediaButtonTrack();
         releaseWakeLock();
         if (mediaSession != null) {
             mediaSession.setActive(false);
