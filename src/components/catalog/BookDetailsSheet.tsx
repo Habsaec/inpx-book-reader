@@ -7,6 +7,7 @@ import Button from '../../ui/Button';
 import { BookCardSkeleton, TextBlockSkeleton } from '../../ui/Skeleton';
 import ReadProgressBar from '../ReadProgressBar';
 import { useOverlayBackHandler } from '../../hooks/useBackHandler';
+import { impactLight } from '../../lib/haptics';
 import { Book, ServerConfig } from '../../types';
 import { authorFacetNames, fetchBookDetails, fetchBookMeta, fetchBookPublishInfo, fetchBookRating, fetchBookReviewHtml, fetchFacetBooks, isAuthError, mapServerBook, setBookRatingApi, type BookPublishInfo } from '../../lib/inpxClient';
 import { parseBookReviews, reviewAvatarHue, reviewInitials } from '../../lib/bookReviews';
@@ -102,7 +103,7 @@ function RatingStars({ value }: { value: number }) {
 /** «Ваша оценка»: tap a star to rate, tap the current one again to clear (server «Мои оценки»). */
 function MyRatingPicker({ value, onChange }: { value: number; onChange: (next: number) => void }) {
   return (
-    <div className="flex gap-0.5" role="group" aria-label={t('bookDetailsSheet.yourRating')}>
+    <div className="flex items-center -mx-1.5" role="group" aria-label={t('bookDetailsSheet.yourRating')}>
       {Array.from({ length: 5 }, (_, index) => {
         const n = index + 1;
         const on = n <= value;
@@ -112,8 +113,11 @@ function MyRatingPicker({ value, onChange }: { value: number; onChange: (next: n
             type="button"
             aria-label={t('bookDetailsSheet.of5', { n })}
             aria-pressed={on}
-            onClick={() => onChange(n === value ? 0 : n)}
-            className={`-m-1 p-1 ${radii.sm} ${theme.focusRing} ${motionTokens.press}`}
+            onClick={() => {
+              impactLight();
+              onChange(n === value ? 0 : n);
+            }}
+            className={`min-w-10 min-h-10 inline-flex items-center justify-center ${radii.sm} ${theme.focusRing} ${motionTokens.press}`}
           >
             <Star
               className={`w-5 h-5 ${on ? 'fill-[var(--app-star)] text-[var(--app-star)]' : 'text-[var(--app-placeholder)]'}`}

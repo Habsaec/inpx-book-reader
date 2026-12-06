@@ -14,6 +14,7 @@ type SnackbarVariant = 'default' | 'success' | 'error';
 
 const AUTO_HIDE_MS = 2200;
 const AUTO_HIDE_ACTION_MS = 4000;
+const AUTO_HIDE_ERROR_MS = 4000;
 const ABOVE_TAB = 'max(var(--app-tab-bar-height), calc(var(--safe-bottom) + 3.5rem))';
 
 const SnackbarContext = React.createContext(false);
@@ -79,7 +80,7 @@ function showSnackbar(
     (id) => <SnackbarCard id={id} message={message} action={action} variant={variant} />,
     {
       id: message,
-      duration: durationMs ?? (action ? AUTO_HIDE_ACTION_MS : AUTO_HIDE_MS),
+      duration: durationMs ?? (action ? AUTO_HIDE_ACTION_MS : variant === 'error' ? AUTO_HIDE_ERROR_MS : AUTO_HIDE_MS),
       unstyled: true,
     },
   );
@@ -124,6 +125,7 @@ export function SnackbarProvider({ children }: { children: React.ReactNode }) {
         duration={AUTO_HIDE_MS}
         swipeDirections={['bottom']}
         containerAriaLabel={t('snackbar.notifications')}
+        style={{ zIndex: 700 }}
         offset={{ bottom: ABOVE_TAB, left: '1.25rem', right: '1.25rem' }}
         mobileOffset={{ bottom: ABOVE_TAB, left: '1.25rem', right: '1.25rem' }}
       />

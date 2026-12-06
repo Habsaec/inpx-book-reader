@@ -6,6 +6,7 @@ import { motion as motionTokens, textStyles, radii } from '../ui/tokens';
 import { useCalmMotion } from '../hooks/useCalmMotion';
 import { useFollowSpring } from '../ui/useFollowSpring';
 import { useBackHandler } from '../hooks/useBackHandler';
+import { impactLight } from '../lib/haptics';
 import DownloadQueueWidget from './DownloadQueueWidget';
 import HomeSearchBar from './HomeSearchBar';
 import { PageTitleProvider, usePageTitleTop, useShellSearchOpener } from '../ui/pageTitle';
@@ -135,6 +136,7 @@ function ShellFrame({
   const shellRef = React.useRef<HTMLDivElement>(null);
   const [chromeHidden, setChromeHidden] = React.useState(false);
   const lastScrollTop = React.useRef(new WeakMap<Element, number>());
+  const scrollAccum = React.useRef(new WeakMap<Element, number>());
   React.useEffect(() => {
     const root = shellRef.current;
     if (!root) return;
@@ -145,12 +147,23 @@ function ShellFrame({
       const last = lastScrollTop.current.get(el) ?? y;
       lastScrollTop.current.set(el, y);
       if (y <= chrome.header) {
+        scrollAccum.current.set(el, 0);
         setChromeHidden(false);
         return;
       }
       const dy = y - last;
-      if (dy > 8) setChromeHidden(true);
-      else if (dy < -8) setChromeHidden(false);
+      if (dy === 0) return;
+      const prevAcc = scrollAccum.current.get(el) ?? 0;
+      const nextAcc = (prevAcc > 0 && dy < 0) || (prevAcc < 0 && dy > 0) ? dy : prevAcc + dy;
+      if (nextAcc >= 28) {
+        scrollAccum.current.set(el, 0);
+        setChromeHidden(true);
+      } else if (nextAcc <= -28) {
+        scrollAccum.current.set(el, 0);
+        setChromeHidden(false);
+      } else {
+        scrollAccum.current.set(el, nextAcc);
+      }
     };
     root.addEventListener('scroll', onScroll, { capture: true, passive: true });
     return () => root.removeEventListener('scroll', onScroll, { capture: true });
@@ -314,6 +327,18 @@ function ShellFrame({
               key={tab.id}
               type="button"
               onClick={() => {
+                impactLight();
+                if (isActive && tab.id !== 'apps') {
+                  setChromeHidden(false);
+                  const scrollers = shellRef.current?.querySelectorAll<HTMLElement>('.inpx-page-scroll');
+                  if (scrollers) {
+                    for (const el of scrollers) {
+                      if (el.offsetParent !== null && el.scrollTop > 0) {
+                        el.scrollTo({ top: 0, behavior: calm ? 'auto' : 'smooth' });
+                      }
+                    }
+                  }
+                }
                 if (tab.id === 'apps') launcherTabs?.onOpenApps();
                 else onTabChange(tab.id);
               }}

@@ -12,6 +12,7 @@ import ReadMark from './ReadMark';
 import ReadProgressBar from './ReadProgressBar';
 import { getUiFontScale } from '../lib/uiFontScale';
 import { useBookDownloadProgress } from '../hooks/useDownloadQueue';
+import { impactLight } from '../lib/haptics';
 import { t } from '../i18n';
 
 /** Fallback tile width before first measure (CSS px). */
@@ -130,25 +131,38 @@ function BookCoverTile({
   const fileLine = [extLabel, seriesText].filter(Boolean).join(' · ');
   const longPressTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressFired = React.useRef(false);
+  const pointerStart = React.useRef<{ x: number; y: number } | null>(null);
   const isShelf = size === 'shelf';
   const shelfW = Math.max(1, Math.round(tileWidthPx ?? BOOK_COVER_TILE_WIDTH_PX));
   const shelfH = Math.round(shelfW * 1.5);
 
   const clearLongPress = () => {
+    pointerStart.current = null;
     if (longPressTimer.current) {
       clearTimeout(longPressTimer.current);
       longPressTimer.current = null;
     }
   };
 
-  const handlePointerDown = () => {
+  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (!onLongPress) return;
     longPressFired.current = false;
     clearLongPress();
+    pointerStart.current = { x: e.clientX, y: e.clientY };
     longPressTimer.current = setTimeout(() => {
       longPressFired.current = true;
+      pointerStart.current = null;
+      impactLight();
       onLongPress();
     }, LONG_PRESS_MS);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const start = pointerStart.current;
+    if (!start) return;
+    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) {
+      clearLongPress();
+    }
   };
 
   const handleClick = () => {
@@ -166,6 +180,7 @@ function BookCoverTile({
       type="button"
       onClick={handleClick}
       onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
       onPointerUp={clearLongPress}
       onPointerLeave={clearLongPress}
       onPointerCancel={clearLongPress}

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Search, X } from 'lucide-react';
+import { Loader2, Search, X } from 'lucide-react';
 import { fetchSearchSuggestions, type SearchSuggestions } from '../lib/inpxClient';
 import { theme } from '../lib/appTheme';
 import { textStyles, touchMin, radii, motion } from '../ui/tokens';
@@ -46,6 +46,8 @@ export default function HomeSearchBar({
     authors: [],
     series: [],
   });
+  const [suggestLoading, setSuggestLoading] = React.useState(false);
+  const [suggestDoneQuery, setSuggestDoneQuery] = React.useState('');
   const { history, addQuery, removeQuery, clearHistory } = useSearchHistory();
 
   React.useEffect(() => {
@@ -71,14 +73,19 @@ export default function HomeSearchBar({
   React.useEffect(() => {
     if (!isOnline || !focused) {
       setSuggestions({ books: [], authors: [], series: [] });
+      setSuggestLoading(false);
+      setSuggestDoneQuery('');
       return;
     }
     const q = query.trim();
     if (q.length < 2) {
       setSuggestions({ books: [], authors: [], series: [] });
+      setSuggestLoading(false);
+      setSuggestDoneQuery('');
       return;
     }
     const seq = ++suggestSeqRef.current;
+    setSuggestLoading(true);
     const timer = window.setTimeout(() => {
       void fetchSearchSuggestions(serverConfig, q)
         .then((data) => {
@@ -88,20 +95,27 @@ export default function HomeSearchBar({
             authors: Array.isArray(data.authors) ? data.authors : [],
             series: Array.isArray(data.series) ? data.series : [],
           });
+          setSuggestLoading(false);
+          setSuggestDoneQuery(q);
         })
         .catch(() => {
           if (seq !== suggestSeqRef.current) return;
           setSuggestions({ books: [], authors: [], series: [] });
+          setSuggestLoading(false);
+          setSuggestDoneQuery(q);
         });
     }, 280);
     return () => window.clearTimeout(timer);
   }, [focused, isOnline, query, serverConfig]);
 
-  const showHistory = focused && query.trim().length === 0 && history.length > 0;
+  const trimmedQuery = query.trim();
+  const hasSuggestions =
+    suggestions.authors.length > 0 || suggestions.series.length > 0 || suggestions.books.length > 0;
+  const showHistory = focused && trimmedQuery.length === 0 && history.length > 0;
+  const showEmptySubmit =
+    focused && isOnline && trimmedQuery.length >= 2 && !suggestLoading && !hasSuggestions && suggestDoneQuery === trimmedQuery;
   const showSuggest =
-    focused &&
-    query.trim().length >= 2 &&
-    (suggestions.authors.length > 0 || suggestions.series.length > 0 || suggestions.books.length > 0);
+    focused && trimmedQuery.length >= 2 && (hasSuggestions || showEmptySubmit);
 
   const close = React.useCallback(() => {
     setFocused(false);
@@ -165,10 +179,17 @@ export default function HomeSearchBar({
           autoComplete="off"
           className={`w-full min-w-0 min-h-12 ${radii.button} pl-12 pr-14 py-3.5 ${textStyles.body} ${theme.inputFocus} ${theme.input} disabled:opacity-60`}
         />
-        <Search
+        {suggestLoading ? (
+          <Loader2
+            className={`inpx-search-glyph absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 ${theme.textMuted} pointer-events-none animate-spin`}
+            aria-hidden
+          />
+        ) : (
+          <Search
             className={`inpx-search-glyph absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 ${theme.textMuted} pointer-events-none`}
-          aria-hidden
-        />
+            aria-hidden
+          />
+        )}
         {query.length > 0 && (
           <button
             type="button"
@@ -219,6 +240,17 @@ export default function HomeSearchBar({
               </button>
             </div>
           ))}
+          {showEmptySubmit ? (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => submit(trimmedQuery)}
+              className={`flex w-full items-center gap-2.5 text-left px-4 min-h-12 ${theme.dropdownItem} ${theme.focusRing}`}
+            >
+              <Search className={`w-4 h-4 shrink-0 ${theme.textMuted}`} aria-hidden />
+              <span className="truncate text-sm">{t('common.search')}: «{trimmedQuery}»</span>
+            </button>
+          ) : null}
         </div>
       ) : null}
 
@@ -302,6 +334,17 @@ export default function HomeSearchBar({
                 </button>
               ))}
             </>
+          ) : null}
+          {showEmptySubmit ? (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => submit(trimmedQuery)}
+              className={`flex w-full items-center gap-2.5 text-left px-4 min-h-12 ${theme.dropdownItem} ${theme.focusRing}`}
+            >
+              <Search className={`w-4 h-4 shrink-0 ${theme.textMuted}`} aria-hidden />
+              <span className="truncate text-sm">{t('common.search')}: «{trimmedQuery}»</span>
+            </button>
           ) : null}
         </div>
       ) : null}
