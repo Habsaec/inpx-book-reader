@@ -783,7 +783,7 @@ export default function BookDetailsSheet({
               ) : null}
 
               {tab === 'series' && showSeriesBlock ? (
-                <section className="pt-2" role="tabpanel">
+                <section className="pt-2 min-h-[15rem]" role="tabpanel">
                   <p className={`py-2 ${textStyles.caption} ${themeTextMuted}`}>
                     {seriesFollow?.later ? t('bookDetailsSheet.nextInTheSeries') : t('bookDetailsSheet.seriesVolumes')}
                   </p>
@@ -822,7 +822,7 @@ export default function BookDetailsSheet({
                         dangerouslySetInnerHTML={{ __html: sanitizeHtml(description) }}
                       />
                     ) : !description && annotationLoading ? (
-                      <TextBlockSkeleton lines={4} />
+                      <div className="min-h-[6.5rem]"><TextBlockSkeleton lines={4} /></div>
                     ) : (
                       <p className={`font-serif text-[1.0625rem] leading-[1.6875rem] ${theme.text} select-text ${descOpen || !descLong ? '' : 'line-clamp-4'}`}>
                         {description || t('bookDetailsSheet.noAnnotation')}
