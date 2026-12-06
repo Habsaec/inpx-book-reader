@@ -73,7 +73,7 @@ export const semantic = {
 } as const;
 
 export const elevation = {
-  card: 'shadow-none',
+  card: 'shadow-[var(--app-shadow-sm)]',
   hero: 'shadow-none',
   sheet: 'shadow-[var(--app-shadow-md)]',
   menu: 'shadow-[var(--app-shadow-md)]',
