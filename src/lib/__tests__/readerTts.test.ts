@@ -67,6 +67,16 @@ describe('read aloud player', () => {
     expect(spoken[0].voice?.voiceURI).toBe('local');
   });
 
+  it('keeps the dock voice row collapsed until the voice toggle is clicked', () => {
+    const voiceRow = document.querySelector('.rtts-dock-voice') as HTMLElement | null;
+    const toggle = document.querySelector('[data-rtts="voiceToggle"]') as HTMLButtonElement | null;
+    expect(voiceRow?.hidden).toBe(true);
+    expect(toggle?.getAttribute('aria-expanded')).toBe('false');
+    toggle?.click();
+    expect(voiceRow?.hidden).toBe(false);
+    expect(toggle?.getAttribute('aria-expanded')).toBe('true');
+  });
+
   it('pauses at a failed sentence instead of silently skipping unread text', async () => {
     await controller.start();
     const first = spoken[0];

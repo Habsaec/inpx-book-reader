@@ -951,20 +951,6 @@ export default function FoliateReader({
   React.useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
 
-    const ttsEnd = ReaderNative.addListener('ttsEnd', (data) => {
-      iframeRef.current?.contentWindow?.postMessage({
-        type: 'inpx-native-event',
-        event: 'ttsEnd',
-        data,
-      }, '*');
-    });
-    const ttsStart = ReaderNative.addListener('ttsStart', (data) => {
-      iframeRef.current?.contentWindow?.postMessage({
-        type: 'inpx-native-event',
-        event: 'ttsStart',
-        data,
-      }, '*');
-    });
     const ttsMediaAction = ReaderNative.addListener('ttsMediaAction', (data) => {
       iframeRef.current?.contentWindow?.postMessage({
         type: 'inpx-native-event',
@@ -973,8 +959,6 @@ export default function FoliateReader({
       }, '*');
     });
     return () => {
-      void ttsEnd.then((h) => h.remove());
-      void ttsStart.then((h) => h.remove());
       void ttsMediaAction.then((h) => h.remove());
       void ReaderNative.stopTts().catch(() => {});
       void ReaderNative.setMotionWatch({ enabled: false }).catch(() => {});
