@@ -36,12 +36,18 @@ public class BookStoragePlugin extends Plugin {
         thread.setPriority(Thread.NORM_PRIORITY - 1);
         return thread;
     });
+    private final ExecutorService coverDownloadExecutor = Executors.newFixedThreadPool(4, r -> {
+        Thread thread = new Thread(r, "inpx-cover-dl");
+        thread.setPriority(Thread.NORM_PRIORITY - 1);
+        return thread;
+    });
 
     @Override
     protected void handleOnDestroy() {
         downloadExecutor.shutdownNow();
         listExecutor.shutdownNow();
         coverExecutor.shutdownNow();
+        coverDownloadExecutor.shutdownNow();
         super.handleOnDestroy();
     }
 
@@ -339,27 +345,30 @@ public class BookStoragePlugin extends Plugin {
 
     @PluginMethod
     public void downloadUrlToAppCache(PluginCall call) {
-        try {
-            String url = call.getString("url");
-            String path = call.getString("path");
-            if (url == null || path == null) {
-                call.reject("Missing arguments");
-                return;
-            }
-            BookStorageAccess.StorageDownloadResult result = BookStorageAccess.downloadUrlToAppCache(
-                getContext(),
-                url,
-                path,
-                headersMap(headersFromCall(call))
-            );
-            JSObject ret = new JSObject();
-            ret.put("bytesWritten", result.bytesWritten);
-            ret.put("digestSha256", result.digestSha256);
-            ret.put("statusCode", result.statusCode);
-            call.resolve(ret);
-        } catch (Exception e) {
-            call.reject(e.getMessage(), e);
+        String url = call.getString("url");
+        String path = call.getString("path");
+        if (url == null || path == null) {
+            call.reject("Missing arguments");
+            return;
         }
+        java.util.Map<String, String> headers = headersMap(headersFromCall(call));
+        coverDownloadExecutor.execute(() -> {
+            try {
+                BookStorageAccess.StorageDownloadResult result = BookStorageAccess.downloadUrlToAppCache(
+                    getContext(),
+                    url,
+                    path,
+                    headers
+                );
+                JSObject ret = new JSObject();
+                ret.put("bytesWritten", result.bytesWritten);
+                ret.put("digestSha256", result.digestSha256);
+                ret.put("statusCode", result.statusCode);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject(e.getMessage(), e);
+            }
+        });
     }
 
     @PluginMethod
@@ -458,22 +467,24 @@ public class BookStoragePlugin extends Plugin {
      */
     @PluginMethod
     public void copyStorageFileToBookCache(PluginCall call) {
-        try {
-            String treeUri = call.getString("treeUri");
-            String path = call.getString("path");
-            if (treeUri == null || path == null) {
-                call.reject("Missing arguments");
-                return;
-            }
-            String absolute = BookStorageAccess.copyStorageFileToBookCache(getContext(), treeUri, path);
-            JSObject ret = new JSObject();
-            ret.put("absolutePath", absolute);
-            call.resolve(ret);
-        } catch (OutOfMemoryError oom) {
-            call.reject(UiLocale.str(getContext(), R.string.error_out_of_memory));
-        } catch (Exception e) {
-            call.reject(e.getMessage(), e);
+        String treeUri = call.getString("treeUri");
+        String path = call.getString("path");
+        if (treeUri == null || path == null) {
+            call.reject("Missing arguments");
+            return;
         }
+        listExecutor.execute(() -> {
+            try {
+                String absolute = BookStorageAccess.copyStorageFileToBookCache(getContext(), treeUri, path);
+                JSObject ret = new JSObject();
+                ret.put("absolutePath", absolute);
+                call.resolve(ret);
+            } catch (OutOfMemoryError oom) {
+                call.reject(UiLocale.str(getContext(), R.string.error_out_of_memory));
+            } catch (Exception e) {
+                call.reject(e.getMessage(), e);
+            }
+        });
     }
 
     /**

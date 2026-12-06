@@ -1177,7 +1177,7 @@ export default function App() {
       if (!closed || !isOnline) return;
       const { bookId, progress } = closed;
       if (nextSeriesDismissedRef.current.has(bookId)) return;
-      const markedRead = progress >= 99;
+      const markedRead = progress >= 95;
       if (!markedRead) return;
       const seriesGen = ++nextSeriesGenRef.current;
       try {

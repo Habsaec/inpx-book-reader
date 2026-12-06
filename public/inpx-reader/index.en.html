@@ -6,7 +6,7 @@
 
 <title></title>
 
-<link rel="stylesheet" href="/inpx-reader/reader.css?v=f4e52cf0cb83">
+<link rel="stylesheet" href="/inpx-reader/reader.css?v=3892bdfbb6e1">
 <script>try{var _t=JSON.parse(localStorage.getItem('reader-settings')||'{}').theme||'sepia';document.documentElement.dataset.readerTheme=_t}catch(e){document.documentElement.dataset.readerTheme='sepia'}</script>
 </head>
 <body class="chrome-hidden">
@@ -150,11 +150,11 @@
       </div>
       <button type="button" class="panel-close" id="panel-close" title="Close" aria-label="Close panel">&times;</button>
     </div>
-    <div class="panel-tabs">
-      <button class="panel-tab is-active" data-tab="toc">Contents</button>
-      <button class="panel-tab" data-tab="search">Search</button>
-      <button class="panel-tab" data-tab="bookmarks">Bookmarks</button>
-      <button class="panel-tab" data-tab="notes">Notes</button>
+    <div class="panel-tabs" role="tablist">
+      <button type="button" role="tab" aria-selected="true" class="panel-tab is-active" data-tab="toc">Contents</button>
+      <button type="button" role="tab" aria-selected="false" class="panel-tab" data-tab="search">Search</button>
+      <button type="button" role="tab" aria-selected="false" class="panel-tab" data-tab="bookmarks">Bookmarks</button>
+      <button type="button" role="tab" aria-selected="false" class="panel-tab" data-tab="notes">Notes</button>
     </div>
     <div class="panel-body" data-panel-tab="toc">
       <div class="toc-tools">
@@ -464,9 +464,9 @@
 
 <div class="reader-toast" id="reader-toast"></div>
 
-<script>window.__READER_APP=1;window.__READER_ASSET_V__="f4e52cf0cb83";</script>
-<script type="module" src="/inpx-reader/bootstrap.js?v=f4e52cf0cb83"></script>
-<script src="/inpx-reader/reader-native-bridge.js?v=f4e52cf0cb83"></script>
-<script type="module" src="/inpx-reader/reader.js?v=f4e52cf0cb83"></script>
+<script>window.__READER_APP=1;window.__READER_ASSET_V__="3892bdfbb6e1";</script>
+<script type="module" src="/inpx-reader/bootstrap.js?v=3892bdfbb6e1"></script>
+<script src="/inpx-reader/reader-native-bridge.js?v=3892bdfbb6e1"></script>
+<script type="module" src="/inpx-reader/reader.js?v=3892bdfbb6e1"></script>
 </body>
 </html>

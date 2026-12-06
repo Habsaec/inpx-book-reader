@@ -34,6 +34,7 @@ export async function fetchAllSeriesBooks(
     const data = await fetchFacetBooks(config, 'series', seriesName, page, {
       sort: 'series',
       author,
+      includeRead: true,
     });
     total = data.total ?? all.length + data.items.length;
     all.push(...data.items);
