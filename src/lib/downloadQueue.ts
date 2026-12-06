@@ -231,6 +231,9 @@ class DownloadQueueManager {
   private dropPendingForServerChange(): void {
     for (const controller of this.abortControllers.values()) controller.abort();
     this.abortControllers.clear();
+    this.pendingEnqueue.clear();
+    for (const timer of this.finishedCleanupTimers.values()) window.clearTimeout(timer);
+    this.finishedCleanupTimers.clear();
     this.activeCount = 0;
     this.offlinePaused = false;
     this.jobs = this.jobs.filter((job) => job.status === 'saved');

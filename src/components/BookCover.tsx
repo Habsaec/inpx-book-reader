@@ -72,6 +72,7 @@ function CoverFallback({
           src={customUrl!}
           alt=""
           className="absolute inset-0 w-full h-full object-cover"
+          decoding="async"
           draggable={false}
           onError={() => setCustomFailed(true)}
         />
@@ -81,6 +82,7 @@ function CoverFallback({
             src={bookFallbackPng}
             alt=""
             className="inpx-cover-fallback-dark absolute inset-0 w-full h-full object-cover"
+            decoding="async"
             draggable={false}
             onError={() => setImgOk(false)}
           />
@@ -88,6 +90,7 @@ function CoverFallback({
             src={bookFallbackLightPng}
             alt=""
             className="inpx-cover-fallback-light absolute inset-0 w-full h-full object-cover"
+            decoding="async"
             draggable={false}
             onError={() => setImgOk(false)}
           />
@@ -136,7 +139,7 @@ function CoverFallback({
   );
 }
 
-export default function BookCover({
+function BookCover({
   bookId,
   serverConfig,
   storageDirectory,
@@ -217,6 +220,7 @@ export default function BookCover({
         className={`inpx-cover-img block object-cover border rounded pointer-events-none ${fill ? 'w-full h-full max-w-full max-h-full' : ''} ${className}`}
         style={fill ? { objectFit: 'cover', width: '100%', height: '100%' } : undefined}
         loading="lazy"
+        decoding="async"
         draggable={false}
         onError={() => {
           setFailed(true);
@@ -255,3 +259,5 @@ export default function BookCover({
     />
   );
 }
+
+export default React.memo(BookCover);

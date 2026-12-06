@@ -81,18 +81,34 @@ function parsePayload(raw: string): Record<string, unknown> | null {
   }
 }
 
+interface FavoriteSnapshotCache {
+  authors: Set<string>;
+  series: Set<string>;
+}
+
 async function ensureFavorite(
   config: ServerConfig,
   kind: 'author' | 'series',
   name: string,
   favorite: boolean,
+  cache?: { snapshot: FavoriteSnapshotCache | null },
 ): Promise<void> {
-  const favs = await fetchFavorites(config);
-  const list = kind === 'author' ? favs.authors : favs.series;
-  const has = list.some((item) => item.name === name);
+  let snap = cache?.snapshot ?? null;
+  if (!snap) {
+    const favs = await fetchFavorites(config);
+    snap = {
+      authors: new Set(favs.authors.map((item) => item.name)),
+      series: new Set(favs.series.map((item) => item.name)),
+    };
+    if (cache) cache.snapshot = snap;
+  }
+  const set = kind === 'author' ? snap.authors : snap.series;
+  const has = set.has(name);
   if (has === favorite) return;
   if (kind === 'author') await toggleFavoriteAuthorApi(config, name);
   else await toggleFavoriteSeriesApi(config, name);
+  if (favorite) set.add(name);
+  else set.delete(name);
 }
 
 /** Local offline shelf id → server id. Persisted so a restart can finish adds/deletes. */
@@ -217,6 +233,7 @@ async function runSyncQueue(config: ServerConfig): Promise<number> {
   }
 
   let processed = 0;
+  const favCache: { snapshot: FavoriteSnapshotCache | null } = { snapshot: null };
   for (const op of ops) {
     if (op.attempts >= MAX_SYNC_OP_ATTEMPTS) continue;
     if (op.opType === 'toggle_read' && op.bookId) {
@@ -252,6 +269,7 @@ async function runSyncQueue(config: ServerConfig): Promise<number> {
           op.opType === 'favorite_author' ? 'author' : 'series',
           op.bookId,
           Boolean(payload.favorite),
+          favCache,
         );
       } else if (op.opType === 'shelf_create' && op.bookId) {
         const payload = parsePayload(op.payload || '{}');

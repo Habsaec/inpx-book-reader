@@ -34,7 +34,6 @@ const PORTRAIT_FETCH_CONCURRENCY = 3;
 const MAX_PORTRAIT_MISS_ENTRIES = 3000;
 const MAX_APP_CACHE_EXISTS_ENTRIES = 400;
 const memoryCache = new Map<string, string>();
-const cacheOrder: string[] = [];
 const inflight = new Map<string, Promise<string | null>>();
 const coverTombstones = new Set<string>();
 const portraitMissCache = new Set<string>();
@@ -87,15 +86,16 @@ function isCoverMissFresh(memKey: string): boolean {
 }
 
 function touchCacheKey(key: string): void {
-  const idx = cacheOrder.indexOf(key);
-  if (idx >= 0) cacheOrder.splice(idx, 1);
-  cacheOrder.push(key);
+  const val = memoryCache.get(key);
+  if (val === undefined) return;
+  memoryCache.delete(key);
+  memoryCache.set(key, val);
 }
 
 function evictMemoryIfNeeded(): void {
-  while (cacheOrder.length > MAX_MEMORY_ENTRIES) {
-    const oldest = cacheOrder.shift();
-    if (!oldest) break;
+  while (memoryCache.size > MAX_MEMORY_ENTRIES) {
+    const oldest = memoryCache.keys().next().value;
+    if (oldest === undefined) break;
     // Do not revoke blob: URLs here — mounted <img> may still use them.
     // remember() still revokes when replacing the same key.
     memoryCache.delete(oldest);
@@ -109,8 +109,9 @@ function remember(key: string, url: string): string {
   }
   const prev = memoryCache.get(key);
   if (prev && prev !== url && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+  // Delete + set moves key to the end of Map iteration order in O(1).
+  memoryCache.delete(key);
   memoryCache.set(key, url);
-  touchCacheKey(key);
   evictMemoryIfNeeded();
   return url;
 }
@@ -216,21 +217,28 @@ async function ensurePortraitMissLoaded(): Promise<void> {
   await portraitMissLoadPromise;
 }
 
+let portraitMissFlushTimer: ReturnType<typeof setTimeout> | null = null;
+function schedulePortraitMissFlush(): void {
+  if (portraitMissFlushTimer !== null) return;
+  portraitMissFlushTimer = setTimeout(() => {
+    portraitMissFlushTimer = null;
+    void idbSet(IDB_PORTRAIT_MISS, [...portraitMissCache]).catch(() => {});
+  }, 1500);
+}
+
 async function rememberPortraitMiss(authorName: string): Promise<void> {
   const name = String(authorName ?? '').trim();
   if (!name || portraitMissCache.has(name)) return;
   portraitMissCache.add(name);
-  try {
-    let list = [...portraitMissCache];
-    if (list.length > MAX_PORTRAIT_MISS_ENTRIES) {
-      list = list.slice(-MAX_PORTRAIT_MISS_ENTRIES);
-      portraitMissCache.clear();
-      for (const n of list) portraitMissCache.add(n);
+  if (portraitMissCache.size > MAX_PORTRAIT_MISS_ENTRIES) {
+    const excess = portraitMissCache.size - MAX_PORTRAIT_MISS_ENTRIES;
+    let i = 0;
+    for (const k of portraitMissCache) {
+      if (i++ >= excess) break;
+      portraitMissCache.delete(k);
     }
-    await idbSet(IDB_PORTRAIT_MISS, list);
-  } catch {
-    /* best-effort */
   }
+  schedulePortraitMissFlush();
 }
 
 function releasePortraitFetchSlot(): void {
@@ -687,8 +695,6 @@ export async function removeCoverFromDirectory(
     const prev = memoryCache.get(memKey);
     if (prev?.startsWith('blob:')) URL.revokeObjectURL(prev);
     memoryCache.delete(memKey);
-    const orderIdx = cacheOrder.indexOf(memKey);
-    if (orderIdx >= 0) cacheOrder.splice(orderIdx, 1);
     await deletePersisted(coverIdbKey(bookId, variant), appCoverPath(bookId, variant));
   }
 }
