@@ -575,7 +575,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
         // The same press arrives twice (plugin listener + injected script): act on each `seq` once.
         const seq = Number(e.detail?.seq) || 0;
         if (seq) {
-          if (seq === lastTtsMediaActionSeq) return;
+          if (seq <= lastTtsMediaActionSeq) return;
           lastTtsMediaActionSeq = seq;
         }
         handleNativeTtsMediaAction(e.detail?.action);
