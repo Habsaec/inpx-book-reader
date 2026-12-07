@@ -71,7 +71,7 @@
 Приложение использует следующие endpoint'ы INPX Library Server:
 
 #### Аутентификация и профиль
-- `GET /api/profile` — данные профиля пользователя (`user.email` — email аккаунта, additive; `userStats.wantCount` — «Хочу прочитать», additive; `userStats.smartShelvesCount` — умные полки, additive: «Полки» в профиле = `shelvesCount + smartShelvesCount`)
+- `GET /api/profile` — данные профиля пользователя (`user.email` — email аккаунта, additive; `userStats.wantCount` — «Хочу прочитать», additive; `userStats.smartShelvesCount` — умные полки, additive: «Полки» в профиле = `shelvesCount + smartShelvesCount`; `userStats.readingTime` — `{ totalSeconds, todaySeconds, weekSeconds, currentStreakDays, longestStreakDays, activeDays }`, additive, отображается в `ProfileScreen.tsx`). Активное время чтения отправляется через `POST /api/books/:id/reading-time { seconds }` (`reportReadingTimeApi` в `FoliateReader.tsx`, 60 с heartbeat + flush при скрытии/закрытии; 404 старого сервера игнорируется)
 - `GET /api/account-email` / `POST /api/account-email` (`{ email }`, пусто = очистить) — email аккаунта `users.email`; 400 `PROFILE_INVALID_EMAIL`, 409 `PROFILE_EMAIL_TAKEN`. Отдельно от `GET/POST /api/ereader-email`
 - `POST /api/auth/device` — выдать device token (Android, после Basic Auth); на лимите 10 устройств — 409 `CONFLICT`
 - `GET /api/auth/devices` — активные device-токены аккаунта (`tokenId`, `deviceName`, `createdAt`, `current` для Bearer вызывающего); Настройки → Подключение показывает список и «Отвязать» для потерянного устройства (additive: на старом сервере 404 — блок скрыт)

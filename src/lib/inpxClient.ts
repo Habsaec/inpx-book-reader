@@ -42,6 +42,15 @@ export interface UserPreferences {
   availableDownloadFormats?: string[];
 }
 
+export interface ReadingTimeSummary {
+  totalSeconds: number;
+  todaySeconds: number;
+  weekSeconds: number;
+  currentStreakDays: number;
+  longestStreakDays: number;
+  activeDays: number;
+}
+
 export interface InpxProfile {
   user: { username: string; role: string; email?: string; hideRead?: boolean; downloadFormat?: string; telegramDigest?: boolean; homeLayout?: unknown; availableDownloadFormats?: string[] };
   userStats: {
@@ -59,6 +68,8 @@ export interface InpxProfile {
     ratedCount?: number;
     /** Smart shelves (additive; older servers omit it). «Полки» = shelvesCount + smartShelvesCount. */
     smartShelvesCount?: number;
+    /** Reading time & streak summary (additive; older servers omit it). */
+    readingTime?: ReadingTimeSummary;
     createdAt: string | null;
   };
   recentBooks: Array<{
@@ -845,6 +856,22 @@ export async function addBooksToServerShelf(config: ServerConfig, shelfId: numbe
     added += Number(data.added) || 0;
   }
   return added;
+}
+
+/** Report active reading seconds for a book (`POST /api/books/:id/reading-time`; ignores 404 on older servers). */
+export async function reportReadingTimeApi(
+  config: ServerConfig,
+  bookId: string,
+  seconds: number,
+): Promise<void> {
+  const sec = Math.min(1800, Math.floor(Number(seconds) || 0));
+  if (!config?.url || !bookId || sec < 1) return;
+  try {
+    await apiPostJson(config, apiBookPath(bookId, 'reading-time'), { seconds: sec });
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return;
+    // Non-critical telemetry: ignore transient failures silently
+  }
 }
 
 /** Personal rating 1–5, 0 = none; `null` when the server has no rating API yet. */

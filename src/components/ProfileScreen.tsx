@@ -257,6 +257,36 @@ export default function ProfileScreen({
           </div>
         </div>
       ) : null}
+      {stats?.readingTime && stats.readingTime.totalSeconds >= 60 ? (() => {
+        const fmtDur = (sec: number) => {
+          const mins = Math.max(1, Math.round(sec / 60));
+          const h = Math.floor(mins / 60);
+          const m = mins % 60;
+          if (h > 0 && m > 0) return t('profileScreen.readingTime.hm', { h, m });
+          if (h > 0) return t('profileScreen.readingTime.h', { h });
+          return t('profileScreen.readingTime.m', { m });
+        };
+        const rt = stats.readingTime;
+        return (
+          <div className={`mt-4 rounded-2xl ${theme.cardSecondary} px-4 py-3`}>
+            <p className={`${textStyles.caption} ${theme.textMuted} mb-2`}>{t('profileScreen.readingTime.title')}</p>
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div>
+                <p className={`${textStyles.sectionLabel} ${theme.text}`}>{fmtDur(rt.totalSeconds)}</p>
+                <p className={`${textStyles.caption} ${theme.textMuted}`}>{t('profileScreen.readingTime.total')}</p>
+              </div>
+              <div>
+                <p className={`${textStyles.sectionLabel} ${theme.text}`}>{rt.weekSeconds >= 60 ? fmtDur(rt.weekSeconds) : '—'}</p>
+                <p className={`${textStyles.caption} ${theme.textMuted}`}>{t('profileScreen.readingTime.week')}</p>
+              </div>
+              <div>
+                <p className={`${textStyles.sectionLabel} ${theme.text}`}>{rt.currentStreakDays}</p>
+                <p className={`${textStyles.caption} ${theme.textMuted}`}>{t('profileScreen.readingTime.streak')}</p>
+              </div>
+            </div>
+          </div>
+        );
+      })() : null}
       {stats && isOnline ? (
         <ProfileYearReview
           serverConfig={serverConfig}

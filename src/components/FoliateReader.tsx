@@ -38,6 +38,7 @@ import {
   syncOpenBookPosition,
 } from '../lib/openBookPositionSync';
 import { useDialog } from '../ui/Dialog';
+import { reportReadingTimeApi } from '../lib/inpxClient';
 import type { ReaderFontFamily } from './reader/readerTypes';
 import type { ServerConfig } from '../types';
 import { t, getLocale } from '../i18n';
@@ -143,6 +144,32 @@ export default function FoliateReader({
   const iframeRef = React.useRef<HTMLIFrameElement>(null);
   const positionSessionIdRef = React.useRef(createPositionSessionId());
   const positionPromptRef = React.useRef<string | null>(null);
+
+  // Active reading time heartbeat (60s intervals while visible; flushes >= 15s on pause/close).
+  React.useEffect(() => {
+    if (offline || !serverConfig?.url || !bookId) return;
+    let pendingSec = 0;
+    const flush = (minSec: number) => {
+      if (pendingSec < minSec) return;
+      const sec = Math.min(1800, Math.floor(pendingSec));
+      pendingSec = 0;
+      if (sec >= 1) void reportReadingTimeApi(serverConfig, bookId, sec);
+    };
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      pendingSec += 15;
+      if (pendingSec >= 60) flush(60);
+    }, 15_000);
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') flush(15);
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVis);
+      flush(15);
+    };
+  }, [offline, serverConfig, bookId]);
   const positionPromptBusyRef = React.useRef(false);
   const positionPromptQueueRef = React.useRef<MessageEvent[]>([]);
   const positionPromptGenRef = React.useRef(0);
