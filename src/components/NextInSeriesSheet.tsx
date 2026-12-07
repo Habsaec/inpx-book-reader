@@ -1,11 +1,12 @@
 import React from 'react';
-import { Play } from 'lucide-react';
+import { Play, Star } from 'lucide-react';
 import { theme } from '../lib/appTheme';
 import { textStyles, elevation } from '../ui/tokens';
 import Button from '../ui/Button';
 import { SheetDragHandle, sheetPanelClass } from '../ui/SheetChrome';
 import DragSheet from '../ui/DragSheet';
 import BookCover from './BookCover';
+import { fetchBookRating, setBookRatingApi } from '../lib/inpxClient';
 import type { NextInSeriesResult } from '../lib/seriesNavigation';
 import type { Book, ServerConfig } from '../types';
 import type { StorageDirectory } from '../lib/storageDirectory';
@@ -32,6 +33,43 @@ export default function NextInSeriesSheet({
   const resultRef = React.useRef(result);
   if (result) resultRef.current = result;
   const shown = result ?? resultRef.current;
+
+  const currentId = shown?.current?.id ?? '';
+  const [rating, setRating] = React.useState<number | null>(null);
+  const [ratingStatus, setRatingStatus] = React.useState('');
+
+  React.useEffect(() => {
+    if (!open || !result || !currentId || !serverConfig?.url) {
+      setRating(null);
+      setRatingStatus('');
+      return;
+    }
+    let cancelled = false;
+    setRatingStatus('');
+    void fetchBookRating(serverConfig, currentId)
+      .then((val) => {
+        if (!cancelled) setRating(val);
+      })
+      .catch(() => {
+        if (!cancelled) setRating(null);
+      });
+    return () => { cancelled = true; };
+  }, [open, result, currentId, serverConfig]);
+
+  const handleRate = React.useCallback(async (star: number) => {
+    if (!currentId || !serverConfig?.url) return;
+    const prev = rating ?? 0;
+    const target = star === prev ? 0 : star;
+    setRating(target);
+    try {
+      const saved = await setBookRatingApi(serverConfig, currentId, target);
+      setRating(saved);
+      setRatingStatus(saved > 0 ? t('nextInSeriesSheet.ratingSaved') : t('nextInSeriesSheet.ratingCleared'));
+    } catch {
+      setRating(prev);
+    }
+  }, [currentId, rating, serverConfig]);
+
   if (!shown) return null;
 
   const { next, seriesDisplayName, current } = shown;
@@ -55,6 +93,39 @@ export default function NextInSeriesSheet({
           {t('nextInSeriesSheet.message', { current: current.title, series: seriesDisplayName, next: next.title })}
           {nextNo != null ? t('nextInSeriesSheet.vol', { nextNo }) : ''}
         </p>
+
+        {rating !== null && (
+          <div className={`mb-4 rounded-xl ${theme.cardSecondary} px-3.5 py-2.5`}>
+            <div className="flex items-center justify-between mb-1.5">
+              <span className={`${textStyles.caption} ${theme.textMuted}`}>
+                {t('nextInSeriesSheet.rateFinished')}
+              </span>
+              {ratingStatus && (
+                <span className={`${textStyles.caption} ${theme.accentText}`}>{ratingStatus}</span>
+              )}
+            </div>
+            <div className="flex items-center justify-center gap-1" role="group" aria-label={t('nextInSeriesSheet.rateFinished')}>
+              {[1, 2, 3, 4, 5].map((star) => {
+                const active = star <= rating;
+                return (
+                  <button
+                    key={star}
+                    type="button"
+                    onClick={() => void handleRate(star)}
+                    aria-label={`${star} / 5`}
+                    aria-pressed={star === rating}
+                    className="p-2 rounded-lg active:scale-95 transition-transform"
+                  >
+                    <Star
+                      className={`w-6 h-6 ${active ? 'fill-amber-400 text-amber-400' : theme.textMuted}`}
+                      aria-hidden
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <div className="flex gap-3 mb-5">
           <div className="book-cover w-20 shrink-0 aspect-[2/3]">

@@ -56,7 +56,12 @@ function buildReaderHtml(lang) {
   };
   const I18N_SCRIPT_STUB = '/__reader-i18n__.js';
 
-  const lib = fs.readFileSync(path.join(serverRoot, 'src/templates/library.js'), 'utf8').replace(/\r\n/g, '\n');
+  const readerTemplateCandidates = [
+    path.join(serverRoot, 'src/templates/library/reader.js'),
+    path.join(serverRoot, 'src/templates/library.js')
+  ];
+  const readerTemplatePath = readerTemplateCandidates.find((p) => fs.existsSync(p));
+  const lib = fs.readFileSync(readerTemplatePath, 'utf8').replace(/\r\n/g, '\n');
   const fnStart = lib.indexOf('export function renderReader');
   const fnEnd = lib.indexOf('</html>`;\n}', fnStart);
   if (fnStart < 0 || fnEnd < 0) throw new Error('renderReader not found in the server template');
@@ -70,6 +75,8 @@ function buildReaderHtml(lang) {
     bookPagePath: () => '#',
     liteBookPagePath: () => '#',
     renderFaviconLinks: () => '',
+    renderInlineDomBootScript: () => '',
+    cspNonceAttr: () => '',
     clientI18nScriptUrl: () => I18N_SCRIPT_STUB,
     STATIC_ASSET_VERSION: version,
     READER_ICONS: readerChrome.READER_ICONS,

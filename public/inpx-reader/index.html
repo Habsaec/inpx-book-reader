@@ -8,6 +8,7 @@
 
 <link rel="stylesheet" href="/inpx-reader/reader.css?v=3892bdfbb6e1">
 <script>try{var _t=JSON.parse(localStorage.getItem('reader-settings')||'{}').theme||'sepia';document.documentElement.dataset.readerTheme=_t}catch(e){document.documentElement.dataset.readerTheme='sepia'}</script>
+
 </head>
 <body class="chrome-hidden">
 <div id="reader-wallpaper" aria-hidden="true"></div>
@@ -460,6 +461,36 @@
         </section>
     </div>
   </section>
+</div>
+
+<div class="finish-overlay" id="finish-overlay" role="dialog" aria-modal="true" aria-labelledby="finish-dialog-title" hidden>
+  <div class="finish-backdrop" id="finish-backdrop"></div>
+  <div class="finish-card">
+    <div class="finish-head">
+      <div>
+        <h2 class="finish-title" id="finish-dialog-title">Книга прочитана</h2>
+        <div class="finish-book-title"></div>
+      </div>
+      <button type="button" class="panel-close" id="finish-close-x" aria-label="Закрыть">&times;</button>
+    </div>
+    
+    <div class="finish-rate-section" id="finish-rate-section">
+      <div class="finish-rate-label">Оцените книгу</div>
+      <div class="finish-stars" id="finish-stars" role="group" aria-label="Оцените книгу">
+        <button type="button" class="finish-star" data-finish-star="1" aria-label="1 / 5" aria-pressed="false">★</button><button type="button" class="finish-star" data-finish-star="2" aria-label="2 / 5" aria-pressed="false">★</button><button type="button" class="finish-star" data-finish-star="3" aria-label="3 / 5" aria-pressed="false">★</button><button type="button" class="finish-star" data-finish-star="4" aria-label="4 / 5" aria-pressed="false">★</button><button type="button" class="finish-star" data-finish-star="5" aria-label="5 / 5" aria-pressed="false">★</button>
+      </div>
+    </div>
+    <div class="finish-next" id="finish-next-wrap" hidden>
+      <div class="finish-next-kicker">Следующая в серии</div>
+      <div class="finish-next-meta" id="finish-next-meta"></div>
+      <div class="finish-next-title" id="finish-next-title"></div>
+      <a class="finish-btn finish-btn-primary" id="finish-next-link" href="#">Читать следующую</a>
+    </div>
+    <div class="finish-actions">
+      <a class="finish-btn" href="#">К карточке книги</a>
+      <button type="button" class="finish-btn" id="finish-close-btn">Закрыть</button>
+    </div>
+  </div>
 </div>
 
 <div class="reader-toast" id="reader-toast"></div>
