@@ -27,6 +27,8 @@ import {
   createSmartShelf,
   type SmartShelfQuery,
   fetchCollections,
+  fetchReaderNotesSearch,
+  type ServerReaderNoteItem,
 } from '../lib/inpxClient';
 import CollectionsPanel from './CollectionsPanel';
 import { useBackHandler } from '../hooks/useBackHandler';
@@ -213,6 +215,8 @@ export default function CatalogTab({
 
   /** idle → results (books + field chips; no search hub) */
   const [searchPhase, setSearchPhase] = React.useState<'idle' | 'results'>('idle');
+  const [searchNotes, setSearchNotes] = React.useState<{ items: ServerReaderNoteItem[]; total: number }>({ items: [], total: 0 });
+  const [searchNotesOpen, setSearchNotesOpen] = React.useState(false);
 
   const searchMode = (searchPhase === 'results' && isSearchActive) || incomingSearch.length > 0;
 
@@ -319,6 +323,20 @@ export default function CatalogTab({
     validYearFilter > 0 ||
     hasSeriesFilter !== 'any';
   const catalogDrillDown = Boolean(selectedAuthor || selectedSeries || selectedSubgenre);
+
+  React.useEffect(() => {
+    const q = listQuery.trim();
+    if (!isServerConnected || !searchMode || catalogDrillDown || q.length < 2) {
+      setSearchNotes({ items: [], total: 0 });
+      setSearchNotesOpen(false);
+      return;
+    }
+    let cancelled = false;
+    void fetchReaderNotesSearch(serverConfig, q, 1, 5)
+      .then((res) => { if (!cancelled) setSearchNotes(res); })
+      .catch(() => { if (!cancelled) setSearchNotes({ items: [], total: 0 }); });
+    return () => { cancelled = true; };
+  }, [isServerConnected, searchMode, catalogDrillDown, listQuery, serverConfig]);
   const isLandingSurface =
     !searchMode &&
     !catalogDrillDown &&
@@ -1300,6 +1318,50 @@ export default function CatalogTab({
               }
               seriesDownloadBusy={seriesDownloadBusy}
             />
+
+            {searchMode && !catalogDrillDown && searchNotes.total > 0 ? (
+              <div className={`mb-4 rounded-xl ${theme.cardSecondary} overflow-hidden`}>
+                <button
+                  type="button"
+                  onClick={() => setSearchNotesOpen((v) => !v)}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 text-left ${theme.rowPress}`}
+                >
+                  <span className={`text-sm font-semibold ${theme.text}`}>
+                    {t('catalogTab.notesMatches', { n: searchNotes.total })}
+                  </span>
+                  <span className={`text-xs ${theme.textMuted}`}>{searchNotesOpen ? '▲' : '▼'}</span>
+                </button>
+                {searchNotesOpen ? (
+                  <div className={`divide-y ${theme.divider} border-t ${theme.divider}`}>
+                    {searchNotes.items.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          void handleBookClick({
+                            id: item.bookId,
+                            title: item.bookTitle || '',
+                            author: displayAuthorName(item.authors || ''),
+                            ext: 'fb2',
+                          });
+                        }}
+                        className={`w-full text-left px-3.5 py-2.5 ${theme.rowPress}`}
+                      >
+                        {item.text ? (
+                          <p className={`text-sm ${theme.text} line-clamp-2`}>«{item.text}»</p>
+                        ) : null}
+                        {item.note ? (
+                          <p className={`text-xs ${theme.textMuted} mt-0.5 line-clamp-2`}>{item.note}</p>
+                        ) : null}
+                        <p className={`text-xs ${theme.accentText} mt-1 truncate`}>
+                          {item.bookTitle}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
 
             {catalogDrillDown && facetLoading ? (
               <BookListSkeleton count={6} />

@@ -829,6 +829,7 @@ export const ru = {
   'shelfCard.shareOn': 'Сделать полку общей',
   'shelfCard.shareOff': 'Сделать полку личной',
   'myBooksTab.sharedShelves': 'Общие полки',
+  'catalogTab.notesMatches': 'В ваших заметках: {{n}}',
   'onboardingFlow.step': 'Шаг {{step}} из 3 · {{label}}',
   'readingGoalCard.title': 'Цель на {{year}} год',
   'yearReview.title': 'Итоги {{year}} года',

@@ -829,6 +829,7 @@ export const en: Record<EnKey, string> = {
   'shelfCard.shareOn': 'Share shelf with all users',
   'shelfCard.shareOff': 'Make shelf private',
   'myBooksTab.sharedShelves': 'Shared shelves',
+  'catalogTab.notesMatches': 'In your notes: {{n}}',
   'onboardingFlow.step': 'Step {{step}} of 3 · {{label}}',
   'readingGoalCard.title': 'Goal for {{year}}',
   'yearReview.title': '{{year}} in books',

@@ -1822,6 +1822,48 @@ export interface SearchOverviewResult {
   books: { total: number; capped?: boolean };
   authors: { total: number; capped?: boolean };
   series: { total: number; capped?: boolean };
+  notes?: { total: number };
+}
+
+export interface ServerReaderNoteItem {
+  id: number;
+  bookId: string;
+  bookTitle: string;
+  authors?: string;
+  text: string;
+  note?: string;
+  color: string;
+  cfi?: string;
+  createdAt?: string;
+}
+
+/** Search personal highlights and notes (`GET /api/reader-notes?q=`; 404 on older servers → empty). */
+export async function fetchReaderNotesSearch(
+  config: ServerConfig,
+  q: string,
+  page = 1,
+  pageSize = 5,
+): Promise<{ items: ServerReaderNoteItem[]; total: number }> {
+  const query = String(q || '').trim();
+  if (!query) return { items: [], total: 0 };
+  try {
+    const params = new URLSearchParams({
+      q: query,
+      page: String(page),
+      pageSize: String(pageSize),
+    });
+    const data = await apiJson<{ items?: ServerReaderNoteItem[]; total?: number }>(
+      config,
+      `/api/reader-notes?${params.toString()}`,
+    );
+    return {
+      items: Array.isArray(data?.items) ? data.items : [],
+      total: Number(data?.total) || 0,
+    };
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return { items: [], total: 0 };
+    throw err;
+  }
 }
 
 export async function fetchSearchOverview(
