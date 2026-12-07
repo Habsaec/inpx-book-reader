@@ -5,7 +5,6 @@ coverage/
 .DS_Store
 *.log
 .env*
-!.env.example
 
 # Android / Capacitor
 android/.gradle/
@@ -30,6 +29,7 @@ scripts/cdp-eval.cjs
 scripts/cdp-eval.js
 
 # Local editor / agent config
+.claude/
 .cursor/
 .vscode/
 

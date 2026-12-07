@@ -22,7 +22,7 @@ $env:PATH += ";$env:ANDROID_HOME\platform-tools"
 ## Первоначальная настройка (один раз)
 
 ```powershell
-cd D:\inpx-book-reader
+cd inpx-book-reader
 npm install
 npm run build:app
 npx cap add android
@@ -37,7 +37,7 @@ npm run build:android
 npm run android:open
 ```
 
-Или: **File → Open** → папка `D:\inpx-book-reader\android`.
+Или: **File → Open** → папка `android/` внутри репозитория.
 
 ## Собрать APK
 
@@ -91,7 +91,7 @@ npm run android:sync
 Убедитесь, что на сервере включены обновления с Basic Auth и `/api/profile` (из предыдущего шага). Перезапустите сервер:
 
 ```powershell
-cd D:\inpx-library-server
+cd ../inpx-library-server
 npm start
 ```
 

@@ -20,11 +20,9 @@
 | Серия и путь | `GET /api/books/:id/meta` → `seriesList` из INPX-индекса → `bookStorage.ts`. `Book.series` — lookup-ключ (lowercase, для навигации/фасетов), `Book.seriesDisplay` — человекочитаемое имя из `seriesList[].displayName`; в UI выводить через `seriesLabel(book)` (`src/lib/seriesLabel.ts`) |
 | Перезапуск сервера | После новых routes в `inpx-library-server` |
 
-Cursor rules: `.cursor/rules/android-only.mdc`, `.cursor/rules/unified-ecosystem.mdc` (always apply).
-
 ### Единая экосистема с сервером
 
-Проект разрабатывается в тесной интеграции с **[INPX Library Server](D:\inpx-library-server)**:
+Проект разрабатывается в тесной интеграции с **INPX Library Server** (`../inpx-library-server`):
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
@@ -59,8 +57,8 @@ Cursor rules: `.cursor/rules/android-only.mdc`, `.cursor/rules/unified-ecosystem
 
 | Проект | Репозиторий | Назначение |
 |--------|-------------|------------|
-| **INPX Library Server** | `D:\inpx-library-server` | Серверная часть, API, веб-интерфейс |
-| **INPX Book Reader** | `D:\inpx-book-reader` | Мобильная читалка (Android) |
+| **INPX Library Server** | `../inpx-library-server` | Серверная часть, API, веб-интерфейс |
+| **INPX Book Reader** | `inpx-book-reader` (текущий репо) | Мобильная читалка (Android) |
 
 При разработке всегда учитывать изменения в серверной части и поддерживать обратную совместимость.
 
@@ -489,13 +487,12 @@ npm run verify:guards
 
 - Документация: `docs/`
 - Android-инструкция: `docs/ANDROID.md`
-- Сервер: `D:\inpx-library-server`
+- Сервер: `../inpx-library-server`
 
 ## 🔗 Полезные ссылки
 
-- [INPX Library Server на GitHub](https://github.com/nicklvsa/inpx-library-server)
-- [Сообщество Telegram](https://t.me/kodacommunity)
-- [Документация Koda](https://docs.kodacode.ru)
+- [INPX Library Server на GitHub](https://github.com/Habsaec/inpx-library-server)
+- [INPX Book Reader на GitHub](https://github.com/Habsaec/inpx-book-reader)
 
 ---
 
@@ -508,7 +505,7 @@ npm run verify:guards
 
 ### При добавлении нового API endpoint на сервере
 
-1. **Изучить реализацию на сервере** (`D:\inpx-library-server\src\routes\*.js`)
+1. **Изучить реализацию на сервере** (`../inpx-library-server/src/routes/*.js`)
    - Метод (GET/POST/PUT/DELETE)
    - Параметры запроса
    - Формат ответа
@@ -520,7 +517,7 @@ npm run verify:guards
 
 ### При изменении терминологии на сервере
 
-1. **Проверить `D:\inpx-library-server\src\i18n.js` и `src\locales\*.json`**
+1. **Проверить `../inpx-library-server/src/i18n.js` и `src/locales/*.js`**
    - Найти новые/изменённые строки
 2. **Обновить `src/i18n/ru.ts` и `src/i18n/en.ts`** (и `public/inpx-reader/reader-i18n-*.json` для читалки)
    - Использовать те же формулировки на обоих языках

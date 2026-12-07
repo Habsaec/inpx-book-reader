@@ -28,7 +28,7 @@ if (!paginator.includes('Pointer-driven auto-flip is off')) {
 if (missing.length) {
   console.error('Foliate page-turn fix missing after sync:');
   for (const item of missing) console.error(' -', item);
-  console.error('Patch D:\\inpx-library-server\\public\\foliate, then rebuild.');
+  console.error('Patch ../inpx-library-server/public/foliate, then rebuild.');
   process.exit(1);
 }
 
