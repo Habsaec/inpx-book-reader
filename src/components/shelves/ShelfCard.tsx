@@ -6,7 +6,7 @@ import type { StorageDirectory } from '../../lib/storageDirectory';
 import ShelfCoverStack from './ShelfCoverStack';
 import { useLongPress } from '../../hooks/useLongPress';
 import ShelfHomeToggle from './ShelfHomeToggle';
-import { Search } from 'lucide-react';
+import { Search, Users } from 'lucide-react';
 import { t, tn } from '../../i18n';
 
 function bookCountLabel(n: number): string {
@@ -17,6 +17,7 @@ export default function ShelfCard({
   name,
   count = 0,
   smart = false,
+  owner,
   previewBookIds,
   serverConfig,
   storageDirectory,
@@ -24,10 +25,13 @@ export default function ShelfCard({
   onDelete,
   onHome = false,
   onToggleHome,
+  isShared = false,
+  onToggleShared,
 }: {
   name: string;
   count?: number;
   smart?: boolean;
+  owner?: string;
   previewBookIds?: string[];
   serverConfig?: ServerConfig | null;
   storageDirectory?: StorageDirectory | null;
@@ -35,10 +39,17 @@ export default function ShelfCard({
   onDelete?: () => void;
   onHome?: boolean;
   onToggleHome?: () => void;
+  isShared?: boolean;
+  onToggleShared?: () => void;
 }) {
   const ids = (previewBookIds ?? []).map(String).filter(Boolean);
   const empty = count <= 0 && ids.length === 0;
   const countText = empty ? t('shelfCard.noBooksYet') : bookCountLabel(count);
+  const subtitle = owner
+    ? t('shelfCard.sharedBy', { owner, countText })
+    : smart
+      ? t('shelfCard.smart', { countText })
+      : countText;
   // Delete lives on long-press: a red bin on every card was noise and an easy mis-tap.
   const press = useLongPress(() => onClick?.(), onDelete);
 
@@ -62,9 +73,21 @@ export default function ShelfCard({
           {name}
         </p>
         <p className={`${textStyles.caption} ${theme.textMuted} mt-1`}>
-          {smart ? t('shelfCard.smart', { countText }) : countText}
+          {subtitle}
         </p>
       </button>
+      {onToggleShared ? (
+        <button
+          type="button"
+          onClick={onToggleShared}
+          aria-pressed={isShared}
+          aria-label={isShared ? t('shelfCard.shareOff') : t('shelfCard.shareOn')}
+          title={isShared ? t('shelfCard.shareOff') : t('shelfCard.shareOn')}
+          className={`shrink-0 px-3 flex items-center justify-center ${theme.touchTarget} ${theme.focusRing} ${motion.press} ${isShared ? theme.accentText : theme.textMuted}`}
+        >
+          <Users className="w-5 h-5" strokeWidth={isShared ? 2.4 : 1.75} aria-hidden />
+        </button>
+      ) : null}
       {onToggleHome ? <ShelfHomeToggle name={name} onHome={onHome} onToggle={onToggleHome} /> : null}
     </div>
   );

@@ -163,7 +163,7 @@
 | `lastUserActivityAt` / idle 4 мин | Без листания POST не идёт; idle-держателя может перехватить другая сессия (в т.ч. matching-revision CAS); активную сессию чужой sessionId не перезаписывает; закрытая читалка освобождает удержание (`/position/release`) |
 
 #### Полки (Shelves)
-- `GET /api/shelves` — список полок
+- `GET /api/shelves` — список полок (`isShared`: 0|1 — общая полка); `GET /api/shelves/shared` — общие полки других пользователей (404 на старом сервере → `[]`, секция «Общие полки» в `MyBooksTab` скрыта); `POST /api/shelves/:id/shared { on }` → `{ ok, isShared }` (`setShelfSharedApi`, иконка `Users` на карточке своей полки)
 - `POST /api/shelves` — создать полку
 - `DELETE /api/shelves/:id` — удалить полку
 - Умные полки (сохранённый фильтр каталога): `GET/POST /api/smart-shelves`, `PUT/DELETE /api/smart-shelves/:id`, `GET /api/smart-shelves/:id/books?page=&pageSize=` (необязательный `pageSize` ≤ 24: приложение просит целые ряды обложек, например 20 при 5 колонках; старый сервер отвечает 24) → `{items,total,page,pageSize}`; полка `{id,name,query,catalogUrl,createdAt}`. `GET /api/smart-shelves?preview=1` добавляет `bookCount` и `previewBookIds`. В «Моих книгах» они идут отдельным списком «Умные полки» (`fetchSmartShelves`); открытие листает `fetchSmartShelfBooks`, удаление — `deleteSmartShelf`. Закрепление на главной — только на сайте

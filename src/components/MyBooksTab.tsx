@@ -93,6 +93,10 @@ interface MyBooksTabProps {
   onOpenAuthor?: (name: string) => void;
   onOpenSeries?: (name: string) => void;
   onRemoveShelf?: (shelfId: string, kind?: 'shelf' | 'smart') => void | Promise<void | boolean>;
+  /** Shared shelves from other users on the server (read-only). */
+  sharedShelves?: UiShelf[];
+  /** Share / unshare a server shelf with all users. */
+  onToggleShelfShared?: (shelf: UiShelf) => void | Promise<void>;
   /** Pin / unpin a server shelf on the home page. */
   onToggleShelfHome?: (shelf: UiShelf) => void | Promise<void>;
   /** Drag in a shelves list: new order of one kind (`shelf:<id>` / `smart:<id>`). */
@@ -154,6 +158,8 @@ export default function MyBooksTab({
   onOpenAuthor,
   onOpenSeries,
   onRemoveShelf,
+  sharedShelves = [],
+  onToggleShelfShared,
   onToggleShelfHome,
   onReorderShelves,
   localReaderAnnotations = [],
@@ -779,6 +785,8 @@ export default function MyBooksTab({
                             previewBookIds={s.previewBookIds}
                             onClick={() => selectShelf(s)}
                             onDelete={onRemoveShelf ? () => { void onRemoveShelf(String(s.id), s.kind === 'smart' ? 'smart' : 'shelf'); } : undefined}
+                            isShared={Boolean(s.isShared)}
+                            onToggleShared={onToggleShelfShared && s.kind !== 'smart' && typeof s.id === 'number' ? () => { void onToggleShelfShared(s); } : undefined}
                             onHome={Boolean(s.onHome)}
                             onToggleHome={onToggleShelfHome && typeof s.id === 'number' ? () => { void onToggleShelfHome(s); } : undefined}
                           />
@@ -786,6 +794,23 @@ export default function MyBooksTab({
                       />
                     </>
                   )}
+                  {sharedShelves.length > 0 ? (
+                    <div className="mt-6">
+                      <h3 className={`${textStyles.sectionLabel} ${theme.textMuted} mb-1`}>{t('myBooksTab.sharedShelves')}</h3>
+                      {sharedShelves.map((s) => (
+                        <ShelfCard
+                          key={`shared:${s.id}`}
+                          name={s.name}
+                          owner={s.owner}
+                          count={s.bookCount ?? 0}
+                          serverConfig={serverConfig}
+                          storageDirectory={storageDirectory}
+                          previewBookIds={s.previewBookIds}
+                          onClick={() => selectShelf(s)}
+                        />
+                      ))}
+                    </div>
+                  ) : null}
                 </>
               )}
 

@@ -11,6 +11,7 @@ import {
   fetchBookmarkedBooks,
   fetchLibraryView,
   fetchShelves,
+  fetchSharedShelves,
   toggleBookBookmark,
   toggleWantToReadApi,
   toggleBookRead,
@@ -44,6 +45,7 @@ import {
   isAuthError,
   saveUserPreferences,
   setShelfOnHomeApi,
+  setShelfSharedApi,
 } from '../lib/inpxClient';
 import { applyServerActivitySyncMeta } from '../lib/readerActivitySync';
 import { sameSeriesName } from '../lib/seriesLabel';
@@ -137,6 +139,7 @@ export function useInpxServer(
   const [favoriteAuthorItems, setFavoriteAuthorItems] = React.useState<FavoriteAuthorItem[]>([]);
   const [favoriteSeriesItems, setFavoriteSeriesItems] = React.useState<FavoriteSeriesItem[]>([]);
   const [shelves, setShelves] = React.useState<ServerShelf[]>([]);
+  const [sharedShelves, setSharedShelves] = React.useState<ServerShelf[]>([]);
   const [smartShelves, setSmartShelves] = React.useState<ServerSmartShelf[]>([]);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState('');
@@ -176,10 +179,11 @@ export function useInpxServer(
       if (!isCurrent()) return;
       const shelfGen = ++shelfListGen.current;
       lastShelfFetchAt.current = Date.now();
-      const [profileRes, favs, shelfList, smartShelfList, activityMeta] = await Promise.all([
+      const [profileRes, favs, shelfList, sharedShelfList, smartShelfList, activityMeta] = await Promise.all([
         fetchProfile(config),
         fetchFavorites(config),
         fetchShelves(config),
+        fetchSharedShelves(config).catch(() => []),
         fetchSmartShelves(config),
         fetchReaderActivitySyncMeta(config),
       ]);
@@ -211,9 +215,10 @@ export function useInpxServer(
       setFavoriteSeries(favs.series.map((s) => s.name));
       setNotRecommendedAuthors(favs.notRecommendedAuthors);
       if (shelfGen === shelfListGen.current) {
-        shelfMembershipRef.current = `${shelfList.map((s) => `${s.id}\0${s.name}\0${s.onHome ? 1 : 0}`).join('|')}#${smartShelfList.map((s) => `${s.id}\0${s.name}\0${s.onHome ? 1 : 0}`).join('|')}`;
-        shelfDataRef.current = JSON.stringify([shelfList, smartShelfList]);
+        shelfMembershipRef.current = `${shelfList.map((s) => `${s.id}\0${s.name}\0${s.onHome ? 1 : 0}\0${s.isShared ? 1 : 0}`).join('|')}#${smartShelfList.map((s) => `${s.id}\0${s.name}\0${s.onHome ? 1 : 0}`).join('|')}#${sharedShelfList.map((s) => `${s.id}\0${s.name}`).join('|')}`;
+        shelfDataRef.current = JSON.stringify([shelfList, sharedShelfList, smartShelfList]);
         setShelves(shelfList);
+        setSharedShelves(sharedShelfList);
         setSmartShelves(smartShelfList);
       }
 
@@ -317,6 +322,7 @@ export function useInpxServer(
       setFavoriteAuthorItems([]);
       setFavoriteSeriesItems([]);
       setShelves([]);
+      setSharedShelves([]);
       setSmartShelves([]);
       setLastSynced(null);
     }
@@ -514,6 +520,24 @@ export function useInpxServer(
     apply(on);
     try {
       apply(await withAuthGuard(() => setShelfOnHomeApi(config, kind, shelfId, on)));
+      return true;
+    } catch (err) {
+      apply(!on);
+      throw err;
+    }
+  }, [config, online, withAuthGuard]);
+
+  /** Share / unshare a shelf with all server users; optimistic, reverted on failure. */
+  const setShelfShared = React.useCallback(async (shelfId: number, on: boolean) => {
+    if (!online) return false;
+    const apply = (value: boolean) => {
+      shelfListGen.current += 1;
+      shelfDataRef.current = '';
+      setShelves((prev) => prev.map((s) => (s.id === shelfId ? { ...s, isShared: value } : s)));
+    };
+    apply(on);
+    try {
+      apply(await withAuthGuard(() => setShelfSharedApi(config, shelfId, on)));
       return true;
     } catch (err) {
       apply(!on);
@@ -781,18 +805,20 @@ export function useInpxServer(
     lastShelfFetchAt.current = now;
     const gen = ++shelfListGen.current;
     try {
-      const [shelfList, smartShelfList] = await withAuthGuard(() => Promise.all([
+      const [shelfList, sharedShelfList, smartShelfList] = await withAuthGuard(() => Promise.all([
         fetchShelves(config),
+        fetchSharedShelves(config).catch(() => []),
         fetchSmartShelves(config),
       ]));
       if (gen !== shelfListGen.current) return false;
-      const membership = `${shelfList.map((s) => `${s.id}\0${s.name}\0${s.onHome ? 1 : 0}`).join('|')}#${smartShelfList.map((s) => `${s.id}\0${s.name}\0${s.onHome ? 1 : 0}`).join('|')}`;
+      const membership = `${shelfList.map((s) => `${s.id}\0${s.name}\0${s.onHome ? 1 : 0}\0${s.isShared ? 1 : 0}`).join('|')}#${smartShelfList.map((s) => `${s.id}\0${s.name}\0${s.onHome ? 1 : 0}`).join('|')}#${sharedShelfList.map((s) => `${s.id}\0${s.name}`).join('|')}`;
       const changed = membership !== shelfMembershipRef.current;
       shelfMembershipRef.current = membership;
-      const data = JSON.stringify([shelfList, smartShelfList]);
+      const data = JSON.stringify([shelfList, sharedShelfList, smartShelfList]);
       if (data !== shelfDataRef.current) {
         shelfDataRef.current = data;
         setShelves(shelfList);
+        setSharedShelves(sharedShelfList);
         setSmartShelves(smartShelfList);
       }
       return changed;
@@ -831,6 +857,7 @@ export function useInpxServer(
     favoriteAuthorItems,
     favoriteSeriesItems,
     shelves,
+    sharedShelves,
     smartShelves,
     loading,
     error,
@@ -849,6 +876,7 @@ export function useInpxServer(
     removeShelf,
     removeSmartShelf,
     setShelfOnHome,
+    setShelfShared,
     loadShelfBooks,
     addToShelf,
     addBooksToShelf,

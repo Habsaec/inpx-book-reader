@@ -1016,6 +1016,19 @@ export default function App() {
     },
     [handleSetShelfOnHome],
   );
+  const handleToggleShelfShared = React.useCallback(
+    async (shelf: UiShelf) => {
+      if (typeof shelf.id !== 'number' || shelf.kind === 'smart') return;
+      const next = !shelf.isShared;
+      try {
+        await inpxServer.setShelfShared(shelf.id, next);
+        snackbar.show(next ? t('shelfCard.shareOn') : t('shelfCard.shareOff'));
+      } catch {
+        snackbar.show(t('app.couldNotChangeTheShelf'), undefined, 'error');
+      }
+    },
+    [inpxServer.setShelfShared, snackbar],
+  );
 
   // Stable identity: «Мои книги» reloads the open shelf whenever this function changes, and an
   // inline one changed on every render of App (a request per render while a shelf was open).
@@ -1742,6 +1755,8 @@ export default function App() {
               onOpenAuthor={handleOpenAuthorFromProfile}
               onOpenSeries={handleOpenSeriesFromProfile}
               onRemoveShelf={handleRemoveShelfConfirmed}
+              sharedShelves={isOnline ? inpxServer.sharedShelves : []}
+              onToggleShelfShared={isOnline ? handleToggleShelfShared : undefined}
               onToggleShelfHome={isOnline ? handleToggleShelfHome : undefined}
               onReorderShelves={isOnline ? handleReorderShelves : undefined}
               onGoCatalog={handleOpenCatalogRoot}

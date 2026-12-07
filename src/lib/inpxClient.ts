@@ -1053,6 +1053,8 @@ export interface ServerShelf {
   previewBookIds?: string[];
   /** Pinned to the home page (`on_home`, web and app). */
   onHome?: boolean;
+  isShared?: boolean;
+  owner?: string;
 }
 
 /** Shelf row for library UI — server numeric id or local string id. */
@@ -1064,6 +1066,8 @@ export type UiShelf = {
   bookCount?: number;
   previewBookIds?: string[];
   onHome?: boolean;
+  isShared?: boolean;
+  owner?: string;
 };
 
 export function shelfKey(shelf: { id: number | string; kind?: 'shelf' | 'smart' }): string {
@@ -1079,7 +1083,37 @@ export async function fetchShelves(config: ServerConfig): Promise<ServerShelf[]>
     bookCount: s.bookCount != null ? Number(s.bookCount) : undefined,
     previewBookIds: normalizePreviewBookIds(s.previewBookIds).slice(0, 4),
     onHome: Number(s.onHome) === 1,
+    isShared: Number(s.isShared) === 1,
   })).filter((s) => s.name && Number.isFinite(s.id));
+}
+
+/** Shelves shared by other users on this server (`GET /api/shelves/shared`; 404 on older servers → `[]`). */
+export async function fetchSharedShelves(config: ServerConfig): Promise<ServerShelf[]> {
+  try {
+    const rows = await apiJson<ServerShelf[]>(config, '/api/shelves/shared');
+    return (Array.isArray(rows) ? rows : []).map((s) => ({
+      ...s,
+      id: Number(s.id),
+      name: String(s.name ?? ''),
+      owner: s.owner != null ? String(s.owner) : undefined,
+      bookCount: s.bookCount != null ? Number(s.bookCount) : undefined,
+      previewBookIds: normalizePreviewBookIds(s.previewBookIds).slice(0, 4),
+      isShared: true,
+    })).filter((s) => s.name && Number.isFinite(s.id));
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return [];
+    throw err;
+  }
+}
+
+/** Share / unshare a shelf with all server users (`POST /api/shelves/:id/shared`). */
+export async function setShelfSharedApi(
+  config: ServerConfig,
+  shelfId: number,
+  on: boolean,
+): Promise<boolean> {
+  const data = await apiPostJson<{ isShared?: number }>(config, `/api/shelves/${shelfId}/shared`, { on });
+  return Number(data.isShared) === 1;
 }
 
 export async function createServerShelf(config: ServerConfig, name: string, description = ''): Promise<number> {
