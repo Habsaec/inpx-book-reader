@@ -71,16 +71,20 @@ function collectServerRoutes() {
     process.exit(2);
   }
   const files = new Set();
+  const collectJs = (dir) => {
+    if (!fs.existsSync(dir)) return;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) collectJs(full);
+      else if (entry.isFile() && entry.name.endsWith('.js')) files.add(full);
+    }
+  };
   if (fs.existsSync(path.join(serverRoot, 'src'))) {
     for (const f of fs.readdirSync(path.join(serverRoot, 'src'))) {
       if (f.endsWith('.js')) files.add(path.join(serverRoot, 'src', f));
     }
   }
-  if (fs.existsSync(routesDir)) {
-    for (const f of fs.readdirSync(routesDir)) {
-      if (f.endsWith('.js')) files.add(path.join(routesDir, f));
-    }
-  }
+  collectJs(routesDir);
   for (const file of files) {
     const text = fs.readFileSync(file, 'utf8');
     const rel = path.relative(serverRoot, file);
