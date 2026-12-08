@@ -2386,8 +2386,8 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     if (document.documentElement.classList.contains('is-restoring-position')) return;
     void acquireReaderWakeLock();
     switch (action) {
-      case 'prevPage': view?.goLeft?.(); break;
-      case 'nextPage': view?.goRight?.(); break;
+      case 'prevPage': goPrevPage(); break;
+      case 'nextPage': goNextPage(); break;
       case 'toggleChrome': toggleChromeFromCenterTap(); break;
       case 'toc': openPanel('toc'); break;
       case 'search': openPanel('search'); break;
@@ -4694,8 +4694,8 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     if (S.volumeKeys === 'inverted') {
       mapped = mapped === 'next' ? 'prev' : 'next';
     }
-    if (mapped === 'next') view?.goRight();
-    else view?.goLeft();
+    if (mapped === 'next') goNextPage();
+    else goPrevPage();
     scheduleChromeHide();
   }
 
@@ -5397,10 +5397,156 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
   refreshTriggers();
   initReaderMediaSessionHandlers();
 
+  let finishPageWired = false;
+  let finishPageRating = 0;
+
+  function isFinishPageOpen() {
+    const overlay = $('finish-overlay');
+    return Boolean(overlay && !overlay.hidden);
+  }
+
+  function closeFinishPage() {
+    const overlay = $('finish-overlay');
+    if (overlay) overlay.hidden = true;
+  }
+
+  function renderFinishStars(rating) {
+    finishPageRating = rating;
+    document.querySelectorAll('#finish-stars [data-finish-star]').forEach((btn) => {
+      const n = Number(btn.dataset.finishStar || 0);
+      const active = n > 0 && n <= rating;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(n === rating));
+    });
+  }
+
+  function applyFinishRatingState(rating, saved = false) {
+    const sec = $('finish-rate-section');
+    if (rating === null || rating === undefined) {
+      if (sec) sec.hidden = true;
+      return;
+    }
+    if (sec) sec.hidden = false;
+    const val = Math.max(0, Math.min(5, Math.floor(Number(rating) || 0)));
+    renderFinishStars(val);
+    if (saved) {
+      toast(rt(val > 0 ? 'readerJs.ratingSaved' : 'readerJs.ratingCleared'));
+    }
+  }
+
+  function syncFinishNextBlock() {
+    const nextWrap = $('finish-next-wrap');
+    if (!nextWrap) return;
+    const meta = window.__READER_NEXT_SERIES;
+    if (!meta?.bookId) {
+      nextWrap.hidden = true;
+      return;
+    }
+    const titleEl = $('finish-next-title');
+    if (titleEl) titleEl.textContent = meta.title || '';
+    nextWrap.hidden = false;
+  }
+
+  function wireFinishPageOnce() {
+    if (finishPageWired) return;
+    finishPageWired = true;
+    $('finish-backdrop')?.addEventListener('click', closeFinishPage);
+    $('finish-close-x')?.addEventListener('click', closeFinishPage);
+    $('finish-close-btn')?.addEventListener('click', closeFinishPage);
+    $('finish-next-link')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      const id = window.__READER_NEXT_SERIES?.bookId;
+      if (!id) return;
+      try { window.parent?.postMessage({ type: 'inpx-reader-open-next-series', bookId: id }, '*'); } catch { /* ignore */ }
+    });
+    $('finish-to-book-link')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      try { window.parent?.postMessage({ type: 'inpx-reader-close-from-finish' }, '*'); } catch { /* ignore */ }
+    });
+    $('finish-stars')?.addEventListener('click', (e) => {
+      const btn = e.target?.closest?.('[data-finish-star]');
+      if (!btn) return;
+      const n = Number(btn.dataset.finishStar || 0);
+      if (n < 1 || n > 5) return;
+      const target = n === finishPageRating ? 0 : n;
+      renderFinishStars(target);
+      try { window.parent?.postMessage({ type: 'inpx-reader-rating-set', rating: target }, '*'); } catch { /* ignore */ }
+    });
+    const overlay = $('finish-overlay');
+    if (overlay) {
+      let sx = 0;
+      let sy = 0;
+      overlay.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 1) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }
+      }, { passive: true });
+      overlay.addEventListener('touchend', (e) => {
+        if (!sx || e.changedTouches.length !== 1) return;
+        const dx = e.changedTouches[0].clientX - sx;
+        const dy = e.changedTouches[0].clientY - sy;
+        sx = 0; sy = 0;
+        if (dx > 50 && Math.abs(dx) > Math.abs(dy) * 1.3) closeFinishPage();
+      }, { passive: true });
+    }
+    document.addEventListener('keydown', (e) => {
+      if (!isFinishPageOpen()) return;
+      if (e.key === 'Escape' || e.key === 'ArrowLeft' || e.key === 'h') {
+        e.preventDefault();
+        closeFinishPage();
+      }
+    });
+  }
+
+  function applyFinishPageTheme() {
+    const overlay = $('finish-overlay');
+    if (!overlay) return;
+    const card = overlay.querySelector('.finish-card');
+    const bg = getEffectiveBgColor();
+    const fg = getEffectiveTextColor();
+    const hasImg = Boolean(getEffectiveBgImage());
+    overlay.style.background = hasImg ? getBgImageLayerCss() : bg;
+    overlay.style.color = fg;
+    if (card) {
+      card.style.background = hasImg ? hexToRgba(bg, 0.88) : bg;
+      card.style.color = fg;
+      card.style.borderColor = hexToRgba(fg, 0.18);
+    }
+  }
+
+  function openFinishPage() {
+    const overlay = $('finish-overlay');
+    if (!overlay) return;
+    wireFinishPageOnce();
+    applyFinishPageTheme();
+    const titleEl = $('finish-dialog-title');
+    if (titleEl && typeof bookTitle === 'string' && bookTitle) titleEl.textContent = bookTitle;
+    syncFinishNextBlock();
+    overlay.hidden = false;
+    try { window.parent?.postMessage({ type: 'inpx-reader-rating-get' }, '*'); } catch { /* ignore */ }
+  }
+
+  function goNextPage() {
+    if (!view) return;
+    if (isFinishPageOpen()) return;
+    if (view.renderer?.atEnd) {
+      openFinishPage();
+      return;
+    }
+    view.goRight?.();
+  }
+
+  function goPrevPage() {
+    if (isFinishPageOpen()) {
+      closeFinishPage();
+      return;
+    }
+    view?.goLeft?.();
+  }
+
   function applyNextSeriesMeta(meta) {
     window.__READER_NEXT_SERIES = meta?.bookId
       ? { bookId: String(meta.bookId), title: String(meta.title || '') }
       : null;
+    syncFinishNextBlock();
     const nextBtn = $('btn-next-series');
     if (!nextBtn) return;
     if (window.__READER_NEXT_SERIES?.bookId) {
@@ -5429,6 +5575,10 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     if (e.source !== window.parent) return;
     if (e.data?.type === 'inpx-reader-next-series') {
       applyNextSeriesMeta(e.data.nextInSeries);
+      return;
+    }
+    if (e.data?.type === 'inpx-reader-rating-state') {
+      applyFinishRatingState(e.data.rating, Boolean(e.data.saved));
       return;
     }
     if (e.data?.type === 'reader-volume-key') {
@@ -5571,8 +5721,8 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
       scheduleChromeHide();
       return;
     }
-    if (k === 'ArrowLeft' || k === 'h') { e.preventDefault(); view?.goLeft(); }
-    if (k === 'ArrowRight' || k === 'l' || k === ' ') { e.preventDefault(); view?.goRight(); }
+    if (k === 'ArrowLeft' || k === 'h') { e.preventDefault(); goPrevPage(); }
+    if (k === 'ArrowRight' || k === 'l' || k === ' ') { e.preventDefault(); goNextPage(); }
   }
   document.addEventListener('keydown', handleKeydown);
 
@@ -7578,14 +7728,14 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
           return;
         }
         if (e.pointerType === 'mouse') {
-          if (dx < 0) view?.goRight(); else view?.goLeft();
+          if (dx < 0) goNextPage(); else goPrevPage();
           void acquireReaderWakeLock();
           return;
         }
         if (e.pointerType === 'pen') {
           const zStart = tapCoordsInHost(startX, startY, doc)?.zone || '';
           if (zStart.endsWith('l') || zStart.endsWith('r')) {
-            if (dx < 0) view?.goRight(); else view?.goLeft();
+            if (dx < 0) goNextPage(); else goPrevPage();
             void acquireReaderWakeLock();
             return;
           }
@@ -7612,8 +7762,8 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
       if (e.deltaMode === 0 && mag < WHEEL_FLIP_PX) return;
       e.preventDefault();
       const dominant = Math.abs(dy) >= Math.abs(dx) ? dy : dx;
-      if (dominant > 0) view?.goRight();
-      else if (dominant < 0) view?.goLeft();
+      if (dominant > 0) goNextPage();
+      else if (dominant < 0) goPrevPage();
       void acquireReaderWakeLock();
     }, { passive: false });
 

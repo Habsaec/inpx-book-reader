@@ -38,7 +38,7 @@ import {
   syncOpenBookPosition,
 } from '../lib/openBookPositionSync';
 import { useDialog } from '../ui/Dialog';
-import { reportReadingTimeApi } from '../lib/inpxClient';
+import { fetchBookRating, reportReadingTimeApi, setBookRatingApi } from '../lib/inpxClient';
 import type { ReaderFontFamily } from './reader/readerTypes';
 import type { ServerConfig } from '../types';
 import { t, getLocale } from '../i18n';
@@ -892,6 +892,50 @@ export default function FoliateReader({
         void flushReaderPositionAndWait().then(() => {
           onOpenNextInSeries?.(nextId);
         });
+        return;
+      }
+
+      if (
+        event.data?.type === 'inpx-reader-close-from-finish'
+        && isTrustedReaderMessage(event)
+      ) {
+        void flushReaderPositionAndWait().then(() => {
+          onClose();
+        });
+        return;
+      }
+
+      if (
+        event.data?.type === 'inpx-reader-rating-get'
+        && isTrustedReaderMessage(event)
+      ) {
+        const win = iframeRef.current?.contentWindow;
+        if (!win) return;
+        if (offline || !serverConfig?.url || !bookId) {
+          win.postMessage({ type: 'inpx-reader-rating-state', rating: null }, '*');
+          return;
+        }
+        void fetchBookRating(serverConfig, bookId)
+          .then((rating) => {
+            iframeRef.current?.contentWindow?.postMessage({ type: 'inpx-reader-rating-state', rating }, '*');
+          })
+          .catch(() => {
+            iframeRef.current?.contentWindow?.postMessage({ type: 'inpx-reader-rating-state', rating: null }, '*');
+          });
+        return;
+      }
+
+      if (
+        event.data?.type === 'inpx-reader-rating-set'
+        && isTrustedReaderMessage(event)
+      ) {
+        if (offline || !serverConfig?.url || !bookId) return;
+        const target = Math.max(0, Math.min(5, Math.floor(Number(event.data.rating) || 0)));
+        void setBookRatingApi(serverConfig, bookId, target)
+          .then((saved) => {
+            iframeRef.current?.contentWindow?.postMessage({ type: 'inpx-reader-rating-state', rating: saved, saved: true }, '*');
+          })
+          .catch(() => {});
         return;
       }
 
