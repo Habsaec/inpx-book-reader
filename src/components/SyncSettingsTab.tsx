@@ -66,11 +66,13 @@ import { useCalmMotion } from '../hooks/useCalmMotion';
 import {
   exportAppSettingsJson,
   getHomeRecentMode,
+  getSeriesPrefetchMode,
   getStorageNameStyle,
   importAppSettingsJson,
   setAppSettingRaw,
   APP_SETTING_KEYS,
   type HomeRecentMode,
+  type SeriesPrefetchMode,
   type StorageNameStyle,
 } from '../lib/appSettings';
 import { motion as Motion } from 'motion/react';
@@ -183,11 +185,13 @@ export default function SyncSettingsTab({
   const [homeRecent, setHomeRecent] = React.useState(getHomeRecentMode);
   const [libraryFolders, setLibraryFolders] = React.useState(() => readLibraryFolders(storageDirectory));
   const [nameStyle, setNameStyle] = React.useState(getStorageNameStyle);
+  const [seriesPrefetch, setSeriesPrefetch] = React.useState(getSeriesPrefetchMode);
   React.useEffect(() => {
     const refresh = () => {
       setLibraryFolders(readLibraryFolders(storageDirectory));
       setHomeRecent(getHomeRecentMode());
       setNameStyle(getStorageNameStyle());
+      setSeriesPrefetch(getSeriesPrefetchMode());
     };
     window.addEventListener('inpx-settings', refresh);
     return () => window.removeEventListener('inpx-settings', refresh);
@@ -850,6 +854,23 @@ export default function SyncSettingsTab({
               onSelect: () => {
                 setAppSettingRaw(APP_SETTING_KEYS.storageNames, id satisfies StorageNameStyle);
                 setNameStyle(id);
+              },
+            }))}
+          />
+          <SettingsChoice
+            label={t('syncSettingsTab.seriesPrefetch')}
+            hint={t('syncSettingsTab.seriesPrefetchHint')}
+            options={([
+              ['wifi', t('syncSettingsTab.seriesPrefetchWifi')],
+              ['always', t('syncSettingsTab.seriesPrefetchAlways')],
+              ['off', t('syncSettingsTab.seriesPrefetchOff')],
+            ] as const).map(([id, label]) => ({
+              id,
+              label,
+              selected: seriesPrefetch === id,
+              onSelect: () => {
+                setAppSettingRaw(APP_SETTING_KEYS.seriesPrefetch, id satisfies SeriesPrefetchMode);
+                setSeriesPrefetch(id);
               },
             }))}
           />

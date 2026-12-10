@@ -26,6 +26,8 @@ export interface DownloadJob {
   id: string;
   book: Book;
   status: DownloadStatus;
+  /** Background prefetch: skips UI snackbars and system notification shade unless upgraded by an explicit download. */
+  silent?: boolean;
   progress: number;
   bytesLoaded: number;
   bytesTotal: number;
@@ -61,7 +63,7 @@ class DownloadQueueManager {
   private cancelledIds = new Set<string>();
   private abortControllers = new Map<string, AbortController>();
   /** Re-download requested while an abort is still unwinding. */
-  private pendingEnqueue = new Map<string, Book>();
+  private pendingEnqueue = new Map<string, { book: Book; silent?: boolean }>();
   private serverConfig: ServerConfig | null = null;
   private storageDirectory: StorageDirectory | null = null;
   private onComplete:
@@ -271,12 +273,21 @@ class DownloadQueueManager {
     return this.cancelledIds.has(bookId) || Boolean(this.abortControllers.get(bookId)?.signal.aborted);
   }
 
-  enqueue(book: Book): void {
+  enqueue(book: Book, opts?: { silent?: boolean }): void {
+    const silent = Boolean(opts?.silent);
     if (this.abortControllers.has(book.id)) {
-      this.pendingEnqueue.set(book.id, book);
+      const prev = this.pendingEnqueue.get(book.id);
+      this.pendingEnqueue.set(book.id, { book, silent: prev ? Boolean(prev.silent && silent) : silent });
       return;
     }
-    if (this.jobs.some((j) => j.id === book.id && (j.status === 'queued' || j.status === 'downloading' || j.status === 'saving'))) {
+    const activeJob = this.jobs.find(
+      (j) => j.id === book.id && (j.status === 'queued' || j.status === 'downloading' || j.status === 'saving'),
+    );
+    if (activeJob) {
+      if (activeJob.silent && !silent) {
+        activeJob.silent = false;
+        this.persist();
+      }
       return;
     }
     // Drop finished markers so re-download works after file was removed externally
@@ -294,6 +305,7 @@ class DownloadQueueManager {
     const existing = this.jobs.find((j) => j.id === book.id);
     if (existing) {
       existing.status = 'queued';
+      existing.silent = silent;
       existing.error = null;
       existing.progress = 0;
       existing.book = book;
@@ -302,6 +314,7 @@ class DownloadQueueManager {
         id: book.id,
         book,
         status: 'queued',
+        silent,
         progress: 0,
         bytesLoaded: 0,
         bytesTotal: 0,
@@ -337,10 +350,11 @@ class DownloadQueueManager {
     if (!job) return;
     // Don't restart while an aborted fetch is still unwinding — queue for finally.
     if (this.abortControllers.has(bookId)) {
-      this.pendingEnqueue.set(bookId, job.book);
+      this.pendingEnqueue.set(bookId, { book: job.book, silent: false });
       return;
     }
     job.status = 'queued';
+    job.silent = false;
     job.error = null;
     job.progress = 0;
     this.cancelledIds.delete(bookId);
@@ -409,7 +423,7 @@ class DownloadQueueManager {
     const now = Date.now();
     // Persist не чаще ~3/сек (IDB + re-render); OS-уведомление — раз в 400 мс.
     this.persistThrottled();
-    if (now - this.lastProgressNotifyAt >= 400) {
+    if (!job.silent && now - this.lastProgressNotifyAt >= 400) {
       this.lastProgressNotifyAt = now;
       void notifyDownloadProgress(job.book.title, job.progress);
     }
@@ -423,7 +437,7 @@ class DownloadQueueManager {
     next.startedAt = Date.now();
     next.error = null;
     this.persist();
-    if (wasIdle) void notifyDownloadStart(next.book.title);
+    if (wasIdle && !next.silent) void notifyDownloadStart(next.book.title);
 
     // Нативная загрузка стримит сразу в финальный путь — при сбое/отмене
     // частичный файл нужно удалить, иначе он останется мусором на диске.
@@ -470,14 +484,16 @@ class DownloadQueueManager {
         next.status = 'saved';
         next.progress = 100;
         next.finishedAt = Date.now();
-        try {
-          const openBook =
-            savedBook && typeof savedBook === 'object' && 'id' in savedBook
-              ? (savedBook as Book)
-              : enriched;
-          this.onSaved?.(openBook, { formatFallback });
-        } catch {
-          /* ignore UI callback errors */
+        if (!next.silent) {
+          try {
+            const openBook =
+              savedBook && typeof savedBook === 'object' && 'id' in savedBook
+                ? (savedBook as Book)
+                : enriched;
+            this.onSaved?.(openBook, { formatFallback });
+          } catch {
+            /* ignore UI callback errors */
+          }
         }
         return;
       }
@@ -500,16 +516,18 @@ class DownloadQueueManager {
       next.status = 'saved';
       next.progress = 100;
       next.finishedAt = Date.now();
-      try {
-        // Prefer the persisted record (has localFileName/storageUri) — React state may not
-        // have flushed yet when the user taps «Открыть» on the snackbar.
-        const openBook =
-          savedBook && typeof savedBook === 'object' && 'id' in savedBook
-            ? (savedBook as Book)
-            : enriched;
-        this.onSaved?.(openBook, { formatFallback });
-      } catch {
-        /* ignore UI callback errors */
+      if (!next.silent) {
+        try {
+          // Prefer the persisted record (has localFileName/storageUri) — React state may not
+          // have flushed yet when the user taps «Открыть» on the snackbar.
+          const openBook =
+            savedBook && typeof savedBook === 'object' && 'id' in savedBook
+              ? (savedBook as Book)
+              : enriched;
+          this.onSaved?.(openBook, { formatFallback });
+        } catch {
+          /* ignore UI callback errors */
+        }
       }
     } catch (err) {
       if (nativeTargetPath) {
@@ -535,10 +553,12 @@ class DownloadQueueManager {
             : err instanceof Error
               ? err.message
               : t('downloadQueue.downloadError');
-        try {
-          this.onError?.(next.book, next.error);
-        } catch {
-          /* ignore UI callback errors */
+        if (!next.silent) {
+          try {
+            this.onError?.(next.book, next.error);
+          } catch {
+            /* ignore UI callback errors */
+          }
         }
       }
       next.finishedAt = Date.now();
@@ -553,10 +573,12 @@ class DownloadQueueManager {
       const pending = this.pendingEnqueue.get(next.id);
       if (pending) {
         this.pendingEnqueue.delete(next.id);
-        this.enqueue(pending);
+        this.enqueue(pending.book, { silent: pending.silent });
       }
-      const hasPending = this.jobs.some((j) => j.status === 'queued' || j.status === 'downloading' || j.status === 'saving');
-      if (!hasPending) void notifyDownloadStop();
+      const hasPendingVisible = this.jobs.some(
+        (j) => !j.silent && (j.status === 'queued' || j.status === 'downloading' || j.status === 'saving'),
+      );
+      if (!hasPendingVisible) void notifyDownloadStop();
       this.pumpQueue();
     }
   }
@@ -588,7 +610,7 @@ class DownloadQueueManager {
     job.bytesTotal = job.book.size ?? 0;
     job.progress = 5;
     this.persist();
-    void notifyDownloadProgress(job.book.title, job.progress);
+    if (!job.silent) void notifyDownloadProgress(job.book.title, job.progress);
 
     let lastProgressAt = Date.now();
     const stallCheck = window.setInterval(() => {
@@ -615,7 +637,7 @@ class DownloadQueueManager {
       job.speedBps = elapsed > 0 ? buffer.byteLength / elapsed : 0;
       job.progress = 90;
       this.persist();
-      void notifyDownloadProgress(job.book.title, job.progress);
+      if (!job.silent) void notifyDownloadProgress(job.book.title, job.progress);
       return buffer;
     } finally {
       window.clearInterval(stallCheck);
@@ -634,7 +656,7 @@ class DownloadQueueManager {
     job.bytesTotal = job.book.size ?? 0;
     job.progress = 5;
     this.persist();
-    void notifyDownloadProgress(job.book.title, job.progress);
+    if (!job.silent) void notifyDownloadProgress(job.book.title, job.progress);
 
     let lastProgressAt = Date.now();
     const stallCheck = window.setInterval(() => {
@@ -664,7 +686,7 @@ class DownloadQueueManager {
       job.speedBps = elapsed > 0 ? result.byteLength / elapsed : 0;
       job.progress = 90;
       this.persist();
-      void notifyDownloadProgress(job.book.title, job.progress);
+      if (!job.silent) void notifyDownloadProgress(job.book.title, job.progress);
       return result;
     } finally {
       window.clearInterval(stallCheck);

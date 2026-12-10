@@ -179,3 +179,91 @@ export async function resolveNextInSeries(
 
   return null;
 }
+
+/**
+ * Offline fallback: resolve the next unread volume in the same series solely from
+ * books already downloaded on the device (e.g. prefetched over Wi-Fi at 80%).
+ */
+export function resolveLocalNextInSeries(
+  bookId: string,
+  downloadedBooks: Book[],
+  readIds: Set<string> | string[],
+  opts?: { treatCurrentAsRead?: boolean },
+): NextInSeriesResult | null {
+  const onDisk = downloadedBooks.filter((b) => Boolean(b.localFileName?.trim()));
+  const current = onDisk.find((b) => b.id === bookId) ?? downloadedBooks.find((b) => b.id === bookId);
+  const seriesRaw = current?.series?.trim();
+  if (!current || !seriesRaw) return null;
+
+  const seriesKey = seriesRaw.toLowerCase();
+  const readSet = readIds instanceof Set ? readIds : new Set(readIds);
+  const inSeries = onDisk.filter((b) => b.series?.trim().toLowerCase() === seriesKey);
+  if (inSeries.length < 2) return null;
+
+  const currentAuthor = current.author?.trim().toLowerCase() || '';
+  const sameAuthor = currentAuthor
+    ? inSeries.filter((b) => b.id === bookId || (b.author?.trim().toLowerCase() || '') === currentAuthor)
+    : inSeries;
+  const pool = sameAuthor.length >= 2 ? sameAuthor : inSeries;
+
+  const sorted = [...pool].sort((a, b) => {
+    const na = a.seriesNo ?? Number.POSITIVE_INFINITY;
+    const nb = b.seriesNo ?? Number.POSITIVE_INFINITY;
+    if (na !== nb) return na - nb;
+    return (a.title || '').localeCompare(b.title || '');
+  });
+
+  const track: SeriesTrackItem[] = sorted.map((book) => ({
+    id: book.id,
+    title: book.title,
+    seriesNo: book.seriesNo,
+    book,
+  }));
+
+  const curIdx = sorted.findIndex((b) => b.id === bookId);
+  const curNo = current.seriesNo;
+  const start = curIdx >= 0 ? curIdx + 1 : 0;
+
+  for (let i = start; i < sorted.length; i += 1) {
+    const candidate = sorted[i];
+    if (candidate.id === bookId) continue;
+    if (opts?.treatCurrentAsRead && candidate.id === bookId) continue;
+    if (curNo != null && candidate.seriesNo != null && candidate.seriesNo <= curNo) continue;
+    if (!readSet.has(candidate.id)) {
+      return {
+        seriesName: seriesRaw,
+        seriesDisplayName: current.seriesDisplay?.trim() || seriesRaw,
+        current,
+        next: candidate,
+        track,
+      };
+    }
+  }
+
+  return null;
+}
+
+/** Pure eligibility check for auto-prefetching the next volume in a series. */
+export function shouldPrefetchNextInSeries(params: {
+  mode: 'wifi' | 'always' | 'off';
+  progressPercent: number;
+  thresholdPercent: number;
+  canReadOnline: boolean;
+  hasStorageDirectory: boolean;
+  isNative: boolean;
+  networkTransport: 'wifi' | 'cellular' | 'other' | 'none';
+  nextBookId: string | null | undefined;
+  alreadyDownloaded: boolean;
+  alreadyInFlight: boolean;
+  alreadyAttempted: boolean;
+}): boolean {
+  if (params.mode === 'off') return false;
+  if (!params.nextBookId) return false;
+  if (!params.canReadOnline || !params.hasStorageDirectory) return false;
+  if (params.alreadyDownloaded || params.alreadyInFlight || params.alreadyAttempted) return false;
+  if (!(params.progressPercent >= params.thresholdPercent)) return false;
+  if (params.mode === 'wifi' && params.isNative && params.networkTransport !== 'wifi') {
+    return false;
+  }
+  return true;
+}

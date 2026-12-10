@@ -116,14 +116,14 @@ export function useDownloadPipeline(opts: {
   );
 
   const enqueueDownload = React.useCallback(
-    async (book: Book) => {
+    async (book: Book, opts?: { silent?: boolean }) => {
       if (!canReadOnline) {
         throw new Error(t('common.connectToTheServerIn'));
       }
       if (!storageDirectory?.uri) {
         throw new Error(t('downloadPipeline.noFolderIsSetFor'));
       }
-      downloadQueue.enqueue(book);
+      downloadQueue.enqueue(book, opts);
     },
     [canReadOnline, storageDirectory],
   );

@@ -80,10 +80,21 @@ import {
 } from './lib/serverTheme';
 import { fetchSystemPalettes, type SystemPalettes } from './lib/systemTheme';
 import { applyCoverFallbackStyle } from './lib/coverFallbackStyle';
-import { APP_SETTING_KEYS, getAppSettingString, setAppSettingRaw } from './lib/appSettings';
+import {
+  APP_SETTING_KEYS,
+  SERIES_PREFETCH_PROGRESS_THRESHOLD,
+  getAppSettingString,
+  getSeriesPrefetchMode,
+  setAppSettingRaw,
+} from './lib/appSettings';
 import { maybeAutoCheckAppUpdate } from './lib/appUpdate';
 import { App as CapApp } from '@capacitor/app';
-import { resolveNextInSeries, type NextInSeriesResult } from './lib/seriesNavigation';
+import {
+  resolveLocalNextInSeries,
+  resolveNextInSeries,
+  shouldPrefetchNextInSeries,
+  type NextInSeriesResult,
+} from './lib/seriesNavigation';
 import {
   FOLLOWING_WIDGET_MAX_BOOKS,
   isFollowingWidgetPlaced,
@@ -106,7 +117,8 @@ import {
   type UiShelf,
 } from './lib/inpxClient';
 import { recentRemovedOnServer, withoutFinishedReading } from './lib/localReadingProgress';
-import { clearOfflineReadingHistory } from './lib/offlineReaderStore';
+import { clearOfflineReadingHistory, readOfflineReaderData } from './lib/offlineReaderStore';
+import { getNetworkStatus, subscribeNetworkChanges, type NetworkTransport } from './lib/networkInfo';
 import { resolveCoverUrl, warmCoverCache } from './lib/coverCache';
 import { setSleepScreenStatus, syncSleepScreen, useSleepScreenSettings } from './lib/sleepScreen';
 import { isBookDownloadInFlight, resolveBookPrimaryAction } from './lib/bookOpenPolicy';
@@ -741,8 +753,10 @@ export default function App() {
   // shell and the widget each time made page turns stutter: the lists are brought up to date when
   // the book closes (closeReader) or the app goes to the background.
   const readerStorePendingRef = React.useRef(false);
+  const maybePrefetchNextInSeriesRef = React.useRef<() => void>(() => {});
   const handleReaderStoreSynced = React.useCallback(() => {
     readerStorePendingRef.current = true;
+    maybePrefetchNextInSeriesRef.current();
   }, []);
   React.useEffect(() => {
     const flush = () => {
@@ -1187,7 +1201,7 @@ export default function App() {
       if (closed && isOnline) {
         requestSyncAfterClose();
       }
-      if (!closed || !isOnline) return;
+      if (!closed) return;
       const { bookId, progress } = closed;
       if (nextSeriesDismissedRef.current.has(bookId)) return;
       const markedRead = progress >= 95;
@@ -1196,9 +1210,21 @@ export default function App() {
       try {
         const readIds = new Set(inpxServer.readIds ?? []);
         readIds.add(bookId);
-        const next = await resolveNextInSeries(serverConfig, bookId, readIds, {
-          treatCurrentAsRead: true,
-        });
+        let next: NextInSeriesResult | null = null;
+        if (isOnline) {
+          try {
+            next = await resolveNextInSeries(serverConfig, bookId, readIds, {
+              treatCurrentAsRead: true,
+            });
+          } catch {
+            next = null;
+          }
+        }
+        if (!next) {
+          next = resolveLocalNextInSeries(bookId, downloadedBooksWithFile, readIds, {
+            treatCurrentAsRead: true,
+          });
+        }
         if (seriesGen !== nextSeriesGenRef.current) return;
         if (activeReaderRef.current) return;
         if (next) setNextSeriesResult(next);
@@ -1208,7 +1234,7 @@ export default function App() {
     } finally {
       setClosingBookId(null);
     }
-  }, [closeReader, inpxServer.readIds, isOnline, requestSyncAfterClose, serverConfig, setClosingBookId]);
+  }, [closeReader, downloadedBooksWithFile, inpxServer.readIds, isOnline, requestSyncAfterClose, serverConfig, setClosingBookId]);
 
   const handleNextSeriesContinue = React.useCallback(
     (book: Book) => {
@@ -1419,14 +1445,92 @@ export default function App() {
     };
   }, [isOnline, serverConfig, readCount]);
 
+  const prefetchedNextIdsRef = React.useRef<Set<string>>(new Set());
+  const networkTransportRef = React.useRef<NetworkTransport>('none');
+
   React.useEffect(() => {
-    if (!activeReader || !isOnline) {
+    let alive = true;
+    void getNetworkStatus().then((status) => {
+      if (!alive) return;
+      networkTransportRef.current = status.transport;
+      maybePrefetchNextInSeriesRef.current();
+    });
+    const unsubscribe = subscribeNetworkChanges((status) => {
+      networkTransportRef.current = status.transport;
+      if (status.transport === 'wifi') {
+        maybePrefetchNextInSeriesRef.current();
+      }
+    });
+    return () => {
+      alive = false;
+      unsubscribe();
+    };
+  }, []);
+
+  maybePrefetchNextInSeriesRef.current = () => {
+    const currentBookId = activeReader?.bookId;
+    const nextBook = readerNextBookRef.current;
+    if (!currentBookId || !nextBook?.id) return;
+    const liveOfflineProgress = readOfflineReaderData(currentBookId).progress;
+    const progressPercent =
+      Number.isFinite(liveOfflineProgress) && liveOfflineProgress > 0
+        ? liveOfflineProgress
+        : (readingProgressByBookId[currentBookId] ?? 0);
+    const eligible = shouldPrefetchNextInSeries({
+      mode: getSeriesPrefetchMode(),
+      progressPercent,
+      thresholdPercent: SERIES_PREFETCH_PROGRESS_THRESHOLD,
+      canReadOnline,
+      hasStorageDirectory: Boolean(storageDirectory?.uri),
+      isNative: isNativeApp(),
+      networkTransport: networkTransportRef.current,
+      nextBookId: nextBook.id,
+      alreadyDownloaded: downloadedBookIdsWithFile.includes(nextBook.id),
+      alreadyInFlight: isBookDownloadInFlight(nextBook.id, downloadingId, queuedBookIds),
+      alreadyAttempted: prefetchedNextIdsRef.current.has(nextBook.id),
+    });
+    if (!eligible) return;
+    prefetchedNextIdsRef.current.add(nextBook.id);
+    void enqueueDownload(nextBook, { silent: true }).catch(() => {
+      prefetchedNextIdsRef.current.delete(nextBook.id);
+    });
+  };
+
+  React.useEffect(() => {
+    maybePrefetchNextInSeriesRef.current();
+  }, [
+    activeReader?.bookId,
+    canReadOnline,
+    downloadedBookIdsWithFile,
+    downloadingId,
+    queuedBookIds,
+    readerNextInSeries?.bookId,
+    readingProgressByBookId,
+    storageDirectory?.uri,
+  ]);
+
+  React.useEffect(() => {
+    if (!activeReader) {
       setReaderNextInSeries(null);
       readerNextBookRef.current = null;
       return;
     }
-    let cancelled = false;
     const bookId = activeReader.bookId;
+    const applyLocalFallback = () => {
+      const localNext = resolveLocalNextInSeries(bookId, downloadedBooksWithFile, inpxServer.readIds ?? []);
+      if (localNext?.next?.id) {
+        readerNextBookRef.current = localNext.next;
+        setReaderNextInSeries({ bookId: localNext.next.id, title: localNext.next.title || '' });
+      } else {
+        readerNextBookRef.current = null;
+        setReaderNextInSeries(null);
+      }
+    };
+    if (!isOnline) {
+      applyLocalFallback();
+      return;
+    }
+    let cancelled = false;
     void resolveNextInSeries(serverConfig, bookId, inpxServer.readIds ?? [])
       .then((next) => {
         if (cancelled) return;
@@ -1434,20 +1538,16 @@ export default function App() {
           readerNextBookRef.current = next.next;
           setReaderNextInSeries({ bookId: next.next.id, title: next.next.title || '' });
         } else {
-          readerNextBookRef.current = null;
-          setReaderNextInSeries(null);
+          applyLocalFallback();
         }
       })
       .catch(() => {
-        if (!cancelled) {
-          readerNextBookRef.current = null;
-          setReaderNextInSeries(null);
-        }
+        if (!cancelled) applyLocalFallback();
       });
     return () => {
       cancelled = true;
     };
-  }, [activeReader, inpxServer.readIds, isOnline, serverConfig]);
+  }, [activeReader, downloadedBooksWithFile, inpxServer.readIds, isOnline, serverConfig]);
 
   const handleOpenNextInSeriesFromReader = React.useCallback(
     (bookId: string) => {

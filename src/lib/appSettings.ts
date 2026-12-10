@@ -32,10 +32,15 @@ export const APP_SETTING_KEYS = {
   homeRecent: 'home_recent',
   storageNames: 'storage_names',
   libraryFolders: 'library_folders',
+  seriesPrefetch: 'series_prefetch',
 } as const;
 
 export type HomeRecentMode = 'on' | 'off' | 'fav';
 export type StorageNameStyle = 'original' | 'translit';
+export type SeriesPrefetchMode = 'wifi' | 'always' | 'off';
+
+/** Reading progress (%) at which the reader quietly prefetches the next volume in the series. */
+export const SERIES_PREFETCH_PROGRESS_THRESHOLD = 80;
 
 export function getHomeRecentMode(): HomeRecentMode {
   const raw = getAppSettingString(APP_SETTING_KEYS.homeRecent, 'on');
@@ -44,6 +49,11 @@ export function getHomeRecentMode(): HomeRecentMode {
 
 export function getStorageNameStyle(): StorageNameStyle {
   return getAppSettingString(APP_SETTING_KEYS.storageNames, 'original') === 'translit' ? 'translit' : 'original';
+}
+
+export function getSeriesPrefetchMode(): SeriesPrefetchMode {
+  const raw = getAppSettingString(APP_SETTING_KEYS.seriesPrefetch, 'wifi');
+  return raw === 'always' || raw === 'off' ? raw : 'wifi';
 }
 
 // Per-device / per-account caches never go into the settings file (launcher: `launcherHome.ts`).
