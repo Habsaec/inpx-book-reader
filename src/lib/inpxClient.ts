@@ -1349,6 +1349,29 @@ export interface ReaderBookSyncMeta {
   annotationCount: number;
 }
 
+export interface ReaderDictionaryEntry {
+  word: string;
+  lang: string;
+  target: string;
+  language: string | null;
+  definitions: string[];
+  source: string | null;
+  sourceUrl: string | null;
+  license: string | null;
+  licenseUrl: string | null;
+}
+
+export async function fetchReaderDictionary(
+  config: ServerConfig,
+  query: { word: string; lang: string; target: string },
+): Promise<ReaderDictionaryEntry> {
+  const params = new URLSearchParams(query);
+  const entry = await apiJson<ReaderDictionaryEntry>(config, `/api/reader-dictionary?${params}`);
+  // Older servers can answer the same URL with the local StarDict contract.
+  if (!Array.isArray(entry?.definitions)) throw new Error(t('inpxClient.theServerReturnedAnInvalid'));
+  return entry;
+}
+
 export async function fetchReaderBookSyncMeta(
   config: ServerConfig,
   bookId: string,

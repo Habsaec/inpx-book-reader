@@ -245,6 +245,18 @@
     "app.weightSemibold": "Semibold",
     "app.zonesCustom": "Custom zones",
     "app.zonesDefault": "Default zones",
-    "app.zonesReset": "Zones reset"
+    "app.zonesReset": "Zones reset",
+    "readerJs.dictionary": "Dictionary / Translation",
+    "readerJs.dictionaryInvalid": "Select a word to look up",
+    "readerJs.earlierMentions": "Earlier mentions",
+    "readerJs.lookupLoading": "Searching…",
+    "readerJs.lookupWordOnly": "Select one word to look up in the dictionary.",
+    "readerJs.lookupNotFound": "Word not found in the dictionaries.",
+    "readerJs.lookupSource": "Source",
+    "readerJs.lookupOffline": "Connect to the server to use the dictionary. You can continue reading.",
+    "readerJs.lookupUnavailable": "Dictionary temporarily unavailable. Please try again.",
+    "readerJs.mentionsEmpty": "No mentions before this point.",
+    "readerJs.mentionsLimit": "Showing the 40 nearest earlier mentions.",
+    "readerJs.mentionsUnavailable": "Could not locate the selection. Select a word in the main book text."
   }
 }

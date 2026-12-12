@@ -77,6 +77,8 @@ To change the server later: **Profile → Connection**.
 
 **Reading.** FB2, FB2.ZIP and EPUB from the downloaded file, no network needed. Themes, fonts, margins, line spacing, pages or scrolling, configurable tap zones. Bookmarks and color-coded notes. Read aloud (TTS): voice selection in the player, paragraph and sentence navigation, speed, pitch, sleep timer, sentence and word highlighting; controls in the notification shade and on the lock screen. During read aloud (including pause), volume keys adjust media volume. Reading continues with the screen off; online voices require a connection. A speech error pauses at the failed sentence so you can change voice and resume.
 
+Select a word in the book and choose **Dictionary / Translation** or **Earlier mentions** in the web or Android reader. The dictionary uses Wiktionary / Free Dictionary through the server and caches the result. Definitions or translations follow the interface language when available, with an English fallback. Earlier mentions shows up to 40 nearest matches before the selection, with excerpts clipped at the same boundary. On Android this search works offline, while dictionary lookup needs a server connection.
+
 **Sync.** Position, bookmarks, notes and «finished» marks are shared with the web reader and other devices. If the book is being read elsewhere, the app asks where to continue — no silent «jumps». Offline changes are queued and sent to the server later.
 
 **Device.** Download queue with a notification. Your own books folder and browsing the phone's folders. Opening FB2 / EPUB from a file manager. «Continue reading» widget. E-Ink mode (Onyx BOOX, Hisense and others) with a frontlight gesture. App colors — your own or the server's palette.

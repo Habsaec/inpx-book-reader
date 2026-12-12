@@ -18,6 +18,7 @@ import { positionForBookFormat } from '/inpx-reader/position-sync.js';
 import { enrichAndroidPositionPayload } from '/inpx-reader/reader-shared/android-position.js';
 import { isStaleExplodedFb2Anchor, isTextAnchorLandingVerified } from '/inpx-reader/reader-shared/text-anchor.js';
 import { resolveFb2Position } from '/inpx-reader/reader-shared/fb2-rebucket.js';
+import { createSelectionLookup } from '/inpx-reader/reader-shared/selection-lookup.js';
 import { createReaderTts, normalizeTtsSettings, TTS_SETTING_DEFAULTS } from '/inpx-reader/reader-shared/reader-tts.js';
 import {
   TAP_ZONE_IDS,
@@ -2341,7 +2342,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     if (ttsChainActive) return true;
     if (panelOverlay?.classList.contains('is-open')) return true;
     if (gotoOverlay?.classList.contains('is-open')) return true;
-    if ($('reader-note-editor')?.classList.contains('is-open')) return true;
+    if ($('reader-lookup')?.open || $('reader-note-editor')?.classList.contains('is-open')) return true;
     if ($('reader-sel-menu')?.classList.contains('is-open')) return true;
     if (document.visibilityState !== 'visible') return true;
     return false;
@@ -3708,7 +3709,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
   function maybeShowSelMenu(doc) {
     // Подсветка озвучки рисуется оверлеем, не Selection: выделение во время TTS — от пользователя
     // (в меню есть «Читать отсюда»).
-    if (panelOverlay.classList.contains('is-open') || isFootnoteOverlayOpen()) { hideSelMenu(); return; }
+    if (lookupDialog.open || panelOverlay.classList.contains('is-open') || isFootnoteOverlayOpen()) { hideSelMenu(); return; }
     const sel = doc.getSelection?.();
     if (!sel || sel.isCollapsed || !sel.rangeCount) {
       if (!activeSel?.existing) { hideSelMenu(); activeSel = null; }
@@ -3949,9 +3950,42 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     }
   }
 
+  const lookupDialog = $('reader-lookup');
+  const selectionLookup = createSelectionLookup({
+    dialog: lookupDialog, t: rt, getLocale: rLocale,
+    lookupDictionary(query, signal) {
+      return new Promise((resolve, reject) => {
+        if (signal.aborted) { reject(signal.reason); return; }
+        const { port1, port2 } = new MessageChannel();
+        const abort = () => {
+          port1.close();
+          reject(signal.reason);
+        };
+        signal.addEventListener('abort', abort, { once: true });
+        port1.onmessage = ({ data }) => {
+          signal.removeEventListener('abort', abort);
+          port1.close();
+          if (data.error) reject(Object.assign(new Error(data.error), { code: data.error }));
+          else resolve(data.entry);
+        };
+        window.parent.postMessage({ type: 'inpx-reader-dictionary', ...query }, '*', [port2]);
+      });
+    },
+  });
+  function openSelectionLookup(mode) {
+    if (!activeSel || !view) return;
+    const selection = activeSel;
+    hideSelMenu();
+    activeSel = null;
+    selection.doc?.getSelection()?.removeAllRanges();
+    void selectionLookup.open(mode, selection, view);
+  }
+
   function initAnnotations() {
     const m = $('reader-sel-menu');
     m?.querySelectorAll('.rsm-color').forEach(b => b.addEventListener('click', () => createHighlightFromSel(b.dataset.color)));
+    $('rsm-dict')?.addEventListener('click', () => openSelectionLookup('dictionary'));
+    $('rsm-mentions')?.addEventListener('click', () => openSelectionLookup('mentions'));
     $('rsm-note')?.addEventListener('click', openNoteEditor);
     $('rsm-bookmark')?.addEventListener('click', () => { hideSelMenu(); addBookmark(); });
     $('rsm-copy')?.addEventListener('click', copySelText);
@@ -3963,17 +3997,6 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     document.addEventListener('pointerdown', e => {
       const sm = $('reader-sel-menu');
       if (sm && sm.classList.contains('is-open') && !sm.contains(e.target)) { hideSelMenu(); if (!activeSel?.existing) activeSel = null; }
-    }, true);
-  }
-
-  let readerDictUiWired = false;
-  function initDictionaryUi() {
-    if (readerDictUiWired) return;
-    readerDictUiWired = true;
-    $('reader-dict-close')?.addEventListener('click', hideDictPopup);
-    document.addEventListener('pointerdown', (e) => {
-      const dp = $('reader-dict-popup');
-      if (dp?.classList.contains('is-open') && !dp.contains(e.target)) hideDictPopup();
     }, true);
   }
 
@@ -4434,6 +4457,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
    * @returns {boolean} true if consumed (stay in book)
    */
   window.__READER_HANDLE_BACK__ = function handleReaderBack(opts) {
+    if (selectionLookup.close()) return true;
     const fromToolbar = Boolean(opts && opts.fromToolbar);
 
     const hintEl = $('reader-gesture-hint');
@@ -4689,7 +4713,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
   }
 
   function handleVolumePageTurn(direction) {
-    if (ttsChainActive) return;
+    if (lookupDialog.open || ttsChainActive) return;
     let mapped = direction === 'next' ? 'next' : 'prev';
     if (S.volumeKeys === 'inverted') {
       mapped = mapped === 'next' ? 'prev' : 'next';
@@ -5389,7 +5413,6 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     });
   }
   initAnnotations();
-  initDictionaryUi();
   initSettings();
   refreshSettingsUI();
   syncStatusStrip();
@@ -5673,6 +5696,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
 
   /* ===== Keyboard ===== */
   function handleKeydown(e) {
+    if (lookupDialog.open) return;
     if (isFootnoteOverlayOpen()) {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -5966,108 +5990,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
 
   const readerWiredDocs = new WeakSet();
 
-  /* ===== Dictionary (long press) ===== */
   let mediaOverlayPlaying = false;
-
-  function hideDictPopup() {
-    const el = $('reader-dict-popup');
-    if (!el?.classList.contains('is-open')) return;
-    const gen = ++popGen;
-    void dismissCard(el.querySelector('.reader-dict-card')).then((ok) => {
-      if (!ok || gen !== popGen) return;
-      el.classList.remove('is-open');
-      el.setAttribute('aria-hidden', 'true');
-    });
-  }
-
-  function showDictPopup(word, html) {
-    const el = $('reader-dict-popup');
-    if (!el) return;
-    const title = el.querySelector('.reader-dict-word');
-    const body = el.querySelector('.reader-dict-body');
-    if (title) title.textContent = word;
-    if (body) body.innerHTML = html;
-    popGen += 1;
-    el.classList.add('is-open');
-    el.setAttribute('aria-hidden', 'false');
-    popCard(el.querySelector('.reader-dict-card'));
-  }
-
-  async function lookupWordDefinition(word) {
-    const w = word.trim().replace(/^[^a-zA-Z\u0400-\u04FF0-9]+|[^a-zA-Z\u0400-\u04FF0-9]+$/g, '');
-    if (w.length < 2) return null;
-    const isCyrillic = /[\u0400-\u04FF]/.test(w);
-    try {
-      if (!isCyrillic && /^[a-zA-Z'-]+$/.test(w)) {
-        const r = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(w)}`);
-        if (r.ok) {
-          const data = await r.json();
-          const meanings = (data[0]?.meanings || []).slice(0, 3);
-          if (meanings.length) {
-            return meanings.map(m =>
-              `<div class="reader-dict-pos">${esc(m.partOfSpeech || '')}</div>` +
-              (m.definitions || []).slice(0, 2).map(d => `<div class="reader-dict-def">${esc(d.definition || '')}</div>`).join('')
-            ).join('');
-          }
-        }
-      }
-      const wiki = isCyrillic ? 'ru.wiktionary.org' : 'en.wiktionary.org';
-      const wr = await fetch(`https://${wiki}/w/api.php?action=query&titles=${encodeURIComponent(w)}&prop=extracts&exintro=1&explaintext=1&format=json&origin=*`);
-      if (wr.ok) {
-        const wd = await wr.json();
-        const pages = wd.query?.pages || {};
-        const page = Object.values(pages)[0];
-        const extract = page?.extract;
-        if (extract && !page?.missing) {
-          return `<div class="reader-dict-def">${esc(String(extract).slice(0, 600))}</div>`;
-        }
-      }
-    } catch {
-      return `<div class="reader-dict-def">${esc(rt('readerJs.dictNetworkError'))}</div>`;
-    }
-    return `<div class="reader-dict-def">${esc(rt('readerJs.dictNotFound'))}</div>`;
-  }
-
-  function wordAtPoint(doc, x, y) {
-    let range = null;
-    if (doc.caretRangeFromPoint) range = doc.caretRangeFromPoint(x, y);
-    else if (doc.caretPositionFromPoint) {
-      const pos = doc.caretPositionFromPoint(x, y);
-      if (pos) {
-        range = doc.createRange();
-        range.setStart(pos.offsetNode, pos.offset);
-        range.collapse(true);
-      }
-    }
-    if (!range) return '';
-    try { range.expand('word'); } catch { /* */ }
-    return (range.toString() || '').trim();
-  }
-
-  function wireDictionary(doc) {
-    let pressTimer = null;
-    let sx = 0;
-    let sy = 0;
-    doc.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      sx = e.clientX;
-      sy = e.clientY;
-      clearTimeout(pressTimer);
-      pressTimer = setTimeout(async () => {
-        const word = wordAtPoint(doc, sx, sy);
-        if (!word || word.length < 2) return;
-        hideSelMenu();
-        showDictPopup(word, `<div class="reader-dict-def">${esc(rt('readerJs.dictLoading'))}</div>`);
-        const html = await lookupWordDefinition(word);
-        showDictPopup(word, html || `<div class="reader-dict-def">${esc(rt('readerJs.dictNotFound'))}</div>`);
-      }, 520);
-    }, { passive: true });
-    doc.addEventListener('pointerup', () => clearTimeout(pressTimer));
-    doc.addEventListener('pointercancel', () => clearTimeout(pressTimer));
-    doc.addEventListener('pointermove', (e) => {
-      if (Math.hypot(e.clientX - sx, e.clientY - sy) > 14) clearTimeout(pressTimer);
-    }, { passive: true });
-  }
 
   function setupMediaOverlayUi() {
     const btn = $('btn-media-overlay');
@@ -7346,7 +7269,6 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
 
     wireBrightnessEdge(doc);
     wireWarmthEdge(doc);
-    wireDictionary(doc);
 
     doc.addEventListener('keydown', handleKeydown);
 

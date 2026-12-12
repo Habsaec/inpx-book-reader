@@ -38,7 +38,7 @@ import {
   syncOpenBookPosition,
 } from '../lib/openBookPositionSync';
 import { useDialog } from '../ui/Dialog';
-import { fetchBookRating, reportReadingTimeApi, setBookRatingApi } from '../lib/inpxClient';
+import { fetchBookRating, fetchReaderDictionary, isUnreachableServerError, reportReadingTimeApi, setBookRatingApi } from '../lib/inpxClient';
 import type { ReaderFontFamily } from './reader/readerTypes';
 import type { ServerConfig } from '../types';
 import { t, getLocale } from '../i18n';
@@ -902,6 +902,26 @@ export default function FoliateReader({
         void flushReaderPositionAndWait().then(() => {
           onClose();
         });
+        return;
+      }
+
+      if (event.data?.type === 'inpx-reader-dictionary' && isTrustedReaderMessage(event)) {
+        const port = event.ports[0];
+        if (!port) return;
+        const { word, lang, target } = event.data;
+        const reply = (data: unknown) => {
+          port.postMessage(data);
+          port.close();
+        };
+        if (offline || !serverConfig?.url) {
+          reply({ error: 'OFFLINE' });
+        } else if (typeof word === 'string' && typeof lang === 'string' && typeof target === 'string') {
+          void fetchReaderDictionary(serverConfig, { word, lang, target })
+            .then((entry) => reply({ entry }))
+            .catch((error) => reply({ error: isUnreachableServerError(error) ? 'OFFLINE' : 'UNAVAILABLE' }));
+        } else {
+          reply({ error: 'UNAVAILABLE' });
+        }
         return;
       }
 
