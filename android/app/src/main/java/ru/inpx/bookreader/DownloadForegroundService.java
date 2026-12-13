@@ -24,6 +24,9 @@ public class DownloadForegroundService extends Service {
     public void onCreate() {
         super.onCreate();
         createChannel();
+        publishNotification(buildNotification(
+            UiLocale.str(this, R.string.download_title), UiLocale.str(this, R.string.download_preparing), 0, true
+        ));
     }
 
     @Override
@@ -46,6 +49,11 @@ public class DownloadForegroundService extends Service {
             indeterminate
         );
 
+        publishNotification(notification);
+        return START_NOT_STICKY;
+    }
+
+    private void publishNotification(Notification notification) {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(
@@ -60,7 +68,12 @@ public class DownloadForegroundService extends Service {
             android.util.Log.w("DownloadFgs", "startForeground rejected: " + e.getMessage());
             stopSelf();
         }
-        return START_NOT_STICKY;
+    }
+
+    @Override
+    public void onTimeout(int startId, int foregroundServiceType) {
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        stopSelf();
     }
 
     @Override

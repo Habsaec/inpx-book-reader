@@ -25,6 +25,9 @@ function SentBooks({ config, count, onOpenBook }: {
   const [sent, setSent] = React.useState<YearReview['sent']>();
   const [error, setError] = React.useState('');
   React.useEffect(() => {
+    // Collapsed by default: the count comes from the year review, so the history page is
+    // requested only when the user opens it.
+    if (!expanded) return;
     let active = true;
     setError('');
     setSent(undefined);
@@ -34,7 +37,7 @@ function SentBooks({ config, count, onOpenBook }: {
       else setError(t('inpxClient.theServerReturnedAnInvalid'));
     }).catch(e => { if (active) setError(e.message); });
     return () => { active = false; };
-  }, [config, sentPage, count]);
+  }, [config, sentPage, count, expanded]);
 
   return <li>
     <button type="button" disabled={!error && !(sent?.count ?? count)} aria-expanded={expanded}

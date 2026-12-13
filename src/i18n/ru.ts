@@ -55,6 +55,7 @@ export const ru = {
   'common.clear': 'Очистить',
   'common.hide': 'Скрыть',
   'common.save': 'Сохранить',
+  'common.edit': 'Изменить',
   'common.done': 'Готово',
   'common.books': 'Книги',
   'common.volN': 'Том {{volume}}',

@@ -120,6 +120,7 @@ import {
 import { recentRemovedOnServer, withoutFinishedReading } from './lib/localReadingProgress';
 import { clearOfflineReadingHistory, readOfflineReaderData } from './lib/offlineReaderStore';
 import { getNetworkStatus, subscribeNetworkChanges, type NetworkTransport } from './lib/networkInfo';
+import { downloadQueue } from './lib/downloadQueue';
 import { resolveCoverUrl, warmCoverCache } from './lib/coverCache';
 import { setSleepScreenStatus, syncSleepScreen, useSleepScreenSettings } from './lib/sleepScreen';
 import { isBookDownloadInFlight, resolveBookPrimaryAction } from './lib/bookOpenPolicy';
@@ -189,6 +190,7 @@ export default function App() {
   const readerNextBookRef = React.useRef<Book | null>(null);
   const nextSeriesDismissedRef = React.useRef<Set<string>>(new Set());
   const nextSeriesGenRef = React.useRef(0);
+  const downloadedWithFileRef = React.useRef<Book[]>([]);
   const [showOnboarding, setShowOnboarding] = React.useState(false);
   const [actionsTarget, setActionsTarget] = React.useState<BookActionsTarget | null>(null);
   const [queueSheetOpen, setQueueSheetOpen] = React.useState(false);
@@ -1451,7 +1453,10 @@ export default function App() {
     });
     const unsubscribe = subscribeNetworkChanges((status) => {
       networkTransportRef.current = status.transport;
-      if (status.transport === 'wifi') {
+      const mode = getSeriesPrefetchMode();
+      if (status.transport === 'none' || (mode === 'wifi' && status.transport !== 'wifi')) {
+        for (const id of downloadQueue.cancelPrefetches()) prefetchedNextIdsRef.current.delete(id);
+      } else {
         maybePrefetchNextInSeriesRef.current();
       }
     });
@@ -1504,6 +1509,12 @@ export default function App() {
   ]);
 
   React.useEffect(() => {
+    // The local fallback reads the latest downloads through a ref: a finished silent
+    // prefetch must not re-run the series request.
+    downloadedWithFileRef.current = downloadedBooksWithFile;
+  }, [downloadedBooksWithFile]);
+
+  React.useEffect(() => {
     if (!activeReader) {
       setReaderNextInSeries(null);
       readerNextBookRef.current = null;
@@ -1511,7 +1522,7 @@ export default function App() {
     }
     const bookId = activeReader.bookId;
     const applyLocalFallback = () => {
-      const localNext = resolveLocalNextInSeries(bookId, downloadedBooksWithFile, inpxServer.readIds ?? []);
+      const localNext = resolveLocalNextInSeries(bookId, downloadedWithFileRef.current, inpxServer.readIds ?? []);
       if (localNext?.next?.id) {
         readerNextBookRef.current = localNext.next;
         setReaderNextInSeries({ bookId: localNext.next.id, title: localNext.next.title || '' });
@@ -1541,7 +1552,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [activeReader, downloadedBooksWithFile, inpxServer.readIds, isOnline, serverConfig]);
+  }, [activeReader, inpxServer.readIds, isOnline, serverConfig]);
 
   const handleOpenNextInSeriesFromReader = React.useCallback(
     (bookId: string) => {
@@ -1954,6 +1965,7 @@ export default function App() {
                 onClose={() => { void handleCloseReader(); }}
                 onStoreSynced={handleReaderStoreSynced}
                 onOpenNextInSeries={handleOpenNextInSeriesFromReader}
+                onCloseFromFinish={() => { nextSeriesDismissedRef.current.add(activeReader.bookId); }}
             />
           </div>
         ) : activeReader ? (

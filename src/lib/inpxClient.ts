@@ -1914,6 +1914,7 @@ export interface ServerReaderNoteItem {
   bookId: string;
   bookTitle: string;
   authors?: string;
+  ext?: string;
   text: string;
   note?: string;
   color: string;
@@ -2134,13 +2135,13 @@ export async function fetchFacetBooks(
     genre?: string | string[];
     /** Whole-series download: every volume, whatever «Скрыть прочитанное» says. */
     includeRead?: boolean;
+    editions?: 'all';
   },
 ): Promise<Paginated<InpxBookItem>> {
   const params = new URLSearchParams({ facet, value, page: String(page), pageSize: '24' });
-  if (opts?.includeRead) {
-    params.set('hideRead', '0');
-    params.set('editions', 'all');
-  } else appendHideReadParam(params);
+  if (opts?.includeRead) params.set('hideRead', '0');
+  else appendHideReadParam(params);
+  if (opts?.editions === 'all') params.set('editions', 'all');
   if (opts?.author) params.set('author', opts.author);
   if (opts?.sort) params.set('sort', opts.sort);
   if (opts?.lang) params.set('lang', opts.lang);
@@ -2171,7 +2172,7 @@ export async function fetchAllFacetBooks(
   const all: InpxBookItem[] = [];
   let page = 1;
   while (all.length < SERIES_DOWNLOAD_CAP && page <= 50) {
-    const data = await fetchFacetBooks(config, facet, value, page, { ...opts, includeRead: true });
+    const data = await fetchFacetBooks(config, facet, value, page, { ...opts, includeRead: true, editions: 'all' });
     const items = Array.isArray(data.items) ? data.items : [];
     all.push(...items);
     const pageSize = data.pageSize || 24;
@@ -2605,9 +2606,15 @@ export function formatAuthorsFromItem(
 }
 
 function parseSeriesNo(value: unknown): number | undefined {
-  if (value == null || String(value).trim() === '') return undefined;
-  const n = Number(value);
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : undefined;
+  if (value == null) return undefined;
+  // INPX keeps unnumbered/odd volume labels verbatim: "1.5" (decimal), "0" (prequel) and
+  // ranges like "1-2". Order by the first number of a range instead of dropping the volume.
+  const raw = String(value).trim().replace(',', '.');
+  if (!raw) return undefined;
+  const match = raw.match(/^\d+(?:\.\d+)?/);
+  if (!match) return undefined;
+  const n = Number(match[0]);
+  return Number.isFinite(n) && n >= 0 ? n : undefined;
 }
 
 /** Display label for volume number (keeps non-numeric INPX values like "1-2"). */

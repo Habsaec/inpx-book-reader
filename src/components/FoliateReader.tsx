@@ -38,6 +38,7 @@ import {
   syncOpenBookPosition,
 } from '../lib/openBookPositionSync';
 import { useDialog } from '../ui/Dialog';
+import { App as CapApp } from '@capacitor/app';
 import { fetchBookRating, fetchReaderDictionary, isUnreachableServerError, reportReadingTimeApi, setBookRatingApi } from '../lib/inpxClient';
 import type { ReaderFontFamily } from './reader/readerTypes';
 import type { ServerConfig } from '../types';
@@ -87,6 +88,8 @@ interface FoliateReaderProps extends FoliateReaderConfig {
   /** Вызывается после применения store из iframe (закладки/заметки/позиция). */
   onStoreSynced?: () => void;
   onOpenNextInSeries?: (bookId: string) => void;
+  /** The book was closed from the finish page: the caller must not offer the series sheet again. */
+  onCloseFromFinish?: () => void;
 }
 
 export function readLocalReaderPosition(bookId: string): string | null {
@@ -137,6 +140,7 @@ export default function FoliateReader({
   onClose,
   onStoreSynced,
   onOpenNextInSeries,
+  onCloseFromFinish,
 }: FoliateReaderProps) {
   const dialog = useDialog();
   const dialogRef = React.useRef(dialog);
@@ -149,6 +153,13 @@ export default function FoliateReader({
   React.useEffect(() => {
     if (offline || !serverConfig?.url || !bookId) return;
     let pendingSec = 0;
+    let lastActivity = Date.now();
+    let appActive = true;
+    const onActivity = (event: MessageEvent) => {
+      if (event.source === iframeRef.current?.contentWindow && event.data?.type === 'inpx-reader-activity') {
+        lastActivity = Date.now();
+      }
+    };
     const flush = (minSec: number) => {
       if (pendingSec < minSec) return;
       const sec = Math.min(1800, Math.floor(pendingSec));
@@ -156,15 +167,23 @@ export default function FoliateReader({
       if (sec >= 1) void reportReadingTimeApi(serverConfig, bookId, sec);
     };
     const timer = window.setInterval(() => {
-      if (document.visibilityState !== 'visible') return;
+      if (!appActive || document.visibilityState !== 'visible' || Date.now() - lastActivity >= 120_000) return;
       pendingSec += 15;
       if (pendingSec >= 60) flush(60);
     }, 15_000);
     const onVis = () => {
       if (document.visibilityState === 'hidden') flush(15);
     };
+    const appState = CapApp.addListener('appStateChange', ({ isActive }) => {
+      appActive = isActive;
+      if (isActive) lastActivity = Date.now();
+      else flush(15);
+    });
+    window.addEventListener('message', onActivity);
     document.addEventListener('visibilitychange', onVis);
     return () => {
+      void appState.then(listener => listener.remove()).catch(() => {});
+      window.removeEventListener('message', onActivity);
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVis);
       flush(15);
@@ -183,6 +202,10 @@ export default function FoliateReader({
   const readerPrefsRef = React.useRef(readReaderPrefs());
   const iframeOriginRef = React.useRef<string | null>(null);
   const lastHapticAtRef = React.useRef(0);
+  /** Last rating shown by the reader: a failed SET posts it back so the stars roll back. */
+  const lastRatingRef = React.useRef<number | null>(null);
+  /** Invalidates an in-flight rating GET when the user taps a star before it answers. */
+  const ratingSeqRef = React.useRef(0);
   const nativeCallGenRef = React.useRef(0);
 
   React.useEffect(() => {
@@ -899,9 +922,8 @@ export default function FoliateReader({
         event.data?.type === 'inpx-reader-close-from-finish'
         && isTrustedReaderMessage(event)
       ) {
-        void flushReaderPositionAndWait().then(() => {
-          onClose();
-        });
+        onCloseFromFinish?.();
+        requestClose();
         return;
       }
 
@@ -932,14 +954,20 @@ export default function FoliateReader({
         const win = iframeRef.current?.contentWindow;
         if (!win) return;
         if (offline || !serverConfig?.url || !bookId) {
+          lastRatingRef.current = null;
           win.postMessage({ type: 'inpx-reader-rating-state', rating: null }, '*');
           return;
         }
+        const seq = ++ratingSeqRef.current;
         void fetchBookRating(serverConfig, bookId)
           .then((rating) => {
+            if (seq !== ratingSeqRef.current) return;
+            lastRatingRef.current = rating;
             iframeRef.current?.contentWindow?.postMessage({ type: 'inpx-reader-rating-state', rating }, '*');
           })
           .catch(() => {
+            if (seq !== ratingSeqRef.current) return;
+            lastRatingRef.current = null;
             iframeRef.current?.contentWindow?.postMessage({ type: 'inpx-reader-rating-state', rating: null }, '*');
           });
         return;
@@ -951,11 +979,21 @@ export default function FoliateReader({
       ) {
         if (offline || !serverConfig?.url || !bookId) return;
         const target = Math.max(0, Math.min(5, Math.floor(Number(event.data.rating) || 0)));
+        // Invalidates an in-flight GET: its answer would otherwise overwrite the new rating.
+        const seq = ++ratingSeqRef.current;
         void setBookRatingApi(serverConfig, bookId, target)
           .then((saved) => {
+            if (seq !== ratingSeqRef.current) return;
+            lastRatingRef.current = saved;
             iframeRef.current?.contentWindow?.postMessage({ type: 'inpx-reader-rating-state', rating: saved, saved: true }, '*');
           })
-          .catch(() => {});
+          .catch(() => {
+            if (seq !== ratingSeqRef.current) return;
+            iframeRef.current?.contentWindow?.postMessage({
+              type: 'inpx-reader-rating-state',
+              rating: lastRatingRef.current
+            }, '*');
+          });
         return;
       }
 
@@ -1037,7 +1075,7 @@ export default function FoliateReader({
         livePushTimerRef.current = null;
       }
     };
-  }, [bookId, einkActive, enqueuePositionPrompt, flushReaderPositionAndWait, isTrustedReaderMessage, offline, onOpenNextInSeries, onStoreSynced, postReaderSeed, requestClose, serverConfig]);
+  }, [bookId, einkActive, enqueuePositionPrompt, flushReaderPositionAndWait, isTrustedReaderMessage, offline, onCloseFromFinish, onOpenNextInSeries, onStoreSynced, postReaderSeed, requestClose, serverConfig]);
 
   React.useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;

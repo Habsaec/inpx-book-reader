@@ -37,38 +37,45 @@ export default function NextInSeriesSheet({
   const currentId = shown?.current?.id ?? '';
   const [rating, setRating] = React.useState<number | null>(null);
   const [ratingStatus, setRatingStatus] = React.useState('');
+  /** A rating tap invalidates an in-flight GET so a slow answer cannot roll the stars back. */
+  const ratingSeqRef = React.useRef(0);
+  const offline = (typeof navigator !== 'undefined' && navigator.onLine === false)
+    || serverConfig.connectionStatus !== 'connected';
 
   React.useEffect(() => {
-    if (!open || !result || !currentId || !serverConfig?.url) {
+    if (!open || !result || !currentId || !serverConfig?.url || offline) {
       setRating(null);
       setRatingStatus('');
       return;
     }
     let cancelled = false;
+    const seq = ++ratingSeqRef.current;
     setRatingStatus('');
     void fetchBookRating(serverConfig, currentId)
       .then((val) => {
-        if (!cancelled) setRating(val);
+        if (!cancelled && seq === ratingSeqRef.current) setRating(val);
       })
       .catch(() => {
-        if (!cancelled) setRating(null);
+        if (!cancelled && seq === ratingSeqRef.current) setRating(null);
       });
     return () => { cancelled = true; };
-  }, [open, result, currentId, serverConfig]);
+  }, [open, result, currentId, serverConfig, offline]);
 
   const handleRate = React.useCallback(async (star: number) => {
-    if (!currentId || !serverConfig?.url) return;
+    if (!currentId || !serverConfig?.url || offline) return;
     const prev = rating ?? 0;
     const target = star === prev ? 0 : star;
+    const seq = ++ratingSeqRef.current;
     setRating(target);
     try {
       const saved = await setBookRatingApi(serverConfig, currentId, target);
+      if (seq !== ratingSeqRef.current) return;
       setRating(saved);
       setRatingStatus(saved > 0 ? t('nextInSeriesSheet.ratingSaved') : t('nextInSeriesSheet.ratingCleared'));
     } catch {
-      setRating(prev);
+      if (seq === ratingSeqRef.current) setRating(prev);
     }
-  }, [currentId, rating, serverConfig]);
+  }, [currentId, rating, serverConfig, offline]);
 
   if (!shown) return null;
 

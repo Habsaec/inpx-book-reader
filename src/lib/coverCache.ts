@@ -228,7 +228,9 @@ function schedulePortraitMissFlush(): void {
 
 async function rememberPortraitMiss(authorName: string): Promise<void> {
   const name = String(authorName ?? '').trim();
-  if (!name || portraitMissCache.has(name)) return;
+  if (!name) return;
+  await ensurePortraitMissLoaded();
+  if (portraitMissCache.has(name)) return;
   portraitMissCache.add(name);
   if (portraitMissCache.size > MAX_PORTRAIT_MISS_ENTRIES) {
     const excess = portraitMissCache.size - MAX_PORTRAIT_MISS_ENTRIES;

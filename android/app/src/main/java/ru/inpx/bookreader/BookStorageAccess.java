@@ -55,7 +55,7 @@ public final class BookStorageAccess {
         }
 
         File dir = getLegacyDownloadsDir();
-        if (!dir.exists() && !dir.mkdirs()) {
+        if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) {
             throw new Exception("Could not create storage directory");
         }
         return "file://" + dir.getAbsolutePath();
@@ -982,7 +982,7 @@ public final class BookStorageAccess {
         }
         if (createParents) {
             File parent = file.getParentFile();
-            if (parent != null && !parent.exists() && !parent.mkdirs()) {
+            if (parent != null && !parent.isDirectory() && !parent.mkdirs() && !parent.isDirectory()) {
                 throw new Exception("Could not create directory");
             }
         }
@@ -2078,7 +2078,7 @@ public final class BookStorageAccess {
 
     private static File appImageCacheRoot(Context context) throws Exception {
         File dir = new File(context.getFilesDir(), "image-cache");
-        if (!dir.exists() && !dir.mkdirs()) {
+        if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) {
             throw new Exception("Could not create image cache directory");
         }
         return dir;
@@ -2108,14 +2108,14 @@ public final class BookStorageAccess {
         for (File f : kids) {
             if (f.isDirectory()) {
                 collectAppCacheFiles(f, out);
-            } else if (f.isFile()) {
+            } else if (f.isFile() && !f.getName().endsWith(".tmp")) {
                 out.add(f);
             }
         }
     }
 
     /** Drop oldest files by mtime when the image cache exceeds the cap. */
-    private static void trimAppImageCache(Context context) {
+    private static synchronized void trimAppImageCache(Context context) {
         try {
             File root = appImageCacheRoot(context);
             ArrayList<File> files = new ArrayList<>();
@@ -2145,11 +2145,20 @@ public final class BookStorageAccess {
         throws Exception {
         File file = resolveAppCacheFile(context, relativePath);
         File parent = file.getParentFile();
-        if (parent != null && !parent.exists() && !parent.mkdirs()) {
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs() && !parent.isDirectory()) {
             throw new Exception("Could not create cache subdirectory");
         }
-        try (FileOutputStream out = new FileOutputStream(file)) {
-            out.write(bytes != null ? bytes : new byte[0]);
+        // Temp file + rename: a crash or a full disk must never leave a truncated
+        // cover at the final path — appCacheFileExists accepts any non-empty file.
+        File tmp = File.createTempFile("img-", ".tmp", parent);
+        try {
+            try (FileOutputStream out = new FileOutputStream(tmp)) {
+                out.write(bytes != null ? bytes : new byte[0]);
+            }
+            if (!tmp.renameTo(file)) throw new Exception("Could not finalize cache file");
+        } finally {
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
         }
         //noinspection ResultOfMethodCallIgnored
         file.setLastModified(System.currentTimeMillis());
@@ -2264,7 +2273,7 @@ public final class BookStorageAccess {
 
     private static File bookCacheRoot(Context context) throws Exception {
         File dir = new File(context.getFilesDir(), "book-cache");
-        if (!dir.exists() && !dir.mkdirs()) {
+        if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) {
             throw new Exception("Could not create book cache directory");
         }
         return dir;
@@ -2313,53 +2322,57 @@ public final class BookStorageAccess {
             ext = ext.replaceAll("[^A-Za-z0-9.]", "");
         }
         MessageDigest md = MessageDigest.getInstance("SHA-256");
+        md.update(storageUri.getBytes(StandardCharsets.UTF_8));
+        md.update((byte) 0);
         md.update(safe.getBytes(StandardCharsets.UTF_8));
         String key = digestHex(md).substring(0, 24) + ext;
         File dest = new File(bookCacheRoot(context), key);
 
-        long sourceSize = -1;
-        try {
-            sourceSize = getStorageFileSize(context, storageUri, relativePath);
-        } catch (Exception ignored) {
-            /* copy anyway */
-        }
-        long sourceModified = getStorageFileModified(context, storageUri, relativePath);
-        File stamp = new File(dest.getAbsolutePath() + ".mtime");
-        if (dest.isFile() && sourceSize > 0 && dest.length() == sourceSize
-                && sourceModified > 0 && stampMatches(stamp, sourceModified)) {
-            //noinspection ResultOfMethodCallIgnored
-            dest.setLastModified(System.currentTimeMillis());
+        synchronized (BOOK_CACHE_LOCKS[(key.hashCode() & Integer.MAX_VALUE) % BOOK_CACHE_LOCKS.length]) {
+            long sourceSize = -1;
+            try {
+                sourceSize = getStorageFileSize(context, storageUri, relativePath);
+            } catch (Exception ignored) {
+                /* copy anyway */
+            }
+            long sourceModified = getStorageFileModified(context, storageUri, relativePath);
+            File stamp = new File(dest.getAbsolutePath() + ".mtime");
+            if (dest.isFile() && sourceSize > 0 && dest.length() == sourceSize
+                    && sourceModified > 0 && stampMatches(stamp, sourceModified)) {
+                //noinspection ResultOfMethodCallIgnored
+                dest.setLastModified(System.currentTimeMillis());
+                return dest.getAbsolutePath();
+            }
+
+            File tmp = File.createTempFile("book-", ".tmp", dest.getParentFile());
+            try (InputStream input = openStorageInputStreamWithRetry(context, storageUri, relativePath);
+                    FileOutputStream out = new FileOutputStream(tmp)) {
+                if (input == null) throw new Exception("File not found");
+                byte[] buf = new byte[65536];
+                int read;
+                while ((read = input.read(buf)) != -1) {
+                    out.write(buf, 0, read);
+                }
+                out.getFD().sync();
+            } catch (Exception e) {
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+                throw e;
+            }
+            if (!tmp.renameTo(dest)) {
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+                throw new Exception("Could not finalize cached book");
+            }
+            if (sourceModified > 0) writeStamp(stamp, sourceModified);
+            trimBookCache(context);
             return dest.getAbsolutePath();
         }
+    }
 
-        InputStream in = openStorageInputStreamWithRetry(context, storageUri, relativePath);
-        if (in == null) throw new Exception("File not found");
-        File tmp = new File(dest.getAbsolutePath() + ".tmp");
-        try (InputStream input = in; FileOutputStream out = new FileOutputStream(tmp)) {
-            byte[] buf = new byte[65536];
-            int read;
-            while ((read = input.read(buf)) != -1) {
-                out.write(buf, 0, read);
-            }
-            out.getFD().sync();
-        } catch (Exception e) {
-            //noinspection ResultOfMethodCallIgnored
-            tmp.delete();
-            throw e;
-        }
-        if (dest.exists() && !dest.delete()) {
-            //noinspection ResultOfMethodCallIgnored
-            tmp.delete();
-            throw new Exception("Could not replace cached book");
-        }
-        if (!tmp.renameTo(dest)) {
-            //noinspection ResultOfMethodCallIgnored
-            tmp.delete();
-            throw new Exception("Could not finalize cached book");
-        }
-        if (sourceModified > 0) writeStamp(stamp, sourceModified);
-        trimBookCache(context);
-        return dest.getAbsolutePath();
+    private static final Object[] BOOK_CACHE_LOCKS = new Object[16];
+    static {
+        java.util.Arrays.setAll(BOOK_CACHE_LOCKS, i -> new Object());
     }
 
     private static boolean stampMatches(File stamp, long modified) {
@@ -2510,32 +2523,33 @@ public final class BookStorageAccess {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             File file = resolveAppCacheFile(context, relativePath);
             File parent = file.getParentFile();
-            if (parent != null && !parent.exists() && !parent.mkdirs()) {
+            if (parent != null && !parent.isDirectory() && !parent.mkdirs() && !parent.isDirectory()) {
                 throw new Exception("Could not create cache subdirectory");
             }
             long written = 0;
-            try (
-                InputStream in = conn.getInputStream();
-                FileOutputStream out = new FileOutputStream(file)
-            ) {
-                byte[] buf = new byte[8192];
-                int read;
-                while ((read = in.read(buf)) != -1) {
-                    written += read;
-                    if (written > MAX_APP_CACHE_DOWNLOAD_BYTES) {
-                        throw new Exception("Image too large");
+            File tmp = File.createTempFile("image-", ".tmp", parent);
+            try {
+                try (
+                    InputStream in = conn.getInputStream();
+                    FileOutputStream out = new FileOutputStream(tmp)
+                ) {
+                    byte[] buf = new byte[8192];
+                    int read;
+                    while ((read = in.read(buf)) != -1) {
+                        written += read;
+                        if (written > MAX_APP_CACHE_DOWNLOAD_BYTES) {
+                            throw new Exception("Image too large");
+                        }
+                        out.write(buf, 0, read);
+                        md.update(buf, 0, read);
                     }
-                    out.write(buf, 0, read);
-                    md.update(buf, 0, read);
+                    out.flush();
                 }
-                out.flush();
+                if (written < 32 || (total >= 0 && written != total)) throw new Exception("Incomplete image");
+                if (!tmp.renameTo(file)) throw new Exception("Could not finalize cache file");
+            } finally {
+                tmp.delete();
             }
-            if (written < 32) {
-                //noinspection ResultOfMethodCallIgnored
-                file.delete();
-                throw new Exception("Empty image");
-            }
-            //noinspection ResultOfMethodCallIgnored
             file.setLastModified(System.currentTimeMillis());
             trimAppImageCache(context);
             return new StorageDownloadResult(written, digestHex(md), code);
@@ -2773,7 +2787,7 @@ public final class BookStorageAccess {
     ) throws Exception {
         File file = resolveLegacyFile(storageUri, path, true);
         File parent = file.getParentFile();
-        if (parent != null && !parent.exists() && !parent.mkdirs()) {
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs() && !parent.isDirectory()) {
             throw new Exception("Could not create directory");
         }
         try (FileOutputStream out = new FileOutputStream(file)) {

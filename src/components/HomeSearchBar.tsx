@@ -105,7 +105,10 @@ export default function HomeSearchBar({
           setSuggestDoneQuery(q);
         });
     }, 280);
-    return () => window.clearTimeout(timer);
+    return () => {
+      suggestSeqRef.current++;
+      window.clearTimeout(timer);
+    };
   }, [focused, isOnline, query, serverConfig]);
 
   const trimmedQuery = query.trim();
@@ -240,17 +243,6 @@ export default function HomeSearchBar({
               </button>
             </div>
           ))}
-          {showEmptySubmit ? (
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => submit(trimmedQuery)}
-              className={`flex w-full items-center gap-2.5 text-left px-4 min-h-12 ${theme.dropdownItem} ${theme.focusRing}`}
-            >
-              <Search className={`w-4 h-4 shrink-0 ${theme.textMuted}`} aria-hidden />
-              <span className="truncate text-sm">{t('common.search')}: «{trimmedQuery}»</span>
-            </button>
-          ) : null}
         </div>
       ) : null}
 

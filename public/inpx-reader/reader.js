@@ -1357,6 +1357,8 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     else delete document.documentElement.dataset.eink;
     document.body.dataset.readerTheme = S.theme;
     applyShellBackground();
+    // The finish page copies effective colors inline: keep an open overlay in sync with the theme.
+    if (isFinishPageOpen()) applyFinishPageTheme();
     saveSettings();
     if (view?.renderer) {
       if (typeof view.renderer.rememberSectionFrac === 'function') {
@@ -2356,6 +2358,15 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     if (on) autoFlipHud.textContent = rtp('app.autoHud', { n: S.autoFlipSec });
   }
 
+  let lastReportedReaderActivity = 0;
+  function reportReaderActivity() {
+    const now = Date.now();
+    if (now - lastReportedReaderActivity < 1000) return;
+    lastReportedReaderActivity = now;
+    window.parent?.postMessage({ type: 'inpx-reader-activity' }, '*');
+  }
+  for (const type of ['pointerdown', 'keydown', 'wheel']) document.addEventListener(type, reportReaderActivity, { passive: true });
+
   function syncAutoFlipTimer() {
     clearInterval(autoFlipTimer);
     autoFlipTimer = null;
@@ -2363,8 +2374,8 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     syncAutoFlipHud();
     if (!autoFlipArmed || !(S.autoFlipSec > 0)) return;
     autoFlipTimer = setInterval(() => {
-      if (autoFlipBlocked()) return;
-      view?.goRight?.();
+      if (autoFlipBlocked() || isFinishPageOpen()) return;
+      goNextPage();
       void acquireReaderWakeLock();
     }, S.autoFlipSec * 1000);
   }
@@ -3610,7 +3621,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     let h = '';
     if (g.label) h += '<div class="search-group">' + esc(g.label) + '</div>';
     (g.subitems || []).forEach(it => {
-      h += '<button class="search-item" type="button" data-search-cfi="' + esc(it.cfi) + '">' + renderExcerpt(it.excerpt) + '</button>';
+      h += '<button class="search-item" type="button" data-search-cfi="' + esc(it.cfi).replaceAll('"', '&quot;') + '">' + renderExcerpt(it.excerpt) + '</button>';
     });
     c.insertAdjacentHTML('beforeend', h);
   }
@@ -4458,6 +4469,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
    */
   window.__READER_HANDLE_BACK__ = function handleReaderBack(opts) {
     if (selectionLookup.close()) return true;
+    if (isFinishPageOpen()) { closeFinishPage(); return true; }
     const fromToolbar = Boolean(opts && opts.fromToolbar);
 
     const hintEl = $('reader-gesture-hint');
@@ -5531,7 +5543,8 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     if (card) {
       card.style.background = hasImg ? hexToRgba(bg, 0.88) : bg;
       card.style.color = fg;
-      card.style.borderColor = hexToRgba(fg, 0.18);
+      // E-Ink draws its own 2px frame in reader.css; an inline color would override it.
+      card.style.borderColor = isAppEinkMode() || S.theme === 'eink' ? '' : hexToRgba(fg, 0.18);
     }
   }
 
@@ -5541,7 +5554,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     wireFinishPageOnce();
     applyFinishPageTheme();
     const titleEl = $('finish-dialog-title');
-    if (titleEl && typeof bookTitle === 'string' && bookTitle) titleEl.textContent = bookTitle;
+    if (titleEl) titleEl.textContent = bootTitle || view?.book?.metadata?.title || '';
     syncFinishNextBlock();
     overlay.hidden = false;
     try { window.parent?.postMessage({ type: 'inpx-reader-rating-get' }, '*'); } catch { /* ignore */ }
@@ -5554,7 +5567,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
       openFinishPage();
       return;
     }
-    view.goRight?.();
+    view.next?.();
   }
 
   function goPrevPage() {
@@ -5562,7 +5575,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
       closeFinishPage();
       return;
     }
-    view?.goLeft?.();
+    view?.prev?.();
   }
 
   function applyNextSeriesMeta(meta) {
@@ -5696,7 +5709,14 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
 
   /* ===== Keyboard ===== */
   function handleKeydown(e) {
-    if (lookupDialog.open) return;
+    if (lookupDialog.open) {
+      if (e.key === 'Escape') { e.preventDefault(); selectionLookup.close(); }
+      return;
+    }
+    if (isFinishPageOpen()) {
+      if (e.key === 'Escape') { e.preventDefault(); closeFinishPage(); }
+      return;
+    }
     if (isFootnoteOverlayOpen()) {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -5745,8 +5765,8 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
       scheduleChromeHide();
       return;
     }
-    if (k === 'ArrowLeft' || k === 'h') { e.preventDefault(); goPrevPage(); }
-    if (k === 'ArrowRight' || k === 'l' || k === ' ') { e.preventDefault(); goNextPage(); }
+    if (k === 'ArrowLeft' || k === 'h') { e.preventDefault(); if (view?.book?.dir === 'rtl') goNextPage(); else goPrevPage(); }
+    if (k === 'ArrowRight' || k === 'l' || k === ' ') { e.preventDefault(); if (k !== ' ' && view?.book?.dir === 'rtl') goPrevPage(); else goNextPage(); }
   }
   document.addEventListener('keydown', handleKeydown);
 
@@ -7271,6 +7291,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     wireWarmthEdge(doc);
 
     doc.addEventListener('keydown', handleKeydown);
+    for (const type of ['pointerdown', 'keydown', 'wheel']) doc.addEventListener(type, reportReaderActivity, { passive: true });
 
     let pinchStartDist = 0;
     let pinchStartSize = 0;
@@ -8027,6 +8048,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
       readerBody.replaceChildren(view);
       if (needsRestore) setRestoreVeil(true);
       await view.open(file, pdfOpenOptions());
+      view.renderer.addEventListener('book-end', () => { if (!isFinishPageOpen()) openFinishPage(); });
       openedView = true;
       await waitForPaginatorReady();
       try { window.__DEBUG_LOG__?.('H4', 'reader:loadBook', 'view.open ok', { effectiveExt }); } catch { /* */ }

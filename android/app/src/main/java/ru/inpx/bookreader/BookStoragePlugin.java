@@ -343,6 +343,21 @@ public class BookStoragePlugin extends Plugin {
         }
     }
 
+    private void submitStorageTask(PluginCall call, java.util.concurrent.Executor executor,
+            java.util.function.Consumer<android.content.Context> task) {
+        android.content.Context context = getContext();
+        if (context == null) {
+            call.reject("Storage plugin closed");
+            return;
+        }
+        android.content.Context appContext = context.getApplicationContext();
+        try {
+            executor.execute(() -> task.accept(appContext));
+        } catch (java.util.concurrent.RejectedExecutionException error) {
+            call.reject("Storage plugin closed", error);
+        }
+    }
+
     @PluginMethod
     public void downloadUrlToAppCache(PluginCall call) {
         String url = call.getString("url");
@@ -352,10 +367,10 @@ public class BookStoragePlugin extends Plugin {
             return;
         }
         java.util.Map<String, String> headers = headersMap(headersFromCall(call));
-        coverDownloadExecutor.execute(() -> {
+        submitStorageTask(call, coverDownloadExecutor, context -> {
             try {
                 BookStorageAccess.StorageDownloadResult result = BookStorageAccess.downloadUrlToAppCache(
-                    getContext(),
+                    context,
                     url,
                     path,
                     headers
@@ -382,10 +397,10 @@ public class BookStoragePlugin extends Plugin {
             return;
         }
         final java.util.Map<String, String> headers = headersMap(headersFromCall(call));
-        downloadExecutor.execute(() -> {
+        submitStorageTask(call, downloadExecutor, context -> {
             try {
                 BookStorageAccess.StorageDownloadResult result = BookStorageAccess.downloadUrlToStorage(
-                    getContext(),
+                    context,
                     url,
                     treeUri,
                     path,
@@ -473,14 +488,14 @@ public class BookStoragePlugin extends Plugin {
             call.reject("Missing arguments");
             return;
         }
-        listExecutor.execute(() -> {
+        submitStorageTask(call, listExecutor, context -> {
             try {
-                String absolute = BookStorageAccess.copyStorageFileToBookCache(getContext(), treeUri, path);
+                String absolute = BookStorageAccess.copyStorageFileToBookCache(context, treeUri, path);
                 JSObject ret = new JSObject();
                 ret.put("absolutePath", absolute);
                 call.resolve(ret);
             } catch (OutOfMemoryError oom) {
-                call.reject(UiLocale.str(getContext(), R.string.error_out_of_memory));
+                call.reject(UiLocale.str(context, R.string.error_out_of_memory));
             } catch (Exception e) {
                 call.reject(e.getMessage(), e);
             }
@@ -501,20 +516,22 @@ public class BookStoragePlugin extends Plugin {
             call.reject("Missing arguments");
             return;
         }
-        listExecutor.execute(() -> {
+        submitStorageTask(call, listExecutor, context -> {
             try {
-                String absolute = BookStorageAccess.copyStorageFileToBookCache(getContext(), treeUri, path);
+                String absolute = BookStorageAccess.copyStorageFileToBookCache(context, treeUri, path);
                 Uri uri = FileProvider.getUriForFile(
-                    getContext(),
-                    getContext().getPackageName() + ".fileprovider",
+                    context,
+                    context.getPackageName() + ".fileprovider",
                     new File(absolute)
                 );
                 Intent intent = new Intent(Intent.ACTION_VIEW);
                 intent.setDataAndType(uri, mimeType == null || mimeType.isEmpty() ? "application/octet-stream" : mimeType);
                 intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-                getActivity().runOnUiThread(() -> {
+                android.app.Activity activity = getActivity();
+                if (activity == null) throw new IllegalStateException("Activity closed");
+                activity.runOnUiThread(() -> {
                     try {
-                        getActivity().startActivity(intent);
+                        activity.startActivity(intent);
                         call.resolve();
                     } catch (ActivityNotFoundException e) {
                         call.reject("No app for " + mimeType, "NO_APP");
@@ -523,7 +540,7 @@ public class BookStoragePlugin extends Plugin {
                     }
                 });
             } catch (OutOfMemoryError oom) {
-                call.reject(UiLocale.str(getContext(), R.string.error_out_of_memory));
+                call.reject(UiLocale.str(context, R.string.error_out_of_memory));
             } catch (Exception e) {
                 call.reject(e.getMessage(), e);
             }
@@ -586,18 +603,26 @@ public class BookStoragePlugin extends Plugin {
             return;
         }
         android.content.Context context = getContext();
-        coverExecutor.execute(() -> {
-            try {
-                byte[] cover = BookStorageAccess.extractBookCover(context, treeUri, path);
-                JSObject ret = new JSObject();
-                ret.put("data", cover == null || cover.length < 32
-                    ? ""
-                    : Base64.encodeToString(cover, Base64.NO_WRAP));
-                call.resolve(ret);
-            } catch (Exception e) {
-                call.reject(e.getMessage(), e);
-            }
-        });
+        if (context == null) {
+            call.reject("Storage plugin closed");
+            return;
+        }
+        try {
+            coverExecutor.execute(() -> {
+                try {
+                    byte[] cover = BookStorageAccess.extractBookCover(context, treeUri, path);
+                    JSObject ret = new JSObject();
+                    ret.put("data", cover == null || cover.length < 32
+                        ? ""
+                        : Base64.encodeToString(cover, Base64.NO_WRAP));
+                    call.resolve(ret);
+                } catch (Exception e) {
+                    call.reject(e.getMessage(), e);
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException error) {
+            call.reject("Storage plugin closed", error);
+        }
     }
 
     @PluginMethod
@@ -609,21 +634,29 @@ public class BookStoragePlugin extends Plugin {
             return;
         }
         android.content.Context context = getContext();
-        coverExecutor.execute(() -> {
-            try {
-                BookStorageAccess.BookFileMeta meta = BookStorageAccess.extractBookMeta(context, treeUri, path);
-                JSObject ret = new JSObject();
-                ret.put("title", meta.title);
-                ret.put("author", meta.author);
-                ret.put("series", meta.series);
-                ret.put("seriesNo", meta.seriesNo);
-                ret.put("lang", meta.lang);
-                ret.put("genre", meta.genre);
-                call.resolve(ret);
-            } catch (Exception e) {
-                call.reject(e.getMessage(), e);
-            }
-        });
+        if (context == null) {
+            call.reject("Storage plugin closed");
+            return;
+        }
+        try {
+            coverExecutor.execute(() -> {
+                try {
+                    BookStorageAccess.BookFileMeta meta = BookStorageAccess.extractBookMeta(context, treeUri, path);
+                    JSObject ret = new JSObject();
+                    ret.put("title", meta.title);
+                    ret.put("author", meta.author);
+                    ret.put("series", meta.series);
+                    ret.put("seriesNo", meta.seriesNo);
+                    ret.put("lang", meta.lang);
+                    ret.put("genre", meta.genre);
+                    call.resolve(ret);
+                } catch (Exception e) {
+                    call.reject(e.getMessage(), e);
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException error) {
+            call.reject("Storage plugin closed", error);
+        }
     }
 
     @PluginMethod
@@ -692,28 +725,36 @@ public class BookStoragePlugin extends Plugin {
                 }
             }
             android.content.Context context = getContext();
-            listExecutor.execute(() -> {
-                try {
-                    if (!refresh && !allFilesGranted()) {
-                        org.json.JSONArray peek = BookStorageAccess.peekDiskListing(treeUri, rel);
-                        if (peek != null) {
-                            JSObject ret = new JSObject();
-                            ret.put("entries", new JSArray(peek.toString()));
-                            ret.put("stale", true);
-                            call.resolve(ret);
-                            return;
+            if (context == null) {
+                call.reject("Storage plugin closed");
+                return;
+            }
+            try {
+                listExecutor.execute(() -> {
+                    try {
+                        if (!refresh && !allFilesGranted()) {
+                            org.json.JSONArray peek = BookStorageAccess.peekDiskListing(treeUri, rel);
+                            if (peek != null) {
+                                JSObject ret = new JSObject();
+                                ret.put("entries", new JSArray(peek.toString()));
+                                ret.put("stale", true);
+                                call.resolve(ret);
+                                return;
+                            }
                         }
+                        org.json.JSONArray rows = BookStorageAccess.listDirectory(context, treeUri, rel);
+                        BookStorageAccess.writeDirListCache(context, treeUri, rel, rows);
+                        JSObject ret = new JSObject();
+                        ret.put("entries", new JSArray(rows.toString()));
+                        ret.put("stale", false);
+                        call.resolve(ret);
+                    } catch (Exception e) {
+                        call.reject(e.getMessage(), e);
                     }
-                    org.json.JSONArray rows = BookStorageAccess.listDirectory(context, treeUri, rel);
-                    BookStorageAccess.writeDirListCache(context, treeUri, rel, rows);
-                    JSObject ret = new JSObject();
-                    ret.put("entries", new JSArray(rows.toString()));
-                    ret.put("stale", false);
-                    call.resolve(ret);
-                } catch (Exception e) {
-                    call.reject(e.getMessage(), e);
-                }
-            });
+                });
+            } catch (java.util.concurrent.RejectedExecutionException error) {
+                call.reject("Storage plugin closed", error);
+            }
         } catch (Exception e) {
             call.reject(e.getMessage(), e);
         }
@@ -744,7 +785,12 @@ public class BookStoragePlugin extends Plugin {
     public void cleanupDuplicateFiles(PluginCall call) {
         final String treeUri = call.getString("treeUri");
         final boolean delete = Boolean.TRUE.equals(call.getBoolean("delete", false));
-        getBridge().execute(() -> {
+        com.getcapacitor.Bridge bridge = getBridge();
+        if (bridge == null || bridge.getWebView() == null) {
+            call.reject("Storage plugin closed");
+            return;
+        }
+        bridge.execute(() -> {
             JSObject ret = new JSObject();
             try {
                 long[] acc = BookStorageAccess.cleanupDuplicateFiles(treeUri, delete);

@@ -8,6 +8,8 @@
   --r-bg: #111110; --r-fg: #e8e4dc; --r-link: #c4b8a8;
   --r-bar: rgba(17,17,16,.94); --r-border: rgba(255,255,255,.08);
   --r-hover: rgba(255,255,255,.06); --r-accent: #c4b8a8;
+  /* muted text in reader panels: ≥4.5:1 against the panel background on every theme */
+  --r-muted: #9c968d;
   --r-shadow: none;
   --r-safe-top: env(safe-area-inset-top, 0px);
   --r-safe-right: env(safe-area-inset-right, 0px);
@@ -39,24 +41,28 @@ html:not(.status-strip-on):not(:has(.reader-status-strip.is-visible)) body:not(.
   --r-bg: #f7f6f2; --r-fg: #181817; --r-link: #5c5854;
   --r-bar: rgba(247,246,242,.94); --r-border: #e6e3dc;
   --r-hover: rgba(24,24,23,.05); --r-accent: #5c5854;
+  --r-muted: #6b6b66;
   --r-shadow: none;
 }
 [data-reader-theme="sepia"] {
   --r-bg: #f4ecdc; --r-fg: #2a241b; --r-link: #8a2e1e;
   --r-bar: #fbf8f2; --r-border: #d9cebb;
   --r-hover: rgba(42,36,27,.06); --r-accent: #8a2e1e;
+  --r-muted: #6b5e50;
   --r-shadow: none;
 }
 [data-reader-theme="night"] {
   --r-bg: #0d0b0a; --r-fg: #948b81; --r-link: #8a7a67;
   --r-bar: rgba(14,12,11,.96); --r-border: rgba(180,145,80,.05);
   --r-hover: rgba(180,145,80,.04); --r-accent: #786b59;
+  --r-muted: #8f857a;
   --r-shadow: 0 4px 24px rgba(0,0,0,.5);
 }
 [data-reader-theme="eink"] {
   --r-bg: #ffffff; --r-fg: #000000; --r-link: #000000;
   --r-bar: #ffffff; --r-border: #000000;
   --r-hover: #f0f0f0; --r-accent: #000000;
+  --r-muted: #5a5a5a;
   --r-shadow: none;
 }
 
@@ -1384,7 +1390,8 @@ body.chrome-hidden .reader-book-pages{
   background:var(--r-bar);
   border:1px solid var(--r-border);border-radius:8px;
   padding:7px 18px;font-size:13px;font-weight:500;
-  z-index:400;opacity:0;
+  /* Above the virtual end-of-book page (z-index 1200): its rating toast must stay visible. */
+  z-index:1300;opacity:0;
   transition:opacity .25s,transform .25s,bottom .3s;pointer-events:none;
   box-shadow:var(--r-shadow);
 }
@@ -2336,7 +2343,7 @@ html[data-eink="1"] body.chrome-hidden .reader-chrome{display:none}
 .finish-btn{
   flex:1 1 auto;display:inline-flex;align-items:center;justify-content:center;
   min-height:40px;padding:8px 14px;border-radius:10px;text-decoration:none;cursor:pointer;
-  font:600 14px/1.2 inherit;color:var(--r-fg,#1f2328);
+  font:600 14px/1.2 inherit;color:inherit;
   background:rgba(128,128,128,.12);border:1px solid var(--r-border,rgba(128,128,128,.25));
 }
 .finish-btn-primary{

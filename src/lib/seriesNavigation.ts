@@ -5,7 +5,12 @@ import {
   pickSeriesFromItem,
   type InpxBookItem,
 } from './inpxClient';
+import { toLocalBookId } from './bookRef';
 import type { Book, ServerConfig } from '../types';
+
+function volumeKey(title: string, number: number | string | undefined): string {
+  return JSON.stringify([String(number ?? '').trim(), title.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase()]);
+}
 
 export interface SeriesTrackItem {
   id: string;
@@ -35,6 +40,7 @@ export async function fetchAllSeriesBooks(
       sort: 'series',
       author,
       includeRead: true,
+      editions: 'all',
     });
     total = data.total ?? all.length + data.items.length;
     all.push(...data.items);
@@ -61,7 +67,7 @@ export function buildSeriesTrack(
     const book = mapServerBook(item, config);
     const { seriesNo } = pickSeriesFromItem(item);
     return {
-      id: item.id,
+      id: book.id,
       title: item.title,
       seriesNo: seriesNo ?? book.seriesNo,
       book,
@@ -90,7 +96,7 @@ async function seriesBooksContainingBook(
   candidates.push('');
   for (const author of candidates) {
     const items = await fetchAllSeriesBooks(config, series, author || undefined);
-    if (items.some((item) => item.id === bookId)) return items;
+    if (items.some((item) => toLocalBookId(item.id) === bookId)) return items;
   }
   return null;
 }
@@ -105,11 +111,12 @@ export async function resolveNextInSeries(
   readIds: Set<string> | string[],
   opts?: { author?: string; treatCurrentAsRead?: boolean },
 ): Promise<NextInSeriesResult | null> {
-  const readSet = readIds instanceof Set ? readIds : new Set(readIds);
+  bookId = toLocalBookId(bookId);
+  const readSet = new Set(Array.from(readIds, toLocalBookId));
   const meta = await fetchBookMeta(config, bookId);
   if (!meta) return null;
 
-  const { series, seriesNo } = pickSeriesFromItem(meta);
+  const { series } = pickSeriesFromItem(meta);
   if (!series) return null;
 
   const displayName =
@@ -120,64 +127,27 @@ export async function resolveNextInSeries(
   const items = await seriesBooksContainingBook(config, series, bookId, opts?.author, meta.authorsList);
   if (!items || items.length === 0) return null;
 
-  const track = buildSeriesTrack(items, config);
-  const idx = items.findIndex((b) => b.id === bookId);
-  if (idx < 0) {
-    // Fallback: find by seriesNo order
-    const sorted = [...items].sort((a, b) => {
-      const na = pickSeriesFromItem(a).seriesNo ?? 0;
-      const nb = pickSeriesFromItem(b).seriesNo ?? 0;
-      return na - nb;
-    });
-    const curIdx = sorted.findIndex((b) => b.id === bookId);
-    const start = curIdx >= 0 ? curIdx + 1 : 0;
-    for (let i = start; i < sorted.length; i++) {
-      const candidate = sorted[i];
-      if (opts?.treatCurrentAsRead && candidate.id === bookId) continue;
-      if (!readSet.has(candidate.id) && candidate.id !== bookId) {
-        return {
-          seriesName: series,
-          seriesDisplayName: displayName,
-          current: mapServerBook(meta, config),
-          next: mapServerBook(candidate, config),
-          track: buildSeriesTrack(sorted, config),
-        };
-      }
-    }
-    return null;
+  const volumes = new Map<string, { first: InpxBookItem; ids: string[] }>();
+  for (const item of items) {
+    const number = pickSeriesFromItem(item, series).seriesNoLabel;
+    const key = volumeKey(item.title, number);
+    const id = toLocalBookId(item.id);
+    const volume = volumes.get(key);
+    if (volume) volume.ids.push(id);
+    else volumes.set(key, { first: item, ids: [id] });
   }
-
-  for (let i = idx + 1; i < items.length; i++) {
-    const candidate = items[i];
-    if (!readSet.has(candidate.id)) {
-      return {
-        seriesName: series,
-        seriesDisplayName: displayName,
-        current: mapServerBook(meta, config),
-        next: mapServerBook(candidate, config),
-        track,
-      };
-    }
-  }
-
-  // If seriesNo suggests a later volume not ordered after current id:
-  if (seriesNo != null) {
-    for (const candidate of items) {
-      if (candidate.id === bookId) continue;
-      const n = pickSeriesFromItem(candidate).seriesNo;
-      if (n != null && n > seriesNo && !readSet.has(candidate.id)) {
-        return {
-          seriesName: series,
-          seriesDisplayName: displayName,
-          current: mapServerBook(meta, config),
-          next: mapServerBook(candidate, config),
-          track,
-        };
-      }
-    }
-  }
-
-  return null;
+  const ordered = [...volumes.values()];
+  const currentIndex = ordered.findIndex(({ ids }) => ids.includes(bookId));
+  if (currentIndex < 0) return null;
+  const next = ordered.slice(currentIndex + 1).find(({ ids }) => !ids.some(id => readSet.has(id)));
+  if (!next) return null;
+  return {
+    seriesName: series,
+    seriesDisplayName: displayName,
+    current: mapServerBook(meta, config),
+    next: mapServerBook(next.first, config),
+    track: buildSeriesTrack(ordered.map(({ first, ids }) => ids.includes(bookId) ? meta : first), config),
+  };
 }
 
 /**
@@ -220,14 +190,16 @@ export function resolveLocalNextInSeries(
     book,
   }));
 
+  const keys = new Map(sorted.map(book => [book.id, volumeKey(book.title, book.seriesNoLabel ?? book.seriesNo)]));
+  const skippedVolumes = new Set(sorted.filter(book => readSet.has(book.id)).map(book => keys.get(book.id)));
+  skippedVolumes.add(volumeKey(current.title, current.seriesNoLabel ?? current.seriesNo));
   const curIdx = sorted.findIndex((b) => b.id === bookId);
   const curNo = current.seriesNo;
   const start = curIdx >= 0 ? curIdx + 1 : 0;
 
   for (let i = start; i < sorted.length; i += 1) {
     const candidate = sorted[i];
-    if (candidate.id === bookId) continue;
-    if (opts?.treatCurrentAsRead && candidate.id === bookId) continue;
+    if (candidate.id === bookId || skippedVolumes.has(keys.get(candidate.id))) continue;
     if (curNo != null && candidate.seriesNo != null && candidate.seriesNo <= curNo) continue;
     if (!readSet.has(candidate.id)) {
       return {
@@ -257,7 +229,7 @@ export function shouldPrefetchNextInSeries(params: {
   alreadyInFlight: boolean;
   alreadyAttempted: boolean;
 }): boolean {
-  if (params.mode === 'off') return false;
+  if (params.mode === 'off' || (params.isNative && params.networkTransport === 'none')) return false;
   if (!params.nextBookId) return false;
   if (!params.canReadOnline || !params.hasStorageDirectory) return false;
   if (params.alreadyDownloaded || params.alreadyInFlight || params.alreadyAttempted) return false;

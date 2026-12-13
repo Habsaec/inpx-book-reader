@@ -332,11 +332,12 @@ export default function CatalogTab({
       return;
     }
     let cancelled = false;
+    setSearchNotes({ items: [], total: 0 });
     void fetchReaderNotesSearch(serverConfig, q, 1, 5)
       .then((res) => { if (!cancelled) setSearchNotes(res); })
-      .catch(() => { if (!cancelled) setSearchNotes({ items: [], total: 0 }); });
+      .catch(error => { if (!cancelled && isAuthError(error)) onAuthExpired?.(); });
     return () => { cancelled = true; };
-  }, [isServerConnected, searchMode, catalogDrillDown, listQuery, serverConfig]);
+  }, [isServerConnected, searchMode, catalogDrillDown, listQuery, serverConfig, onAuthExpired]);
   const isLandingSurface =
     !searchMode &&
     !catalogDrillDown &&
@@ -1331,7 +1332,7 @@ export default function CatalogTab({
                             id: item.bookId,
                             title: item.bookTitle || '',
                             author: displayAuthorName(item.authors || ''),
-                            ext: 'fb2',
+                            ext: item.ext || 'fb2',
                           });
                         }}
                         className={`w-full text-left px-3.5 py-2.5 ${theme.rowPress}`}

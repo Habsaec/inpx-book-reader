@@ -52,7 +52,7 @@ On first launch a setup wizard walks you through three steps.
 2. **Books folder** — where downloads are saved; you can keep the suggested one.
 3. **Done** — catalog, downloads, reading.
 
-The catalog lists books below the browsing shortcuts. When the server is unavailable, tap **Find in my books** on Home or Catalog to search downloads. If you have no current book, Home shows downloads automatically.
+Open a browsing shortcut, search, or apply filters to show books in the Catalog. When the server is unavailable, tap **Find in my books** on Home or Catalog to search downloads. If you have no current book, Home shows downloads automatically.
 
 To change the server later: **Profile → Connection**.
 

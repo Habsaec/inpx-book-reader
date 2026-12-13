@@ -182,18 +182,35 @@ export function useCatalogData({
     Array<{ groupName: string; items: Array<{ name: string; bookCount?: number }> }>
   >([]);
   const [facetBooks, setFacetBooks] = React.useState<Book[]>([]);
+  const [authorGrouped, setAuthorGrouped] = React.useState<AuthorGroupedState | null>(null);
   React.useEffect(() => {
     const onSent = (event: Event) => {
-      const { config, id } = (event as CustomEvent<{ config: ServerConfig; id: string }>).detail;
+      const { config, id, title, author } = (event as CustomEvent<{
+        config: ServerConfig;
+        id: string;
+        title?: string;
+        author?: string;
+      }>).detail;
       if (config.url !== serverConfig.url || config.username !== serverConfig.username) return;
-      const mark = (books: Book[]) => books.map(book => book.id === id ? { ...book, sentToEreader: true } : book);
+      // «Отправлено на ридер» is a group flag on the server: the user may send another edition
+      // of the same volume, so mark the whole group (same normalized author + title), not one id.
+      const norm = (value?: string) => String(value ?? '').normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase();
+      const sentTitle = title ? norm(title) : '';
+      const sentAuthor = norm(author);
+      const matches = (book: Book) => book.id === id
+        || (sentTitle !== '' && norm(book.title) === sentTitle && norm(book.author) === sentAuthor);
+      const mark = (books: Book[]) => books.map(book => matches(book) ? { ...book, sentToEreader: true } : book);
       setFacetBooks(mark);
       setBooksList(mark);
+      setAuthorGrouped(prev => (prev ? {
+        ...prev,
+        series: prev.series.map(s => (s.books ? { ...s, books: mark(s.books) } : s)),
+        standaloneBooks: mark(prev.standaloneBooks),
+      } : prev));
     };
     window.addEventListener('inpx-ereader-sent', onSent);
     return () => window.removeEventListener('inpx-ereader-sent', onSent);
   }, [serverConfig.url, serverConfig.username]);
-  const [authorGrouped, setAuthorGrouped] = React.useState<AuthorGroupedState | null>(null);
   const [authorOutsideSeries, setAuthorOutsideSeries] = React.useState(false);
   const [facetLoading, setFacetLoading] = React.useState(false);
 

@@ -13,6 +13,7 @@ import {
   Library,
   Search,
   Plus,
+  Users,
   type LucideIcon,
 } from 'lucide-react';
 import { theme } from '../../lib/appTheme';
@@ -93,12 +94,14 @@ function ShelfRow({
   onOpen,
   onDelete,
   onToggleHome,
+  onToggleShared,
 }: {
   shelf: UiShelf;
   current: boolean;
   onOpen: () => void;
   onDelete?: () => void;
   onToggleHome?: () => void;
+  onToggleShared?: () => void;
 }) {
   // Delete on long-press, like a shelf card: no red bin on every row.
   const press = useLongPress(onOpen, onDelete);
@@ -118,10 +121,21 @@ function ShelfRow({
       ) : (
         <Library className={`w-5 h-5 shrink-0 ${current ? theme.accentText : theme.textMuted}`} aria-hidden />
       )}
-      <span className={`flex-1 min-w-0 truncate ${textStyles.bodyBold} ${theme.text}`}>{shelf.name}</span>
+      <span className={`flex-1 min-w-0 truncate ${textStyles.bodyBold} ${theme.text}`}>{shelf.name}{shelf.owner ? <span className={'block truncate ' + textStyles.caption + ' ' + theme.textMuted}>{shelf.owner}</span> : null}</span>
       <span className={`shrink-0 ${textStyles.caption} tabular-nums ${theme.textMuted}`}>{shelf.bookCount ?? 0}</span>
       <ChevronRight className={`w-5 h-5 shrink-0 ${theme.textMuted}`} aria-hidden />
     </button>
+    {onToggleShared ? (
+      <button
+        type="button"
+        onClick={onToggleShared}
+        aria-pressed={Boolean(shelf.isShared)}
+        aria-label={shelf.isShared ? t('shelfCard.shareOff') : t('shelfCard.shareOn')}
+        className={'shrink-0 px-3 flex items-center justify-center ' + theme.touchTarget + ' ' + theme.focusRing + ' ' + (shelf.isShared ? theme.accentText : theme.textMuted)}
+      >
+        <Users className="w-5 h-5" aria-hidden />
+      </button>
+    ) : null}
     {onToggleHome ? <ShelfHomeToggle name={shelf.name} onHome={Boolean(shelf.onHome)} onToggle={onToggleHome} /> : null}
     </div>
   );
@@ -147,6 +161,8 @@ export default function LibraryCollections({
   highlightCurrent,
   counts,
   shelves,
+  sharedShelves = [],
+  onToggleShelfShared,
   queueCount = 0,
   onSelect,
   onSelectShelf,
@@ -162,6 +178,8 @@ export default function LibraryCollections({
   highlightCurrent: boolean;
   counts: Partial<Record<LibrarySeg, number>>;
   shelves: UiShelf[];
+  sharedShelves?: UiShelf[];
+  onToggleShelfShared?: (shelf: UiShelf) => void | Promise<void>;
   queueCount?: number;
   onSelect: (seg: LibrarySeg) => void;
   onSelectShelf: (shelf: UiShelf) => void;
@@ -179,11 +197,14 @@ export default function LibraryCollections({
     : undefined;
   const renderShelfRow = (shelf: UiShelf) => (
     <ShelfRow
+      key={shelfKey(shelf)}
       shelf={shelf}
       current={highlightCurrent && seg === 'shelves' && activeShelfKey === shelfKey(shelf)}
       onOpen={() => onSelectShelf(shelf)}
-      onDelete={removeShelf?.(shelf)}
-      onToggleHome={onToggleShelfHome && typeof shelf.id === 'number' ? () => onToggleShelfHome(shelf) : undefined}
+      onDelete={shelf.owner ? undefined : removeShelf?.(shelf)}
+      onToggleShared={onToggleShelfShared && !shelf.owner && shelf.kind !== 'smart' && typeof shelf.id === 'number'
+        ? () => { void onToggleShelfShared(shelf); } : undefined}
+      onToggleHome={onToggleShelfHome && !shelf.owner && typeof shelf.id === 'number' ? () => onToggleShelfHome(shelf) : undefined}
     />
   );
   return (
@@ -240,6 +261,11 @@ export default function LibraryCollections({
           )
         ) : null}
       </Group> : null}
+      {sharedShelves.length > 0 ? (
+        <Group title={t('myBooksTab.sharedShelves')}>
+          {sharedShelves.map(renderShelfRow)}
+        </Group>
+      ) : null}
     </nav>
   );
 }

@@ -120,7 +120,12 @@ public class TtsForegroundService extends Service {
         // Even a quick start → cancel must fulfil startForegroundService's
         // contract. Publish before onStartCommand can decide to stop an idle
         // session; otherwise Android can kill the entire reader on its timeout.
-        publishSessionAndNotification(TtsMediaState.snapshot());
+        // Creation itself must never mark the session active or take the WakeLock:
+        // only onStartCommand (a live reader session) may do that.
+        TtsMediaState.Snapshot initial = TtsMediaState.snapshot();
+        publishSessionAndNotification(new TtsMediaState.Snapshot(
+            initial.title, initial.artist, false, false, null, 0
+        ));
     }
 
     @Override
@@ -155,13 +160,17 @@ public class TtsForegroundService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        // speak() may start the service before JS pushes metadata — keep a placeholder.
+        // speak() may start the service before JS pushes metadata — keep a placeholder
+        // notification. Only a live playback session may be marked active here: a stray
+        // start from an old notification/widget must never resurrect a zombie Now Playing
+        // (and its 4-hour WakeLock).
         if (!snap.active) {
+            boolean live = TtsPlaybackManager.getInstance(this).isSessionActive();
             TtsMediaState.update(
                 snap.title.isEmpty() ? UiLocale.str(this, R.string.tts_title) : snap.title,
                 snap.artist,
-                true,
-                true
+                live,
+                live
             );
             snap = TtsMediaState.snapshot();
         }
@@ -172,6 +181,14 @@ public class TtsForegroundService extends Service {
 
     private void handleAction(String action) {
         TtsMediaState.Snapshot before = TtsMediaState.snapshot();
+        if (!TtsPlaybackManager.getInstance(this).isSessionActive()) {
+            // No live reader session: a stale notification/widget press must not keep
+            // (or resurrect) the foreground service and its 4-hour WakeLock.
+            releaseWakeLock();
+            stopForeground(true);
+            stopSelf();
+            return;
+        }
         if (ACTION_PLAY.equals(action)) {
             // Wake the WebView even if pending was cleared while paused (e.g. skip/voice change on pause),
             // so the JS controller receives ttsMediaAction("play") with the screen off.
@@ -180,9 +197,11 @@ public class TtsForegroundService extends Service {
             TtsMediaState.update(before.title, before.artist, true, true);
             ReaderNativePlugin.emitTtsMediaAction("play");
         } else if (ACTION_PAUSE.equals(action)) {
+            // Emit first: pause() suspends the WebView (setTtsBackgroundPlayback(false)),
+            // and the JS handler must run before Chromium stops the page.
+            ReaderNativePlugin.emitTtsMediaAction("pause");
             TtsPlaybackManager.getInstance(this).pause();
             TtsMediaState.update(before.title, before.artist, false, true);
-            ReaderNativePlugin.emitTtsMediaAction("pause");
         } else if (ACTION_STOP.equals(action)) {
             TtsPlaybackManager.getInstance(this).stop();
             TtsMediaState.update("", "", false, false);
@@ -191,10 +210,14 @@ public class TtsForegroundService extends Service {
             stopSelf();
             return;
         } else if (ACTION_PREV.equals(action)) {
+            // The WebView is suspended while paused; wake it so the JS handler runs.
+            ReaderNativePlugin.setTtsBackgroundPlayback(true);
             ReaderNativePlugin.emitTtsMediaAction("prev");
         } else if (ACTION_NEXT.equals(action)) {
+            ReaderNativePlugin.setTtsBackgroundPlayback(true);
             ReaderNativePlugin.emitTtsMediaAction("next");
         } else if (ACTION_SLEEP.equals(action)) {
+            ReaderNativePlugin.setTtsBackgroundPlayback(true);
             ReaderNativePlugin.emitTtsMediaAction("sleep");
         }
 
@@ -308,14 +331,18 @@ public class TtsForegroundService extends Service {
         );
 
         Notification notification = builder.build();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-            );
-        } else {
-            startForeground(NOTIFICATION_ID, notification);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification,
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            } else {
+                startForeground(NOTIFICATION_ID, notification);
+            }
+        } catch (RuntimeException error) {
+            android.util.Log.w("TtsFgs", "startForeground rejected", error);
+            releaseWakeLock();
+            stopSelf();
+            return;
         }
 
         boolean playing = snap.active && snap.playing;

@@ -122,6 +122,7 @@ class DownloadQueueManager {
               : j,
           )
           .filter((j) => {
+            if (j.silent) return false;
             if (j.status === 'cancelled') return false;
             if (
               (j.status === 'saved' || j.status === 'error')
@@ -150,7 +151,7 @@ class DownloadQueueManager {
 
   private persist(): void {
     this.lastPersistAt = Date.now();
-    void set(QUEUE_STORAGE_KEY, this.jobs).catch(() => {});
+    void set(QUEUE_STORAGE_KEY, this.jobs.filter(job => !job.silent)).catch(() => {});
     this.notify();
   }
 
@@ -161,7 +162,7 @@ class DownloadQueueManager {
   private persistThrottled(): void {
     if (Date.now() - this.lastPersistAt < 300) return;
     this.lastPersistAt = Date.now();
-    void set(QUEUE_STORAGE_KEY, this.jobs).catch(() => {});
+    void set(QUEUE_STORAGE_KEY, this.jobs.filter(job => !job.silent)).catch(() => {});
     this.progressListeners.forEach((fn) => fn());
   }
 
@@ -214,8 +215,24 @@ class DownloadQueueManager {
     }
   }
 
+  cancelPrefetches(): string[] {
+    const ids = new Set<string>();
+    for (const [id, pending] of this.pendingEnqueue) {
+      if (!pending.silent) continue;
+      this.pendingEnqueue.delete(id);
+      ids.add(id);
+    }
+    for (const job of this.jobs) {
+      if (!job.silent || (job.status !== 'queued' && job.status !== 'downloading')) continue;
+      ids.add(job.id);
+      this.cancel(job.id);
+    }
+    return [...ids];
+  }
+
   private pauseDownloadsForOffline(): void {
     this.offlinePaused = true;
+    this.cancelPrefetches();
     for (const controller of this.abortControllers.values()) {
       controller.abort();
     }
@@ -232,11 +249,9 @@ class DownloadQueueManager {
   /** Очередь хранит id книг конкретной библиотеки. После смены сервера их нельзя качать заново. */
   private dropPendingForServerChange(): void {
     for (const controller of this.abortControllers.values()) controller.abort();
-    this.abortControllers.clear();
     this.pendingEnqueue.clear();
     for (const timer of this.finishedCleanupTimers.values()) window.clearTimeout(timer);
     this.finishedCleanupTimers.clear();
-    this.activeCount = 0;
     this.offlinePaused = false;
     this.jobs = this.jobs.filter((job) => job.status === 'saved');
     this.persist();
@@ -275,19 +290,22 @@ class DownloadQueueManager {
 
   enqueue(book: Book, opts?: { silent?: boolean }): void {
     const silent = Boolean(opts?.silent);
-    if (this.abortControllers.has(book.id)) {
-      const prev = this.pendingEnqueue.get(book.id);
-      this.pendingEnqueue.set(book.id, { book, silent: prev ? Boolean(prev.silent && silent) : silent });
-      return;
-    }
     const activeJob = this.jobs.find(
       (j) => j.id === book.id && (j.status === 'queued' || j.status === 'downloading' || j.status === 'saving'),
     );
     if (activeJob) {
       if (activeJob.silent && !silent) {
         activeJob.silent = false;
+        if (activeJob.status !== 'queued' && !this.hasOtherVisibleTransfer(activeJob)) {
+          void notifyDownloadStart(activeJob.book.title);
+        }
         this.persist();
       }
+      return;
+    }
+    if (this.abortControllers.has(book.id)) {
+      const prev = this.pendingEnqueue.get(book.id);
+      this.pendingEnqueue.set(book.id, { book, silent: prev ? Boolean(prev.silent && silent) : silent });
       return;
     }
     // Drop finished markers so re-download works after file was removed externally
@@ -429,15 +447,23 @@ class DownloadQueueManager {
     }
   }
 
+  private hasOtherVisibleTransfer(job: DownloadJob): boolean {
+    return this.jobs.some(other => other !== job && !other.silent &&
+      (other.status === 'downloading' || other.status === 'saving'));
+  }
+
   private async runJob(next: DownloadJob): Promise<void> {
-    const wasIdle = this.activeCount === 1;
+    const startNotification = !next.silent && !this.hasOtherVisibleTransfer(next);
+    const storageDirectory = this.storageDirectory;
+    const serverConfig = this.serverConfig;
+    const complete = this.onComplete!;
     const controller = new AbortController();
     this.abortControllers.set(next.id, controller);
     next.status = 'downloading';
     next.startedAt = Date.now();
     next.error = null;
     this.persist();
-    if (wasIdle && !next.silent) void notifyDownloadStart(next.book.title);
+    if (startNotification) void notifyDownloadStart(next.book.title);
 
     // Нативная загрузка стримит сразу в финальный путь — при сбое/отмене
     // частичный файл нужно удалить, иначе он останется мусором на диске.
@@ -446,12 +472,13 @@ class DownloadQueueManager {
     try {
       if (this.cancelledIds.has(next.id) || controller.signal.aborted) throw new Error(t('downloadQueue.cancelled'));
 
-      const access = await checkStorageAccess(this.storageDirectory);
+      const access = await checkStorageAccess(storageDirectory);
       if (!access.ok) throw new Error(STORAGE_PERMISSION_REVOKED_MSG);
 
       await assertEnoughStorage(this.estimateRequiredBytes());
 
-      const meta = await enrichBookForDownload(this.serverConfig!, next.book);
+      const meta = await enrichBookForDownload(serverConfig!, next.book);
+      controller.signal.throwIfAborted();
       // «Формат скачивания» of the account: the server converts FB2 → EPUB, the file keeps that extension.
       const fileFormat = resolveBookDownloadFormat(meta);
       const enriched = fileFormat ? { ...meta, ext: fileFormat.ext } : meta;
@@ -480,7 +507,7 @@ class DownloadQueueManager {
         next.progress = 95;
         this.persist();
 
-        const savedBook = await this.onComplete!(enriched, chaptersJson, buffer);
+        const savedBook = await complete(enriched, chaptersJson, buffer);
         next.status = 'saved';
         next.progress = 100;
         next.finishedAt = Date.now();
@@ -510,7 +537,7 @@ class DownloadQueueManager {
         throw new Error(t('downloadQueue.cancelled'));
       }
 
-      const savedBook = await this.onComplete!(enriched, chaptersJson, undefined, nativeResult);
+      const savedBook = await complete(enriched, chaptersJson, undefined, nativeResult);
       // File + library meta already committed — ignore late cancel so UI matches disk.
 
       next.status = 'saved';
@@ -532,7 +559,7 @@ class DownloadQueueManager {
     } catch (err) {
       if (nativeTargetPath) {
         // Сбой/отмена нативной загрузки — подчистить частичный файл.
-        await removeBookFromDirectory(this.storageDirectory!, nativeTargetPath).catch(() => {});
+        await removeBookFromDirectory(storageDirectory!, nativeTargetPath).catch(() => {});
       }
       if (this.cancelledIds.has(next.id)) {
         next.status = 'cancelled';
@@ -563,6 +590,9 @@ class DownloadQueueManager {
       }
       next.finishedAt = Date.now();
     } finally {
+      if (next.silent && (next.status === 'error' || next.status === 'cancelled')) {
+        this.jobs = this.jobs.filter(job => job !== next);
+      }
       this.abortControllers.delete(next.id);
       this.cancelledIds.delete(next.id);
       if (next.status === 'saved' || next.status === 'cancelled') {

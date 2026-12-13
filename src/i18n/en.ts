@@ -61,6 +61,7 @@ export const en: Record<EnKey, string> = {
   'common.clear': 'Clear',
   'common.hide': 'Hide',
   'common.save': 'Save',
+  'common.edit': 'Change',
   'common.done': 'Done',
   'common.books': 'Books',
   'common.volN': 'Vol. {{volume}}',

@@ -1,6 +1,8 @@
 {
   "locale": "ru",
   "strings": {
+    "readerJs.ratingSaved": "Оценка сохранена",
+    "readerJs.ratingCleared": "Оценка удалена",
     "reader.fontSystem": "Системные",
     "reader.fontGoogle": "Google Fonts",
     "reader.fullWidth": "На всю ширину",

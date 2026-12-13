@@ -282,6 +282,13 @@
       window.dispatchEvent(new CustomEvent('inpx-native-tts-error', { detail: e.data.data }));
     }
     if (e.data?.type === 'inpx-native-event' && e.data.event === 'ttsMediaAction') {
+      if (e.data.data?.action === 'pause') {
+        paused = queue.size > 0;
+        for (const utterance of queue.values()) utterance._started = false;
+      } else if (e.data.data?.action === 'stop') {
+        queue.clear();
+        paused = false;
+      }
       window.dispatchEvent(new CustomEvent('inpx-native-tts-media-action', { detail: e.data.data }));
     }
     /* Итог нативного свайпа подсветки: без него слайдеры и localStorage остаются

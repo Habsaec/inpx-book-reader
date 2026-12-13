@@ -143,7 +143,9 @@ describe('layout position restore after typography change', () => {
     expect(source).toContain('holdLayout()');
     expect(source).toContain('releaseLayout()');
     expect(source).toContain('async restoreTextAnchor(offset, quote = \'\')');
-    expect(source).toContain('if (this.#layoutHeld) return');
+    // A reflow restores the text pin on any size change (or an explicit render(true)), not only > 8px:
+    // 1–8px system-bar changes and settings changes used to re-column the text without restoring it.
+    expect(source).toContain('if (this.#layoutHeld || this.#loadingView || !hadLayout) return');
     expect(source).toContain('this.#anchor = doc => rangeFromTextOffset(doc, this.#textOffset, this.#textQuote)');
     expect(source).toContain('async restoreSectionFrac(reason = \'anchor\')');
     expect(source).toContain('rememberSectionFrac()');

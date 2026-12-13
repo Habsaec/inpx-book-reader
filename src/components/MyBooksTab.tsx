@@ -247,11 +247,13 @@ export default function MyBooksTab({
     setCollectionOpen(false);
   }, [libraryRootEpoch]);
 
+  const allShelves = React.useMemo(() => [...shelves, ...sharedShelves], [shelves, sharedShelves]);
+
   React.useEffect(() => {
     if (!activeShelfKey) return;
-    if (shelves.some((shelf) => shelfKey(shelf) === activeShelfKey)) return;
+    if (allShelves.some((shelf) => shelfKey(shelf) === activeShelfKey)) return;
     setActiveShelfKey(null);
-  }, [shelves, activeShelfKey]);
+  }, [allShelves, activeShelfKey]);
 
   const authorRows = React.useMemo(() => {
     if (favoriteAuthorItems && favoriteAuthorItems.length > 0) return favoriteAuthorItems;
@@ -408,14 +410,15 @@ export default function MyBooksTab({
   );
 
   const activeShelf = React.useMemo(
-    () => shelves.find((shelf) => shelfKey(shelf) === activeShelfKey) ?? null,
-    [shelves, activeShelfKey],
+    () => allShelves.find((shelf) => shelfKey(shelf) === activeShelfKey) ?? null,
+    [allShelves, activeShelfKey],
   );
   const inShelfDrilldown = seg === 'shelves' && activeShelf != null;
   const activeShelfName = activeShelf?.name;
+  const activeShelfReadOnly = Boolean(activeShelf?.owner);
   const shelfRevision = React.useMemo(
-    () => shelves.map((s) => `${shelfKey(s)}:${s.bookCount ?? 0}`).join('|'),
-    [shelves],
+    () => allShelves.map((s) => `${shelfKey(s)}:${s.bookCount ?? 0}`).join('|'),
+    [allShelves],
   );
   /** Only regular shelves can hold books (picker of «На полку» on the device tab). */
   const regularShelves = React.useMemo(() => shelves.filter((shelf) => shelf.kind !== 'smart'), [shelves]);
@@ -669,6 +672,8 @@ export default function MyBooksTab({
               highlightCurrent={wide}
               counts={collectionCounts}
               shelves={shelves}
+              sharedShelves={sharedShelves}
+              onToggleShelfShared={onToggleShelfShared}
               queueCount={queueChipCount}
               onOpenQueue={onOpenQueue}
               onSelect={(next) => openCollection(next)}
@@ -794,23 +799,6 @@ export default function MyBooksTab({
                       />
                     </>
                   )}
-                  {sharedShelves.length > 0 ? (
-                    <div className="mt-6">
-                      <h3 className={`${textStyles.sectionLabel} ${theme.textMuted} mb-1`}>{t('myBooksTab.sharedShelves')}</h3>
-                      {sharedShelves.map((s) => (
-                        <ShelfCard
-                          key={`shared:${s.id}`}
-                          name={s.name}
-                          owner={s.owner}
-                          count={s.bookCount ?? 0}
-                          serverConfig={serverConfig}
-                          storageDirectory={storageDirectory}
-                          previewBookIds={s.previewBookIds}
-                          onClick={() => selectShelf(s)}
-                        />
-                      ))}
-                    </div>
-                  ) : null}
                 </>
               )}
 
@@ -829,10 +817,10 @@ export default function MyBooksTab({
                       <EmptyState
                         icon={Folder}
                         title={activeShelf.kind === 'smart' ? t('myBooksTab.nothingMatchesTheFilter') : t('myBooksTab.theShelfIsEmpty')}
-                        description={activeShelf.kind === 'smart' ? t('myBooksTab.booksWillBePickedWhen') : t('myBooksTab.addBooksFromTheLibrary')}
-                        actionLabel={activeShelf.kind === 'smart' ? undefined : onGoCatalog ? t('common.catalog') : undefined}
+                        description={activeShelf.kind === 'smart' ? t('myBooksTab.booksWillBePickedWhen') : activeShelfReadOnly ? undefined : t('myBooksTab.addBooksFromTheLibrary')}
+                        actionLabel={activeShelf.kind === 'smart' || activeShelfReadOnly ? undefined : onGoCatalog ? t('common.catalog') : undefined}
                         actionVariant="primary"
-                        onAction={activeShelf.kind === 'smart' ? undefined : onGoCatalog}
+                        onAction={activeShelf.kind === 'smart' || activeShelfReadOnly ? undefined : onGoCatalog}
                       />
                     ) : (
                       <>
@@ -851,7 +839,7 @@ export default function MyBooksTab({
                               ? (book) =>
                                   onBookLongPress(
                                     book,
-                                    activeShelf.kind === 'smart'
+                                    activeShelf.kind === 'smart' || activeShelfReadOnly
                                       ? undefined
                                       : {
                                           shelfId: activeShelf.id,

@@ -151,7 +151,12 @@ public class ReaderNativePlugin extends Plugin {
                 + "var iframe=document.querySelector('iframe[title]');"
                 + "if(iframe&&iframe.contentWindow){iframe.contentWindow.postMessage(payload,'*');}"
                 + "})();";
-        getActivity().runOnUiThread(() -> getBridge().getWebView().evaluateJavascript(js, null));
+        android.app.Activity activity = getActivity();
+        if (activity == null) return;
+        activity.runOnUiThread(() -> {
+            if (getActivity() == null || getBridge() == null || getBridge().getWebView() == null) return;
+            getBridge().getWebView().evaluateJavascript(js, null);
+        });
     }
 
     /**
@@ -207,7 +212,12 @@ public class ReaderNativePlugin extends Plugin {
                 + "var iframe=document.querySelector('iframe[title]');"
                 + "if(iframe&&iframe.contentWindow){iframe.contentWindow.postMessage(payload,'*');}"
                 + "})();";
-        getActivity().runOnUiThread(() -> getBridge().getWebView().evaluateJavascript(js, null));
+        android.app.Activity activity = getActivity();
+        if (activity == null) return;
+        activity.runOnUiThread(() -> {
+            if (getActivity() == null || getBridge() == null || getBridge().getWebView() == null) return;
+            getBridge().getWebView().evaluateJavascript(js, null);
+        });
     }
 
     @PluginMethod
@@ -775,9 +785,13 @@ public class ReaderNativePlugin extends Plugin {
                 + "var iframe=document.querySelector('iframe[title]');"
                 + "if(iframe&&iframe.contentWindow){iframe.contentWindow.postMessage(payload,'*');}"
                 + "})();";
-        plugin.getActivity().runOnUiThread(
-            () -> plugin.getBridge().getWebView().evaluateJavascript(js, null)
-        );
+        android.app.Activity activity = plugin.getActivity();
+        if (activity == null) return;
+        activity.runOnUiThread(() -> {
+            if (plugin.getActivity() == null
+                || plugin.getBridge() == null || plugin.getBridge().getWebView() == null) return;
+            plugin.getBridge().getWebView().evaluateJavascript(js, null);
+        });
     }
 
     private void refreshTtsForeground() {

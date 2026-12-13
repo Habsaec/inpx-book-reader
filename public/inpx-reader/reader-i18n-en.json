@@ -1,6 +1,8 @@
 {
   "locale": "en",
   "strings": {
+    "readerJs.ratingSaved": "Rating saved",
+    "readerJs.ratingCleared": "Rating cleared",
     "reader.fontSystem": "System",
     "reader.fontGoogle": "Google Fonts",
     "reader.fullWidth": "Full width",
