@@ -20,6 +20,7 @@ import { isAppReaderFormat, normalizeBookExt } from '../../lib/bookFormats';
 import ReadMark from '../ReadMark';
 import type { StorageDirectory } from '../../lib/storageDirectory';
 import BookCover from '../BookCover';
+import CoverRatingBadge from '../CoverRatingBadge';
 import BookShelfGrid from '../BookShelfGrid';
 import ShelfPicker from '../ShelfPicker';
 import QuickAction from './QuickAction';
@@ -584,6 +585,7 @@ export default function BookDetailsSheet({
                     />
                     {finished ? <ReadMark /> : null}
                   </span>
+                  {coverRating > 0 ? <CoverRatingBadge rating={coverRating} coverWidthPx={144} /> : null}
                 </div>
                 <div className="flex min-w-0 flex-1 flex-col">
                   <h3 id="catalog-book-sheet-title" className={`${textStyles.bookTitleHero} min-[600px]:text-[1.875rem] min-[600px]:leading-[2.3125rem] mb-1 ${theme.text}`}>

@@ -8,6 +8,7 @@ import { bookTitleWithoutVolume, displayBookTitle, seriesLabel, volumeCaption } 
 import { bookAuthorLabel } from '../lib/importExternalBook';
 import { isBookFinished } from '../lib/bookOpenPolicy';
 import BookCover from './BookCover';
+import CoverRatingBadge from './CoverRatingBadge';
 import ReadMark from './ReadMark';
 import ReadProgressBar from './ReadProgressBar';
 import { getUiFontScale } from '../lib/uiFontScale';
@@ -234,12 +235,21 @@ function BookCoverTile({
             </span>
           )}
         </span>
+        {rating > 0 ? <CoverRatingBadge rating={rating} coverWidthPx={isShelf ? shelfW : undefined} /> : null}
       </span>
       {showMeta && (
         <span className="flex flex-col min-w-0 gap-0.5 mt-2.5">
-          <p className={`${textStyles.bookTitle} line-clamp-2`}>{titleText}</p>
-          {book.editionCount && book.editionCount > 1 ? <span className={`${textStyles.caption} ${theme.accentText}`}>{t('book.editions')} · {book.editionCount}</span> : null}
-          {book.sentToEreader && <span className={`${textStyles.caption} ${theme.accentText}`}>✓ {t('yearReview.sent')}</span>}
+          <p className={`${textStyles.bookTitle} ${theme.text} line-clamp-2`}>{titleText}</p>
+          {(book.editionCount && book.editionCount > 1) || book.sentToEreader ? (
+            <span className="flex flex-wrap items-center gap-1 mt-0.5">
+              {book.editionCount && book.editionCount > 1 ? (
+                <span className="inpx-meta-pill truncate">{t('book.editions')} · {book.editionCount}</span>
+              ) : null}
+              {book.sentToEreader ? (
+                <span className="inpx-meta-pill truncate">✓ {t('yearReview.sent')}</span>
+              ) : null}
+            </span>
+          ) : null}
           {showAuthor ? (
             <p className={`${textStyles.caption} ${theme.textMuted} line-clamp-1`}>
               {authorText || '\u00a0'}
@@ -248,12 +258,12 @@ function BookCoverTile({
           {rating > 0 || volumeText ? (
             <p className={`${textStyles.micro} ${theme.textMuted} inline-flex items-center gap-1.5 min-w-0`}>
               {rating > 0 ? (
-                <span className={`inline-flex items-center gap-1 font-semibold ${theme.text}`} aria-label={t('common.ratingOf5', { rating })}>
+                <span className={`inpx-eink-only-rating items-center gap-1 font-semibold ${theme.text}`} aria-label={t('common.ratingOf5', { rating })}>
                   <Star className="w-3.5 h-3.5 fill-current text-[var(--app-star)]" aria-hidden />
                   <span className="tabular-nums">{rating}</span>
                 </span>
               ) : null}
-              {rating > 0 && volumeText ? <span aria-hidden>·</span> : null}
+              {rating > 0 && volumeText ? <span className="inpx-eink-only-rating" aria-hidden>·</span> : null}
               {volumeText ? <span className="truncate">{volumeText}</span> : null}
             </p>
           ) : null}

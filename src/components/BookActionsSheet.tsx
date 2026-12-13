@@ -15,6 +15,7 @@ import { textStyles, elevation, radii, motion } from '../ui/tokens';
 import { SheetDragHandle, sheetPanelClass } from '../ui/SheetChrome';
 import DragSheet from '../ui/DragSheet';
 import BookCover from './BookCover';
+import CoverRatingBadge from './CoverRatingBadge';
 import ShelfPicker from './ShelfPicker';
 import type { Book, ServerConfig } from '../types';
 import { bookTitleWithoutVolume, displayBookTitle } from '../lib/seriesLabel';
@@ -139,6 +140,7 @@ export default function BookActionsSheet({
                   className="absolute inset-0 w-full h-full !rounded-none !border-0"
                 />
               </span>
+              {Number(book.rating) > 0 ? <CoverRatingBadge rating={Number(book.rating)} coverWidthPx={56} /> : null}
             </div>
             <div className="min-w-0">
               <h2 id="book-actions-title" className={`${textStyles.bookTitle} line-clamp-2`}>

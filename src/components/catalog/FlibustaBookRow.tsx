@@ -5,6 +5,7 @@ import type { StorageDirectory } from '../../lib/storageDirectory';
 import { theme } from '../../lib/appTheme';
 import { textStyles, motion } from '../../ui/tokens';
 import BookCover from '../BookCover';
+import CoverRatingBadge from '../CoverRatingBadge';
 import ReadProgressBar from '../ReadProgressBar';
 import DownloadStatusLabel from '../DownloadStatusLabel';
 import { bookTitleWithoutVolume, seriesLabel, seriesVolumeLabel } from '../../lib/seriesLabel';
@@ -101,7 +102,7 @@ function FlibustaBookRow({
         onPointerLeave={clearLongPress}
         onPointerCancel={clearLongPress}
         aria-pressed={isSelected || undefined}
-        className={`flex-1 min-w-0 flex items-center gap-3.5 px-0.5 text-left ${theme.rowPress} ${motion.press} ${theme.focusRing}`}
+        className={`flex-1 min-w-0 flex items-center gap-3.5 px-1.5 py-1 text-left rounded-[var(--app-radius-md)] ${theme.rowPress} ${motion.press} ${theme.focusRing}`}
       >
         <span className="book-cover w-[60px] h-[90px] shrink-0 relative">
           <span className="book-cover-inner">
@@ -118,6 +119,7 @@ function FlibustaBookRow({
               className="absolute inset-0 w-full h-full !rounded-none !border-0"
             />
           </span>
+          {rating > 0 ? <CoverRatingBadge rating={rating} coverWidthPx={60} /> : null}
           {isSelected ? (
             <span className="absolute top-1 right-1 z-[2] w-5 h-5 rounded-full bg-[var(--app-accent)] text-[var(--app-button-fg,white)] flex items-center justify-center">
               <Check className="w-3 h-3" strokeWidth={3} aria-hidden />
@@ -128,8 +130,16 @@ function FlibustaBookRow({
         </span>
         <span className="flex-1 min-w-0 flex flex-col justify-center gap-0.5 py-2">
           <span className={`${textStyles.bookTitle} text-[1.0625rem] leading-[1.375rem] line-clamp-2 ${theme.text}`}>{titleText}</span>
-          {book.editionCount && book.editionCount > 1 ? <span className={`${textStyles.caption} ${theme.accentText}`}>{t('book.editions')} · {book.editionCount}</span> : null}
-          {book.sentToEreader && <span className={`${textStyles.caption} ${theme.accentText}`}>✓ {t('yearReview.sent')}</span>}
+          {(book.editionCount && book.editionCount > 1) || book.sentToEreader ? (
+            <span className="flex flex-wrap items-center gap-1 mt-0.5">
+              {book.editionCount && book.editionCount > 1 ? (
+                <span className="inpx-meta-pill truncate">{t('book.editions')} · {book.editionCount}</span>
+              ) : null}
+              {book.sentToEreader ? (
+                <span className="inpx-meta-pill truncate">✓ {t('yearReview.sent')}</span>
+              ) : null}
+            </span>
+          ) : null}
           {authorText ? (
             <span className={`${textStyles.caption} ${theme.textMuted} truncate`}>{authorText}</span>
           ) : null}
@@ -139,12 +149,12 @@ function FlibustaBookRow({
           {rating > 0 || fileLine ? (
             <span className={`${textStyles.micro} ${theme.textMuted} flex items-center gap-1 min-w-0`}>
               {rating > 0 ? (
-                <span className={`inline-flex items-center gap-1 shrink-0 font-semibold ${theme.text}`} aria-label={t('common.ratingOf5', { rating })}>
+                <span className={`inpx-eink-only-rating items-center gap-1 shrink-0 font-semibold ${theme.text}`} aria-label={t('common.ratingOf5', { rating })}>
                   <Star className="w-3.5 h-3.5 fill-current text-[var(--app-star)]" aria-hidden />
                   <span className="tabular-nums">{rating}</span>
                 </span>
               ) : null}
-              {rating > 0 && fileLine ? <span aria-hidden>·</span> : null}
+              {rating > 0 && fileLine ? <span className="inpx-eink-only-rating" aria-hidden>·</span> : null}
               {fileLine ? <span className="truncate">{fileLine}</span> : null}
             </span>
           ) : null}

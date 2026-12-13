@@ -5,6 +5,7 @@ import { ChevronRight, Check, Download, Trash2, CloudUpload } from 'lucide-react
 import { Book, ServerConfig } from '../types';
 import type { StorageDirectory } from '../lib/storageDirectory';
 import BookCover from './BookCover';
+import CoverRatingBadge from './CoverRatingBadge';
 import ReadProgressBar from './ReadProgressBar';
 import DownloadStatusLabel from './DownloadStatusLabel';
 import BookMetaSummary from './BookMetaSummary';
@@ -128,6 +129,7 @@ export default function LiteBookRow({
               </span>
             )}
           </span>
+          {Number(book.rating) > 0 ? <CoverRatingBadge rating={Number(book.rating)} coverWidthPx={coverW} /> : null}
         </div>
 
         <span className="flex-1 min-w-0 block pointer-events-none text-left">

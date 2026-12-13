@@ -11,6 +11,7 @@ import { isRecentHiddenLocally, recentItemToBook, serverRecentItem } from '../li
 import { isBookDownloadInFlight, isBookFinished, resolveBookPrimaryAction, type BookPrimaryKind } from '../lib/bookOpenPolicy';
 import ReadMark from './ReadMark';
 import BookCover from './BookCover';
+import CoverRatingBadge from './CoverRatingBadge';
 import ReadProgressBar from './ReadProgressBar';
 import BookShelfGrid from './BookShelfGrid';
 import CatalogBookList from './catalog/CatalogBookList';
@@ -48,7 +49,9 @@ function HomeSectionHeader({
 }) {
   return (
     <div className="flex min-h-12 items-center justify-between gap-3 -mb-1">
-      <h3 className={`min-w-0 truncate ${textStyles.sectionLabel} ${theme.text}`}>{title}</h3>
+      <h3 className={`min-w-0 truncate ${textStyles.sectionLabel} ${theme.text}`}>
+        {title}
+      </h3>
       {onUnpin ? (
         <IconButton label={t('homeTab.removeFromTheHomeScreen', { title })} className={`ml-auto -mr-1 ${theme.textMuted}`} onClick={onUnpin}>
           <PinOff className="w-5 h-5" aria-hidden />
@@ -58,7 +61,7 @@ function HomeSectionHeader({
         <button
           type="button"
           onClick={onAction}
-          className={`${textStyles.bodyBold} min-h-12 -mr-2 pl-2 pr-1 inline-flex items-center ${theme.accentText} ${theme.focusRing} ${motion.press} shrink-0`}
+          className={`${textStyles.labelBold} min-h-10 -mr-1 px-3 rounded-full inline-flex items-center gap-0.5 ${theme.accentText} hover:bg-[var(--app-panel-soft)] ${theme.focusRing} ${motion.press} shrink-0`}
         >
           {actionLabel}
           <ChevronRight className="w-4 h-4" aria-hidden />
@@ -121,6 +124,7 @@ function SideRecentBook({
             className="absolute inset-0 w-full h-full object-cover"
           />
         </span>
+        {Number(book.rating) > 0 ? <CoverRatingBadge rating={Number(book.rating)} coverWidthPx={56} /> : null}
       </span>
       <span className="flex-1 min-w-0 space-y-1">
         <span className={`block ${textStyles.bodyBold} ${theme.text} line-clamp-2`}>{displayBookTitle(book)}</span>
@@ -687,7 +691,7 @@ export default function HomeTab({
       <div className={sideRecent.length > 0 ? 'grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-10 items-start' : ''}>
       {hero && heroBook && heroAction ? (
         <section
-          className="relative flex w-full min-w-0 max-w-full gap-[1.125rem] pt-3"
+          className={`inpx-hero-card relative flex w-full min-w-0 max-w-full gap-[1.125rem] p-4 ${radii.lg}`}
           aria-label={t('homeTab.continueReading', { hero: displayBookTitle(hero) })}
         >
           <button
@@ -709,11 +713,12 @@ export default function HomeTab({
                 />
                 {heroFinished ? <ReadMark /> : null}
               </span>
+              {Number(heroBook.rating) > 0 ? <CoverRatingBadge rating={Number(heroBook.rating)} coverWidthPx={128} /> : null}
             </span>
           </button>
           <div className="flex min-w-0 flex-1 flex-col">
             <div className="flex items-start justify-between gap-2">
-              <p className={`${textStyles.microBold} ${theme.accentText}`}>{t('common.continueReading')}</p>
+              <p className={`${textStyles.microCaps} ${theme.accentText}`}>{t('common.continueReading')}</p>
               {onBookLongPress ? (
                 <IconButton
                   label={t('common.moreActions')}
@@ -724,7 +729,7 @@ export default function HomeTab({
                 </IconButton>
               ) : null}
             </div>
-            <h3 className={`mt-1.5 font-serif text-[1.375rem] leading-7 font-semibold line-clamp-2 [overflow-wrap:break-word] hyphens-manual ${theme.text}`}>
+            <h3 className={`mt-1.5 ${textStyles.bookTitleHero} line-clamp-2 ${theme.text}`}>
               {bookTitleWithoutVolume(hero)}
             </h3>
             {hero.authorsDisplay ? (

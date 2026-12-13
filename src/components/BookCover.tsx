@@ -60,7 +60,7 @@ function CoverFallback({
 
   return (
     <div
-      className={`relative overflow-hidden rounded pointer-events-none border border-black/10 ${fill ? 'w-full h-full min-h-0' : 'flex-shrink-0'} ${className}`}
+      className={`relative overflow-hidden rounded pointer-events-none border border-[color:var(--app-cover-border)] ${fill ? 'w-full h-full min-h-0' : 'flex-shrink-0'} ${className}`}
       style={{
         ...(fill ? undefined : { width: w, height: h }),
         containerType: 'size',

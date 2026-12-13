@@ -129,6 +129,9 @@ html[data-theme="dark"] {
   --app-cover-border: rgb(255 255 255 / 0.12);
   --app-cover-bg: #241f19;
   --app-cover-shadow: 0 2px 6px rgb(0 0 0 / 0.45), 0 8px 18px -6px rgb(0 0 0 / 0.5);
+  --app-cover-shadow-hero: 0 4px 12px rgb(0 0 0 / 0.5), 0 14px 28px -8px rgb(0 0 0 / 0.6);
+  --app-hero-bg: linear-gradient(135deg, color-mix(in srgb, var(--app-accent) 9%, var(--app-card-bg)) 0%, var(--app-card-bg) 62%);
+  --app-hero-border: color-mix(in srgb, var(--app-accent) 26%, var(--app-border));
   --app-progress-track: #38332b;
   --app-danger: #f2827a;
   --app-frame-border: #38332b;
@@ -174,6 +177,9 @@ html[data-theme="light"] {
   --app-cover-border: rgb(29 27 24 / 0.18);
   --app-cover-bg: #e4dccb;
   --app-cover-shadow: 0 1px 3px rgb(32 24 14 / 0.14), 0 6px 14px -6px rgb(32 24 14 / 0.22);
+  --app-cover-shadow-hero: 0 3px 10px rgb(32 24 14 / 0.16), 0 12px 24px -8px rgb(32 24 14 / 0.26);
+  --app-hero-bg: linear-gradient(135deg, color-mix(in srgb, var(--app-accent) 7%, var(--app-surface)) 0%, var(--app-surface) 64%);
+  --app-hero-border: color-mix(in srgb, var(--app-accent) 24%, var(--app-border));
   --app-progress-track: #d9cebb;
   --app-danger: #b3261e;
   --app-frame-border: #d9cebb;
@@ -257,6 +263,9 @@ html[data-theme="light"] {
 }
 html[data-eink='1'] .book-cover {
   --app-cover-shadow: none;
+  --app-cover-shadow-hero: none;
+  --app-hero-bg: #ffffff;
+  --app-hero-border: #000000;
   --app-shadow-sm: none;
   box-shadow: none;
 }
@@ -402,6 +411,57 @@ html[data-eink='1'] .book-cover::after {
 /* E-ink: hide server ribbon — tiles use the pre-badge Star+digit pill instead. */
 html[data-eink='1'] .cover-rating-wrapper {
   display: none !important;
+}
+.inpx-eink-only-rating {
+  display: none;
+}
+html[data-eink='1'] .inpx-eink-only-rating {
+  display: inline-flex;
+}
+
+/* Home hero card & borderless tonal surfaces (crisp 1px border on E-Ink only) */
+.inpx-hero-card {
+  background: var(--app-hero-bg, var(--app-card-bg));
+  border: none;
+  box-shadow: var(--app-shadow-sm);
+}
+.inpx-hero-card .book-cover {
+  box-shadow: var(--app-cover-shadow-hero, var(--app-cover-shadow));
+}
+.inpx-surface-card {
+  background: var(--app-card-bg);
+  border: none;
+  box-shadow: var(--app-shadow-sm);
+}
+@media (hover: hover) and (pointer: fine) {
+  button.inpx-surface-card:hover {
+    background: var(--app-card-bg-hover);
+  }
+}
+.inpx-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.0625rem 0.4375rem;
+  border-radius: 999px;
+  background: var(--app-accent-soft);
+  border: none;
+  color: var(--app-accent);
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  font-weight: 600;
+  max-width: 100%;
+}
+html[data-eink='1'] .inpx-hero-card,
+html[data-eink='1'] .inpx-surface-card {
+  background: #ffffff !important;
+  border: 1px solid #000000 !important;
+  box-shadow: none !important;
+}
+html[data-eink='1'] .inpx-meta-pill {
+  background: #ffffff !important;
+  border: 1px solid #000000 !important;
+  color: #000000 !important;
 }
 
 @media (orientation: landscape) and (max-height: 500px) {
@@ -635,6 +695,9 @@ html[data-eink="1"] {
   --app-cover-border: #000000;
   --app-cover-bg: #ffffff;
   --app-cover-shadow: none;
+  --app-cover-shadow-hero: none;
+  --app-hero-bg: #ffffff;
+  --app-hero-border: #000000;
   --app-shadow-sm: none;
   --app-progress-track: #8a8a8a;
   --app-star: #000000;

@@ -1,7 +1,7 @@
 import React from 'react';
 import { ChevronRight, Layers, ListOrdered, Tags, User, Users } from 'lucide-react';
 import { theme } from '../../lib/appTheme';
-import { textStyles, motion } from '../../ui/tokens';
+import { textStyles, motion, radii } from '../../ui/tokens';
 import { getRecentBrowse, type RecentBrowseItem } from '../../lib/recentBrowseHistory';
 import { displayAuthorName } from '../../lib/inpxClient';
 import { type CatalogSubTab } from './catalogTypes';
@@ -33,37 +33,43 @@ export default function CatalogBrowseLanding({
   }, []);
 
   return (
-    <div className="py-1 space-y-3 w-full max-w-[45rem] mx-auto">
-      <div className={`grid grid-cols-2 min-[600px]:grid-cols-4 gap-x-4 border-t ${theme.divider}`}>
+    <div className="py-2 space-y-6 w-full max-w-[45rem] mx-auto">
+      <div className="grid grid-cols-2 min-[600px]:grid-cols-4 gap-3">
         {BROWSE_SHORTCUTS.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
             type="button"
             onClick={() => onBrowseTab?.(id)}
-            className={`w-full min-h-12 flex items-center gap-2 px-0.5 text-left border-b ${theme.divider} ${theme.rowPress} ${theme.focusRing} ${motion.press}`}
+            className={`inpx-surface-card w-full min-h-[4.25rem] flex items-center gap-3 p-3 text-left ${radii.lg} ${theme.focusRing} ${motion.press} ${motion.colors}`}
           >
-            <Icon className={`w-5 h-5 shrink-0 ${theme.textMuted}`} aria-hidden />
+            <span className={`w-9 h-9 ${radii.md} ${theme.accentMuted} flex items-center justify-center shrink-0`}>
+              <Icon className="w-4 h-4" aria-hidden />
+            </span>
             <span className={`flex-1 min-w-0 [overflow-wrap:anywhere] ${textStyles.bodyBold} ${theme.text}`}>{label}</span>
-            <ChevronRight className={`w-5 h-5 shrink-0 ${theme.textMuted}`} aria-hidden />
+            <ChevronRight className={`w-4 h-4 shrink-0 ${theme.textMuted}`} aria-hidden />
           </button>
         ))}
         {onOpenCollections ? (
           <button
             type="button"
             onClick={onOpenCollections}
-            className={`w-full min-h-12 flex items-center gap-2 px-0.5 text-left border-b ${theme.divider} ${theme.rowPress} ${theme.focusRing} ${motion.press}`}
+            className={`inpx-surface-card w-full min-h-[4.25rem] flex items-center gap-3 p-3 text-left ${radii.lg} ${theme.focusRing} ${motion.press} ${motion.colors}`}
           >
-            <ListOrdered className={`w-5 h-5 shrink-0 ${theme.textMuted}`} aria-hidden />
+            <span className={`w-9 h-9 ${radii.md} ${theme.accentMuted} flex items-center justify-center shrink-0`}>
+              <ListOrdered className="w-4 h-4" aria-hidden />
+            </span>
             <span className={`flex-1 min-w-0 [overflow-wrap:anywhere] ${textStyles.bodyBold} ${theme.text}`}>{t('common.collections')}</span>
-            <ChevronRight className={`w-5 h-5 shrink-0 ${theme.textMuted}`} aria-hidden />
+            <ChevronRight className={`w-4 h-4 shrink-0 ${theme.textMuted}`} aria-hidden />
           </button>
         ) : null}
       </div>
 
       {recent.length > 0 && (onOpenAuthor || onOpenSeries) ? (
-        <details>
-          <summary className={`${textStyles.sectionLabel} ${theme.text}`}>{t('catalogBrowseLanding.recent')}</summary>
-          <div>
+        <section className="space-y-3" aria-label={t('catalogBrowseLanding.recent')}>
+          <h3 className={`${textStyles.sectionLabel} ${theme.text}`}>
+            {t('catalogBrowseLanding.recent')}
+          </h3>
+          <div className={`inpx-surface-card ${radii.lg} overflow-hidden divide-y ${theme.divider}`}>
             {recent.map((item) => {
               const isAuthor = item.kind === 'author';
               const label = isAuthor
@@ -75,19 +81,21 @@ export default function CatalogBrowseLanding({
                   key={`${item.kind}:${item.name}`}
                   type="button"
                   onClick={() => (isAuthor ? onOpenAuthor?.(item.name) : onOpenSeries?.(item.name))}
-                  className={`w-full min-h-14 flex items-center gap-3.5 px-0.5 py-2 text-left border-b ${theme.divider} ${theme.rowPress} ${theme.focusRing} ${motion.press}`}
+                  className={`w-full min-h-14 flex items-center gap-3 px-3.5 py-2.5 text-left ${theme.rowPress} ${theme.focusRing} ${motion.press}`}
                 >
-                  <KindIcon className={`w-5 h-5 shrink-0 ${theme.textMuted}`} aria-hidden />
+                  <span className={`w-8 h-8 ${radii.md} ${theme.panel} flex items-center justify-center shrink-0`}>
+                    <KindIcon className={`w-4 h-4 ${theme.textMuted}`} aria-hidden />
+                  </span>
                   <span className="min-w-0 flex-1">
                     <span className={`block truncate ${textStyles.bodyBold} ${theme.text}`}>{label}</span>
                     <span className={`block ${textStyles.caption} ${theme.textMuted}`}>{isAuthor ? t('common.author') : t('common.series')}</span>
                   </span>
-                  <ChevronRight className={`w-5 h-5 shrink-0 ${theme.textMuted}`} aria-hidden />
+                  <ChevronRight className={`w-4 h-4 shrink-0 ${theme.textMuted}`} aria-hidden />
                 </button>
               );
             })}
           </div>
-        </details>
+        </section>
       ) : null}
     </div>
   );
