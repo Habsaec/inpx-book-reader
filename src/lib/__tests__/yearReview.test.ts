@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { fetchYearReview, fetchSentBooks, sendToEreader, fetchEreaderOptions } from '../inpxClient';
+import { fetchYearReview, fetchSentBooks, fetchDownloadedBooks, sendToEreader, fetchEreaderOptions } from '../inpxClient';
 import type { ServerConfig } from '../../types';
 
 const config: ServerConfig = {
@@ -37,6 +37,15 @@ describe('e-reader delivery', () => {
     }));
     const history = await fetchSentBooks(config, 2);
     expect(history?.items[0].title).toBe('Volume 31');
+  });
+
+  it('requests the downloaded history from its own page parameter', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      expect(decodeURIComponent(String(input))).toContain('year=all&downloadedOnly=1&downloadedPage=2');
+      return json({ downloaded: { page: 2, count: 31, pages: 2, items: [{ id: 'd', title: 'Downloaded 31' }] } });
+    }));
+    const history = await fetchDownloadedBooks(config, 2);
+    expect(history?.items[0].title).toBe('Downloaded 31');
   });
 });
 

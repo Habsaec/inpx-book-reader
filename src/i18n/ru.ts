@@ -840,6 +840,7 @@ export const ru = {
   'readingGoalCard.title': 'Цель на {{year}} год',
   'book.editions': 'Издания',
   'yearReview.sent': 'Отправлено на ридер',
+  'yearReview.downloaded': 'Скачанные',
   'readerMail.send': 'Отправить на ридер',
   'readerMail.again': 'Отправить ещё раз',
   'readerMail.email': 'Почта ридера',

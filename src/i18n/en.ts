@@ -840,6 +840,7 @@ export const en: Record<EnKey, string> = {
   'readingGoalCard.title': 'Goal for {{year}}',
   'book.editions': 'Editions',
   'yearReview.sent': 'Sent to e-reader',
+  'yearReview.downloaded': 'Downloaded',
   'readerMail.send': 'Send to e-reader',
   'readerMail.again': 'Send again',
   'readerMail.email': 'E-reader email',

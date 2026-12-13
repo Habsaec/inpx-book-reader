@@ -14,7 +14,7 @@ import AccountSwitcherSheet from './AccountSwitcherSheet';
 import { listSavedAccounts, rememberAccount } from '../lib/accounts';
 import { clearServerCredentials } from '../lib/secureServerConfig';
 import { getLocale, t } from '../i18n';
-import { displayAuthorName, fetchSentBooks, type YearReview } from '../lib/inpxClient';
+import { displayAuthorName, fetchDownloadedBooks, fetchSentBooks, type YearReview } from '../lib/inpxClient';
 import Button from '../ui/Button';
 
 function SentBooks({ config, count, onOpenBook }: {
@@ -62,6 +62,55 @@ function SentBooks({ config, count, onOpenBook }: {
               {sent.page} / {sent.pages}
               <Button variant="ghost" disabled={sent.page >= sent.pages} onClick={() => setSentPage(sent.page + 1)}>{t('readerMail.next')}</Button>
             </div>}
+      </>)}
+    </div>}
+  </li>;
+}
+
+/** Same expandable history as «Отправлено на ридер», but for the server download log. */
+function DownloadedBooks({ config, count, onOpenBook }: {
+  config: ServerConfig; count: number; onOpenBook: (book: YearReviewBook) => void;
+}) {
+  const [expanded, setExpanded] = React.useState(false);
+  const [downloadedPage, setDownloadedPage] = React.useState(1);
+  const [downloaded, setDownloaded] = React.useState<YearReview['downloaded']>();
+  const [error, setError] = React.useState('');
+  React.useEffect(() => {
+    if (!expanded) return;
+    let active = true;
+    setError('');
+    setDownloaded(undefined);
+    fetchDownloadedBooks(config, downloadedPage).then(result => {
+      if (!active) return;
+      if (result) setDownloaded(result);
+      else setError(t('inpxClient.theServerReturnedAnInvalid'));
+    }).catch(e => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, [config, downloadedPage, count, expanded]);
+
+  return <li>
+    <button type="button" disabled={!error && !(downloaded?.count ?? count)} aria-expanded={expanded}
+      className={`w-full min-h-12 px-4 py-3 flex items-center justify-between gap-3 text-left border-t ${theme.divider} ${theme.rowPress} ${theme.focusRing}`}
+      onClick={() => setExpanded(!expanded)}>
+      <span className={`${textStyles.body} ${theme.textMuted}`}>{t('yearReview.downloaded')}</span>
+      <span className="inline-flex items-center gap-1.5 font-semibold">{downloaded?.count ?? count}<ChevronRight className={expanded ? 'size-4 rotate-90' : 'size-4'} aria-hidden /></span>
+    </button>
+    {expanded && <div className="px-4 pb-2">
+      {error || (!downloaded ? t('common.loading') : <>
+        {downloaded.items.map(book => (
+          <button type="button" key={book.id} onClick={() => onOpenBook(book)}
+            className="block w-full text-left py-3 border-t border-[var(--app-border)] break-words">
+            <strong>{book.title}</strong>
+            <span className={`block text-sm ${theme.textMuted}`}>
+              {[book.authors.split(':').filter(Boolean).map(a => displayAuthorName(a)).join(', '), book.series, book.format.toUpperCase(), new Date(book.downloadedAt).toLocaleDateString(getLocale())].filter(Boolean).join(' · ')}
+            </span>
+          </button>
+        ))}
+        {downloaded.pages > 1 && <div className="flex items-center justify-between">
+          <Button variant="ghost" disabled={downloaded.page <= 1} onClick={() => setDownloadedPage(downloaded.page - 1)}>{t('readerMail.prev')}</Button>
+          {downloaded.page} / {downloaded.pages}
+          <Button variant="ghost" disabled={downloaded.page >= downloaded.pages} onClick={() => setDownloadedPage(downloaded.page + 1)}>{t('readerMail.next')}</Button>
+        </div>}
       </>)}
     </div>}
   </li>;
@@ -306,6 +355,9 @@ export default function ProfileScreen({
                 ))}
                 {statsOpen && isTabActive && isOnline && stats?.sentCount != null && (
                   <SentBooks config={serverConfig} count={stats.sentCount} onOpenBook={onOpenBook} />
+                )}
+                {statsOpen && isTabActive && isOnline && stats?.downloadedCount != null && (
+                  <DownloadedBooks config={serverConfig} count={stats.downloadedCount} onOpenBook={onOpenBook} />
                 )}
               </ul>
             </div>

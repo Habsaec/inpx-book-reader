@@ -56,6 +56,7 @@ export interface InpxProfile {
   user: { username: string; role: string; email?: string; hideRead?: boolean; downloadFormat?: string; telegramDigest?: boolean; homeLayout?: unknown; availableDownloadFormats?: string[] };
   userStats: {
     sentCount?: number;
+    downloadedCount?: number;
     readingCount: number;
     bookmarkCount: number;
     readBooksCount: number;
@@ -998,6 +999,7 @@ export interface YearReviewBook {
 /** «Итоги года»: `GET /api/reading-stats/year?year=` (server with cover tones). */
 export interface YearReview {
   sent?: { count: number; pages: number; page: number; items: (YearReviewBook & { sentAt: string; format: string; series: string })[] };
+  downloaded?: { count: number; pages: number; page: number; items: (YearReviewBook & { downloadedAt: string; format: string; series: string })[] };
   /** A year, or 'all' for every year (then `byYear` instead of `byMonth`). */
   year: number | 'all';
   allTime: boolean;
@@ -1038,9 +1040,20 @@ function normalizeSentHistory(value: unknown): YearReview['sent'] {
   return { ...sent, items: localizeBookIds(sent.items, 'id') };
 }
 
+function normalizeDownloadedHistory(value: unknown): YearReview['downloaded'] {
+  const downloaded = value as YearReview['downloaded'];
+  if (!downloaded || !Array.isArray(downloaded.items)) return undefined;
+  return { ...downloaded, items: localizeBookIds(downloaded.items, 'id') };
+}
+
 export async function fetchSentBooks(config: ServerConfig, page: number) {
   const data = await apiJson<YearReview>(config, `/api/reading-stats/year?year=all&sentOnly=1&sentPage=${page}`);
   return normalizeSentHistory(data.sent);
+}
+
+export async function fetchDownloadedBooks(config: ServerConfig, page: number) {
+  const data = await apiJson<YearReview>(config, `/api/reading-stats/year?year=all&downloadedOnly=1&downloadedPage=${page}`);
+  return normalizeDownloadedHistory(data.downloaded);
 }
 
 export async function fetchYearReview(config: ServerConfig, year?: number | 'all'): Promise<YearReview | null> {
@@ -1056,6 +1069,7 @@ export async function fetchYearReview(config: ServerConfig, year?: number | 'all
   const allTime = data.allTime === true || data.year === 'all';
   return {
     sent: normalizeSentHistory(data.sent),
+    downloaded: normalizeDownloadedHistory(data.downloaded),
     year: allTime ? 'all' : (Number(data.year) || new Date().getFullYear()),
     allTime,
     total: Number(data.total) || 0,

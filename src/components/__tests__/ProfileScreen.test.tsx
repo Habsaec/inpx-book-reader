@@ -20,6 +20,8 @@ const profile: InpxProfile = {
     shelvesCount: 3,
     readerBookmarksCount: 8,
     readerAnnotationsCount: 0,
+    sentCount: 1,
+    downloadedCount: 1,
     createdAt: '2024-03-02 12:00:00',
   },
   recentBooks: [],
@@ -129,6 +131,26 @@ describe('ProfileScreen', () => {
     renderSettings({ profile, loading: false, onOpenLibrary });
     fireEvent.click(screen.getByRole('button', { name: /34\s*Прочитано/ }));
     expect(onOpenLibrary).toHaveBeenCalledWith('read');
+  });
+
+  it('opens the downloaded-books history from the statistics block', async () => {
+    vi.spyOn(inpxClient, 'fetchDownloadedBooks').mockResolvedValue({
+      count: 1,
+      page: 1,
+      pages: 1,
+      items: [{
+        id: '1:21',
+        title: 'Скачанная книга',
+        authors: 'Иванов,Иван',
+        format: 'fb2',
+        series: '',
+        downloadedAt: '2026-12-13 10:00:00',
+      }],
+    });
+    renderSettings({ profile, loading: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Статистика' }));
+    fireEvent.click(screen.getByRole('button', { name: /Скачанные\s*1/ }));
+    expect(await screen.findByText('Скачанная книга')).toBeTruthy();
   });
 
   it('opens books, catalog pages and the read list from the year review', async () => {
