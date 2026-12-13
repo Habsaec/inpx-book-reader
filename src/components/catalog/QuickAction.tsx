@@ -30,7 +30,7 @@ export default function QuickAction({
       } ${theme.rowPress} ${theme.focusRing} ${motionTokens.press}`}
     >
       {children}
-      <span className="max-w-full truncate">{label}</span>
+      <span className="max-w-full text-center leading-tight [overflow-wrap:anywhere]">{label}</span>
     </button>
   );
 }

@@ -1,4 +1,6 @@
 export interface Book {
+  editionCount?: number;
+  sentToEreader?: boolean;
   id: string;
   title: string;
   /** Joined display line, e.g. "Винокуров Юрий, Сапфир Олег". */

@@ -3,7 +3,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import BookDetailsSheet from '../BookDetailsSheet';
 import type { Book, ServerConfig } from '../../../types';
-import { fetchBookReviewHtml } from '../../../lib/inpxClient';
+import { fetchBookMeta, fetchBookReviewHtml } from '../../../lib/inpxClient';
 
 vi.mock('../../../lib/coverCache', () => ({
   peekCoverMemory: () => null,
@@ -70,6 +70,21 @@ afterEach(() => {
 });
 
 describe('BookDetailsSheet', () => {
+  it('switches to the selected edition with its own book ID and formats', async () => {
+    const first = { id: book.id, title: book.title, ext: 'fb2' };
+    const second = { ...first, id: 'translated', ext: 'epub', lang: 'en', downloadFormats: [{ format: 'epub' }] };
+    vi.mocked(fetchBookMeta).mockResolvedValueOnce({ ...first, editions: [first, second] });
+    const onSelectBook = vi.fn();
+    render(<BookDetailsSheet book={book} onClose={vi.fn()} serverConfig={serverConfig} isServerConnected
+      downloadedBookIds={[]} downloadingId={null} downloadError={null} onDownload={vi.fn()}
+      onOpenBook={vi.fn()} onOpenAuthor={vi.fn()} onOpenSeries={vi.fn()} isAppDark={false}
+      onSelectBook={onSelectBook} />);
+    const picker = await screen.findByRole('combobox');
+    fireEvent.change(picker, { target: { value: 'translated' } });
+    expect(onSelectBook).toHaveBeenCalledWith(expect.objectContaining({
+      id: 'translated', lang: 'en', ext: 'epub', downloadFormats: ['epub'],
+    }));
+  });
   it('shows the book page with facts, annotation, and two actions', async () => {
     render(
       <BookDetailsSheet

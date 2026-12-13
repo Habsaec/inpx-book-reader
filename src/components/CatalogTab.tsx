@@ -186,7 +186,7 @@ export default function CatalogTab({
   /**
    * Catalog surfaces (keep this machine explicit — don't collapse into extra flags):
    * 1. landing — no query, no author/series/genre: search + Авторы/Серии/Жанры + Недавние.
-   *    Root is idle `books`, never the A–Я authors list.
+   *    Keep the landing free of book results and catalog requests.
    * 2. browse  — authors|series|genres section list. Search stays. Back → landing.
    * 3. search  — committed query; chips Книги|Авторы|Серии. Clear → landing.
    * 4. entity  — author/series/genre page. Sticky Back+title; Android back peels the stack,
@@ -352,7 +352,7 @@ export default function CatalogTab({
   }, [clearSearch, setSelectedAuthor, setSelectedSeries, setSelectedSubgenre]);
 
   /** Catalog books search (with or without text): its filters can become a smart shelf, as on the web. */
-  const canSaveSmartShelf = isServerConnected && searchMode && subTab === 'books';
+  const canSaveSmartShelf = isServerConnected && subTab === 'books';
   const handleSaveSmartShelf = React.useCallback(
     async (draft: CatalogFilterDraft, name: string): Promise<boolean> => {
       const q = listQuery.trim();
@@ -395,7 +395,6 @@ export default function CatalogTab({
     yearFilter,
     hasSeriesFilter,
     // Hidden tab stays mounted — do not hit browse/catalog APIs until visible.
-    // Landing does not prefetch the authors A–Я list or recent-books hub.
     pauseListFetch: !isTabActive || isLandingSurface,
     onReconnectReset: handleCatalogReconnectReset,
     onAuthExpired,
@@ -970,8 +969,7 @@ export default function CatalogTab({
     booksList.length === 0 &&
     !selectedAuthor &&
     !selectedSeries &&
-    !selectedSubgenre &&
-    !isLandingSurface;
+    !selectedSubgenre;
   const showBrowseSpinner =
     browseLoading &&
     !selectedAuthor &&
@@ -993,7 +991,6 @@ export default function CatalogTab({
     (booksLoading || isRefreshing || !isSearchActive) &&
     booksList.length === 0;
   const showContentSpinner =
-    !isLandingSurface &&
     !catalogDrillDown &&
     (showBooksSpinner || showBrowseSpinner || showSearchPending);
 
@@ -1006,7 +1003,6 @@ export default function CatalogTab({
   const entityBrowseActive =
     !catalogDrillDown &&
     (subTab === 'authors' || subTab === 'series' || subTab === 'genres');
-  const showBrowseLanding = isLandingSurface;
 
   const clearDrilldownSelection = React.useCallback(() => {
     setSelectedAuthor(null);
@@ -1212,14 +1208,7 @@ export default function CatalogTab({
             openSeriesPage(name, null);
           }}
           onPickBook={(row) => {
-            handleBookClick({
-              id: row.id,
-              title: row.title,
-              author: row.authorsDisplay || row.authors || '',
-              ext: 'fb2',
-              coverUrl: displayCoverUrl(serverConfig, row.id),
-              contentUrl: bookContentUrl(serverConfig, row.id),
-            });
+            handleBookClick(mapServerBook(row, serverConfig));
           }}
         />
 
@@ -1246,9 +1235,7 @@ export default function CatalogTab({
           </p>
         )}
 
-        {showContentSpinner ? (
-          <BookListSkeleton count={6} />
-        ) : showBrowseLanding ? (
+        {isLandingSurface ? (
           <CatalogBrowseLanding
             onOpenAuthor={openAuthorPage}
             onOpenSeries={(name) => openSeriesPage(name, null)}
@@ -1258,6 +1245,8 @@ export default function CatalogTab({
             }}
             onOpenCollections={hasCollections ? () => setCollectionsOpen(true) : undefined}
           />
+        ) : showContentSpinner ? (
+          <BookListSkeleton count={6} />
         ) : (
           <div className="flex-1 flex flex-col">
             {searchPhase === 'results' && isSearchActive && !catalogDrillDown ? (
@@ -1399,14 +1388,14 @@ export default function CatalogTab({
               smartShelfHasBase={listQuery.trim().length > 0}
               smartShelfDefaultName={listQuery.trim()}
               showFilters={
-                (searchMode && subTab === 'books' && !catalogDrillDown) ||
+                (subTab === 'books' && !catalogDrillDown) ||
                 Boolean(selectedSeries) ||
                 Boolean(selectedSubgenre && !selectedAuthor && !selectedSeries) ||
                 authorOutsideSeries
               }
               showGenrePicker={!(selectedSubgenre && !selectedAuthor && !selectedSeries)}
               showBookSortBar={
-                (searchMode && subTab === 'books' && !catalogDrillDown) ||
+                (subTab === 'books' && !catalogDrillDown) ||
                 Boolean(selectedSeries) ||
                 Boolean(selectedSubgenre && !selectedAuthor && !selectedSeries) ||
                 Boolean(selectedAuthor && !selectedSubgenre) ||

@@ -238,6 +238,8 @@ function BookCoverTile({
       {showMeta && (
         <span className="flex flex-col min-w-0 gap-0.5 mt-2.5">
           <p className={`${textStyles.bookTitle} line-clamp-2`}>{titleText}</p>
+          {book.editionCount && book.editionCount > 1 ? <span className={`${textStyles.caption} ${theme.accentText}`}>{t('book.editions')} · {book.editionCount}</span> : null}
+          {book.sentToEreader && <span className={`${textStyles.caption} ${theme.accentText}`}>✓ {t('yearReview.sent')}</span>}
           {showAuthor ? (
             <p className={`${textStyles.caption} ${theme.textMuted} line-clamp-1`}>
               {authorText || '\u00a0'}

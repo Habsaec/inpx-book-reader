@@ -116,6 +116,10 @@ export function apiBookPath(id: string, suffix = ''): string {
   return bookSegment('/api/books', id, suffix);
 }
 
+export function apiSendToEreaderPath(id: string): string {
+  return apiActionPath('/api/send-to-ereader', id);
+}
+
 export function apiReadPath(id: string): string {
   return apiActionPath('/api/read', id);
 }

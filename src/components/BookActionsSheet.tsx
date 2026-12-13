@@ -1,4 +1,5 @@
 import React from 'react';
+import SendToEreader from './SendToEreader';
 import {
   X,
   CheckCircle2,
@@ -186,6 +187,11 @@ export default function BookActionsSheet({
             </ActionRow>
           )}
 
+          {isOnline && !fromDetails && (
+            <SendToEreader key={book.id} config={serverConfig} book={book}>
+              {(openSend, label, icon) => <ActionRow icon={icon} onClick={openSend}>{label}</ActionRow>}
+            </SendToEreader>
+          )}
           {onToggleRead && !fromDetails && (
             <ActionRow
               icon={<CheckCircle2 className="w-5 h-5 shrink-0" aria-hidden />}

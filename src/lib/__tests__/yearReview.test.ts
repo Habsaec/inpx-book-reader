@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { fetchYearReview } from '../inpxClient';
+import { fetchYearReview, fetchSentBooks, sendToEreader, fetchEreaderOptions } from '../inpxClient';
 import type { ServerConfig } from '../../types';
 
 const config: ServerConfig = {
@@ -14,6 +14,30 @@ const json = (body: unknown, status = 200) =>
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe('e-reader delivery', () => {
+  it('uses the safe book path and does not send while loading formats', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      urls.push(decodeURIComponent(String(input)));
+      return json({ formats: ['epub2'], email: 'reader@example.org', ok: true });
+    }));
+    expect((await fetchEreaderOptions(config, 'a\0b')).formats).toEqual(['epub2']);
+    expect(urls).toHaveLength(1);
+    expect(urls[0]).toContain('/api/ereader-email?bookId=');
+    await sendToEreader(config, 'a\0b', 'epub2');
+    expect(urls[1]).toContain('/api/send-to-ereader/b64/YQBi');
+  });
+
+  it('requests a fresh page of history without reading aggregates', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      expect(decodeURIComponent(String(input))).toContain('year=all&sentOnly=1&sentPage=2');
+      return json({ sent: { page: 2, count: 31, pages: 2, items: [{ id: 'b', title: 'Volume 31' }] } });
+    }));
+    const history = await fetchSentBooks(config, 2);
+    expect(history?.items[0].title).toBe('Volume 31');
+  });
 });
 
 describe('year review API', () => {

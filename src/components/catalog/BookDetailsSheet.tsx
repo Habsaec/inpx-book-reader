@@ -1,4 +1,5 @@
 import React from 'react';
+import SendToEreader from '../SendToEreader';
 import { createPortal } from 'react-dom';
 import { BookOpen, Bookmark, CheckCircle2, ChevronLeft, Download, ExternalLink, FolderPlus, Heart, MoreHorizontal, Star } from 'lucide-react';
 import { theme } from '../../lib/appTheme';
@@ -359,6 +360,7 @@ export default function BookDetailsSheet({
   const [authorLoading, setAuthorLoading] = React.useState(false);
   const [seriesFollow, setSeriesFollow] = React.useState<{ later: boolean; books: Book[] } | null>(null);
   const [seriesLoading, setSeriesLoading] = React.useState(false);
+  const [editions, setEditions] = React.useState<Book[]>([]);
   const [enriched, setEnriched] = React.useState<Book | null>(null);
   const [shelfPickerOpen, setShelfPickerOpen] = React.useState(false);
   const [shelfBusy, setShelfBusy] = React.useState(false);
@@ -379,6 +381,7 @@ export default function BookDetailsSheet({
     setMoreByAuthor([]);
     setSeriesFollow(null);
     setEnriched(null);
+    setEditions([]);
     setShelfPickerOpen(false);
     setDescOpen(false);
     setTab('about');
@@ -425,6 +428,7 @@ export default function BookDetailsSheet({
         if (meta) {
           const mapped = mapServerBook(meta, serverConfig, { preferredSeries: liveBook.series }) as Book;
           setEnriched(mapped);
+          setEditions((meta.editions || []).map(item => mapServerBook(item, serverConfig) as Book));
           const fromMeta = authorFacetNames(mapped);
           if (fromMeta.length) names = fromMeta;
         }
@@ -564,7 +568,7 @@ export default function BookDetailsSheet({
               style={coverToneWash(book.coverColor ?? detail.coverColor)}
             >
               <div className="flex w-full min-w-0 items-start gap-5">
-                <div className="book-cover w-32 min-[600px]:w-[11.25rem] shrink-0">
+                <div className="book-cover w-[30vw] max-w-32 min-[600px]:max-w-none min-[600px]:w-[11.25rem] shrink-0">
                   <span className="book-cover-inner">
                     <BookCover
                       bookId={book.id}
@@ -609,18 +613,12 @@ export default function BookDetailsSheet({
                       {seriesLabel(detail)}{volume ? t('common.vol', { volume }) : ''}
                     </BookSheetMetaLink>
                   ) : null}
-                  {coverRating > 0 || facts.length || myRating != null ? (
-                    <dl className={`mt-3 grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-1.5 ${textStyles.caption}`}>
+                  {coverRating > 0 || facts.length ? (
+                    <dl className={`mt-3 grid grid-cols-[auto_minmax(0,1fr)] [overflow-wrap:anywhere] items-center gap-x-2 gap-y-1.5 ${textStyles.caption}`}>
                       {coverRating > 0 ? (
                         <>
                           <dt className={themeTextMuted}>{t('common.rating')}</dt>
                           <dd><RatingStars value={coverRating} /></dd>
-                        </>
-                      ) : null}
-                      {myRating != null ? (
-                        <>
-                          <dt className={themeTextMuted}>{t('bookDetailsSheet.yourRating')}</dt>
-                          <dd><MyRatingPicker value={myRating} onChange={changeMyRating} /></dd>
                         </>
                       ) : null}
                       {facts.map(([label, value]) => (
@@ -633,6 +631,29 @@ export default function BookDetailsSheet({
                   ) : null}
                 </div>
               </div>
+              {onSelectBook && editions.length > 1 && editions.some(e => e.id === book.id) && (
+                <label className={`block mt-4 ${textStyles.captionBold} ${theme.textMuted}`}>
+                  {t('book.editions')} · {editions.length}
+                  <select value={book.id} className={`block w-full min-h-12 px-3 mt-1 rounded-xl ${theme.input} ${textStyles.body}`}
+                    onChange={event => {
+                      const next = editions.find(item => item.id === event.target.value);
+                      if (next && next.id !== book.id) onSelectBook(next);
+                    }}>
+                    {editions.map((item, index) => (
+                      <option key={item.id} value={item.id}>
+                        {['#' + (index + 1), item.ext.toUpperCase(), item.lang?.toUpperCase(), item.date,
+                          item.size ? Math.ceil(item.size / 1024) + ' KB' : '', item.seriesDisplay || item.series, item.seriesNoLabel].filter(Boolean).join(' · ')}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {myRating != null && (
+                <div className={`mt-3 flex flex-wrap items-center justify-between gap-x-2 ${textStyles.caption} ${themeTextMuted}`}>
+                  <span>{t('bookDetailsSheet.yourRating')}</span>
+                  <MyRatingPicker value={myRating} onChange={changeMyRating} />
+                </div>
+              )}
               {progress > 0 && !finished ? <ReadProgressBar value={progress} showLabel className="w-full mt-4" /> : null}
 
               <div className="mt-5 space-y-2">
@@ -678,7 +699,7 @@ export default function BookDetailsSheet({
                   ) : null}
                 </div>
                 {onToggleBookmark || showShelf || onToggleRead || onToggleWant || hasMoreActions ? (
-                  <div className={`!mt-3.5 flex border-y ${theme.divider}`}>
+                  <div className={`!mt-3.5 flex flex-wrap border-y book-quick-actions ${theme.divider}`}>
                     {onToggleWant && !markedRead ? (
                       <QuickAction
                         label={isWant ? t('common.savedForLater') : t('common.wantToRead')}
@@ -715,6 +736,11 @@ export default function BookDetailsSheet({
                         <FolderPlus className="w-5 h-5" aria-hidden />
                       </QuickAction>
                     ) : null}
+                    {isServerConnected && (
+                      <SendToEreader key={book.id} config={serverConfig} book={book}>
+                        {(openSend, label, icon) => <QuickAction label={label} onClick={openSend}>{icon}</QuickAction>}
+                      </SendToEreader>
+                    )}
                     {hasMoreActions && onOpenActions ? (
                       <QuickAction label={t('bookDetailsSheet.more')} onClick={() => onOpenActions(book)}>
                         <MoreHorizontal className="w-5 h-5" aria-hidden />

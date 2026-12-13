@@ -52,6 +52,8 @@ On first launch a setup wizard walks you through three steps.
 2. **Books folder** — where downloads are saved; you can keep the suggested one.
 3. **Done** — catalog, downloads, reading.
 
+The catalog lists books below the browsing shortcuts. When the server is unavailable, tap **Find in my books** on Home or Catalog to search downloads. If you have no current book, Home shows downloads automatically.
+
 To change the server later: **Profile → Connection**.
 
 <details>
@@ -66,6 +68,10 @@ To change the server later: **Profile → Connection**.
 </details>
 
 ## Features
+
+Search, the catalog, recent arrivals, author and series pages group editions by author and title. Search suggestions show covers and edition counts. Select a book to open its details without downloading it. Filters and profile languages take priority, followed by the interface language and preferred download format. “Sent to e-reader” means the mail server accepted at least one edition. See Statistics in your profile for the history. Open **Editions** to choose a file by format, language, catalog date and size. Each edition keeps its own bookmarks and reading position.
+
+On Android, open a book or its actions menu and choose **Send to e-reader**. Save the e-reader email address if prompted, choose a format and confirm. **Profile → Statistics → Sent to e-reader** shows the last successful send per book across all years, including web batch sends. History starts with the server update. Mail server acceptance does not confirm delivery to the device.
 
 <p align="center">
   <img src="./assets/readme/library.webp" width="100%" alt="My books, profile with a yearly goal and the light theme">

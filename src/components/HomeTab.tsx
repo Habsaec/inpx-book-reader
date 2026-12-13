@@ -1,3 +1,4 @@
+import { isFolderLocalBookId } from '../lib/importExternalBook';
 import React from 'react';
 import { BookOpen, AlertCircle, ChevronRight, Download, ExternalLink, MoreVertical, Play, Loader2, PinOff } from 'lucide-react';
 import { isAppReaderFormat } from '../lib/bookFormats';
@@ -638,7 +639,10 @@ export default function HomeTab({
   const heroSeriesName = hero ? seriesLabel(hero) : '';
   const heroVolume = hero ? seriesVolumeLabel(hero) : '';
 
-  const downloadedHome = device && deviceBlocks.downloaded
+  const offlineStart = !isOnline && !hero && device?.downloadedBooks.some(
+    (book) => book.localFileName?.trim() && !isFolderLocalBookId(book.id),
+  );
+  const downloadedHome = device && (deviceBlocks.downloaded || offlineStart)
     ? homeDownloadedBooks(device.downloadedBooks, mergedRecent.map((item) => item.id))
     : [];
   const folderSet = device && deviceBlocks.folders ? readLibraryFolders(storageDirectory ?? null) : null;
@@ -647,7 +651,7 @@ export default function HomeTab({
     : [];
 
   const homeBlocks: Record<HomeBlockId, React.ReactNode> = {
-    downloaded: device && deviceBlocks.downloaded ? (
+    downloaded: device && (deviceBlocks.downloaded || offlineStart) ? (
       <section className="space-y-4">
         <HomeSectionHeader title={t('common.onTheDevice')} actionLabel={t('common.all')} onAction={device.onGoDownloaded} />
         <HomeBookPreview
@@ -766,7 +770,7 @@ export default function HomeTab({
             </div>
           </div>
         </section>
-      ) : (
+      ) : offlineStart ? null : (
         <EmptyState
           icon={BookOpen}
           title={t('homeTab.startReading')}
@@ -830,7 +834,7 @@ export default function HomeTab({
     ),
     novinki: (
     <>
-      {isOnline && showNovinki && (
+      {isOnline && showNovinki && (recentLoading || recentError || recentServer.length > 0) && (
         <section className="space-y-4">
           <HomeSectionHeader
             title={recentMode === 'fav' ? t('homeTab.newFromYourAuthors') : t('common.newBooks')}
@@ -873,7 +877,7 @@ export default function HomeTab({
     ),
     recommended: (
     <>
-      {isOnline && (
+      {isOnline && (recLoading || recError || recPending || recommended.length > 0) && (
         <section className="space-y-4">
           <HomeSectionHeader title={t('common.recommendations')} actionLabel={t('common.all')} onAction={() => setSectionView('recommended')} />
           {recError && !recLoading ? (
@@ -976,6 +980,13 @@ export default function HomeTab({
         })
         .concat(homeLayout.order.some((id) => isHomeSectionVisible(homeLayout, id)) ? [] : ['downloaded', 'folders'])
         .map((id) => <React.Fragment key={id}>{homeBlocks[id]}</React.Fragment>)}
+      {isOnline && hero && onGoCatalog && showNovinki && !recentLoading && !recentError && !recentServer.length && (
+        <button type="button" onClick={onGoCatalog}
+          className={`flex min-h-12 w-full items-center justify-between border-y ${theme.divider} ${textStyles.bodyBold} ${theme.focusRing}`}>
+          {t('common.allBooks')}
+          <ChevronRight className="w-5 h-5" aria-hidden />
+        </button>
+      )}
     </>
   );
 

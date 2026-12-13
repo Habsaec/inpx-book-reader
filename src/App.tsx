@@ -112,6 +112,7 @@ import {
   fetchReaderActivitySyncMeta,
   isAuthError,
   mapServerBook,
+  type InpxBookItem,
   saveUserPreferences,
   setCollectionOnHomeApi,
   type UiShelf,
@@ -301,6 +302,11 @@ export default function App() {
     setCatalogNavEpoch((n) => n + 1);
     setActiveTab(target);
   }, [catalogReturnTo, clearCatalogDrilldown]);
+
+  function openDownloads() {
+    handleTabChange('library');
+    setLibraryOpenRequest((prev) => ({ seg: 'downloaded', n: (prev?.n ?? 0) + 1 }));
+  }
 
   const handleHomeSearchSubmit = React.useCallback((query: string) => {
     const q = query.trim();
@@ -892,21 +898,9 @@ export default function App() {
     });
   }, [setDownloadPromptBook, setDownloadPromptError]);
 
-  const handleHomeSearchBook = React.useCallback((row: {
-    id: string;
-    title: string;
-    authors?: string;
-    authorsDisplay?: string;
-  }) => {
-    handleBookPrimaryAction({
-      id: row.id,
-      title: row.title,
-      author: row.authorsDisplay || row.authors || '',
-      ext: 'fb2',
-      coverUrl: displayCoverUrl(serverConfig, row.id),
-      contentUrl: bookContentUrl(serverConfig, row.id),
-    });
-  }, [handleBookPrimaryAction, serverConfig]);
+  const handleHomeSearchBook = React.useCallback((row: InpxBookItem) => {
+    openBookDetailsExclusive(mapServerBook(row, serverConfig));
+  }, [openBookDetailsExclusive, serverConfig]);
 
   const bookMarkedRead = (bookId: string) => {
     const pct = readingProgressByBookId[bookId] ?? 0;
@@ -1691,6 +1685,7 @@ export default function App() {
           onOpenConnectionSettings={handleOpenConnectionSettings}
           onOpenQueue={openQueueSheet}
           serverConfig={serverConfig}
+          onSearchDownloads={downloadedBooksWithFile.some((b) => !isFolderLocalBookId(b.id)) ? openDownloads : undefined}
           onSearchSubmit={handleHomeSearchSubmit}
           onSearchAuthor={(name) => handleNavigateToCatalog(CATALOG_BROWSE_ROOT, name, null, activeTab === 'catalog' ? null : activeTab)}
           onSearchSeries={(name) => handleNavigateToCatalog(CATALOG_BROWSE_ROOT, null, name, activeTab === 'catalog' ? null : activeTab)}
@@ -1748,10 +1743,7 @@ export default function App() {
               } : null}
               device={{
                 downloadedBooks: downloadedBooksWithFile,
-                onGoDownloaded: () => {
-                  handleTabChange('library');
-                  setLibraryOpenRequest((prev) => ({ seg: 'downloaded', n: (prev?.n ?? 0) + 1 }));
-                },
+                onGoDownloaded: openDownloads,
                 onGoFolders: () => {
                   handleTabChange('library');
                   setLibraryOpenRequest((prev) => ({ seg: 'local', n: (prev?.n ?? 0) + 1 }));

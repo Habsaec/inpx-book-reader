@@ -282,7 +282,7 @@ export default function MyBooksTab({
     [],
   );
 
-  const openRequestSeen = React.useRef(openRequest?.n ?? 0);
+  const openRequestSeen = React.useRef(0);
   React.useEffect(() => {
     if (!openRequest || openRequest.n === openRequestSeen.current) return;
     openRequestSeen.current = openRequest.n;

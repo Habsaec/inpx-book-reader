@@ -1,12 +1,12 @@
 import React from 'react';
 import { Loader2, Search, X } from 'lucide-react';
-import { fetchSearchSuggestions, type SearchSuggestions } from '../lib/inpxClient';
+import BookCover from './BookCover';
+import { formatAuthorsFromItem, fetchSearchSuggestions, type SearchSuggestions } from '../lib/inpxClient';
 import { theme } from '../lib/appTheme';
 import { textStyles, touchMin, radii, motion } from '../ui/tokens';
 import type { ServerConfig } from '../types';
 import { useSearchHistory } from '../hooks/useSearchHistory';
 import { useBackHandler } from '../hooks/useBackHandler';
-import { displayBookTitle } from '../lib/seriesLabel';
 import { t } from '../i18n';
 
 interface HomeSearchBarProps {
@@ -323,14 +323,18 @@ export default function HomeSearchBar({
                     onPickBook(book);
                     onDismiss?.();
                   }}
-                  className={`flex w-full flex-col justify-center text-left px-4 min-h-12 py-2 ${theme.dropdownItem} ${theme.focusRing}`}
+                  className={`flex w-full items-center gap-3 text-left px-4 py-2 ${theme.dropdownItem} ${theme.focusRing}`}
                 >
-                  <span className="truncate text-sm">{displayBookTitle(book)}</span>
-                  {book.authorsDisplay || book.authors ? (
-                    <span className={`truncate ${textStyles.caption} ${theme.textMuted}`}>
-                      {book.authorsDisplay || book.authors}
-                    </span>
-                  ) : null}
+                  <span className="relative w-8 h-12 shrink-0 overflow-hidden rounded">
+                    <BookCover bookId={book.id} serverConfig={serverConfig} title={book.title} className="absolute inset-0 w-full h-full" />
+                  </span>
+                  <span className="flex flex-col min-w-0 flex-1">
+                    <span className="truncate text-sm">{book.title}</span>
+                    <span className={`truncate ${textStyles.caption} ${theme.textMuted}`}>{formatAuthorsFromItem(book)}</span>
+                  </span>
+                  {(book.editionCount ?? 0) > 1 && (
+                    <span className={`shrink-0 ${textStyles.caption} ${theme.accentText}`}>{t('book.editions')} · {book.editionCount}</span>
+                  )}
                 </button>
               ))}
             </>

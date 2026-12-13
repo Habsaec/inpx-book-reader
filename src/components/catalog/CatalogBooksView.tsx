@@ -349,6 +349,8 @@ export default function CatalogBooksView({
             onAction={onGoLanding}
             actionVariant="primary"
           />
+        ) : searchEmpty && !smartShelfHasBase && !hasActiveFilters ? (
+          <EmptyState icon={Inbox} title={t('shelfCard.noBooksYet')} />
         ) : (
           <EmptyState
             icon={Inbox}
@@ -394,7 +396,7 @@ export default function CatalogBooksView({
         />
       ) : null}
 
-      {isServerBrowse && subTab === 'books' && !selectedAuthor && !selectedSeries && !selectedSubgenre && (
+      {isServerBrowse && booksListLength > 0 && subTab === 'books' && !selectedAuthor && !selectedSeries && !selectedSubgenre && (
         <CatalogLoadMore
           loaded={booksListLength}
           total={listTotal}

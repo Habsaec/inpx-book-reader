@@ -3,13 +3,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
 import { ApiError } from '../../lib/inpxClient';
 
-const fetchRecentBooksMock = vi.fn();
+const searchCatalogMock = vi.fn();
 
 vi.mock('../../lib/inpxClient', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/inpxClient')>();
   return {
     ...actual,
-    fetchRecentBooks: (...args: unknown[]) => fetchRecentBooksMock(...args),
+    searchCatalog: (...args: unknown[]) => searchCatalogMock(...args),
   };
 });
 
@@ -24,12 +24,12 @@ const serverConfig = {
 
 describe('useCatalogData auth errors', () => {
   beforeEach(() => {
-    fetchRecentBooksMock.mockReset();
+    searchCatalogMock.mockReset();
   });
 
   it('calls onAuthExpired when catalog fetch returns 401', async () => {
     const onAuthExpired = vi.fn();
-    fetchRecentBooksMock.mockRejectedValue(new ApiError('Сессия устройства устарела', 401));
+    searchCatalogMock.mockRejectedValue(new ApiError('Сессия устройства устарела', 401));
 
     const { result } = renderHook(() =>
       useCatalogData({
@@ -48,6 +48,7 @@ describe('useCatalogData auth errors', () => {
     );
 
     await waitFor(() => {
+      expect(searchCatalogMock).toHaveBeenCalledWith(serverConfig, expect.objectContaining({ q: '', field: 'books', page: 1, pageSize: 24 }));
       expect(onAuthExpired).toHaveBeenCalled();
       expect(result.current.error).toMatch(/устарела/i);
     });

@@ -33,17 +33,17 @@ export default function CatalogBrowseLanding({
   }, []);
 
   return (
-    <div className="py-2 space-y-8 w-full max-w-[45rem] mx-auto">
-      <div className={`border-t ${theme.divider}`}>
+    <div className="py-1 space-y-3 w-full max-w-[45rem] mx-auto">
+      <div className={`grid grid-cols-2 min-[600px]:grid-cols-4 gap-x-4 border-t ${theme.divider}`}>
         {BROWSE_SHORTCUTS.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
             type="button"
             onClick={() => onBrowseTab?.(id)}
-            className={`w-full min-h-[3.75rem] flex items-center gap-3.5 px-0.5 text-left border-b ${theme.divider} ${theme.rowPress} ${theme.focusRing} ${motion.press}`}
+            className={`w-full min-h-12 flex items-center gap-2 px-0.5 text-left border-b ${theme.divider} ${theme.rowPress} ${theme.focusRing} ${motion.press}`}
           >
             <Icon className={`w-5 h-5 shrink-0 ${theme.textMuted}`} aria-hidden />
-            <span className={`flex-1 min-w-0 ${textStyles.bodyBold} ${theme.text}`}>{label}</span>
+            <span className={`flex-1 min-w-0 [overflow-wrap:anywhere] ${textStyles.bodyBold} ${theme.text}`}>{label}</span>
             <ChevronRight className={`w-5 h-5 shrink-0 ${theme.textMuted}`} aria-hidden />
           </button>
         ))}
@@ -51,18 +51,18 @@ export default function CatalogBrowseLanding({
           <button
             type="button"
             onClick={onOpenCollections}
-            className={`w-full min-h-[3.75rem] flex items-center gap-3.5 px-0.5 text-left border-b ${theme.divider} ${theme.rowPress} ${theme.focusRing} ${motion.press}`}
+            className={`w-full min-h-12 flex items-center gap-2 px-0.5 text-left border-b ${theme.divider} ${theme.rowPress} ${theme.focusRing} ${motion.press}`}
           >
             <ListOrdered className={`w-5 h-5 shrink-0 ${theme.textMuted}`} aria-hidden />
-            <span className={`flex-1 min-w-0 ${textStyles.bodyBold} ${theme.text}`}>{t('common.collections')}</span>
+            <span className={`flex-1 min-w-0 [overflow-wrap:anywhere] ${textStyles.bodyBold} ${theme.text}`}>{t('common.collections')}</span>
             <ChevronRight className={`w-5 h-5 shrink-0 ${theme.textMuted}`} aria-hidden />
           </button>
         ) : null}
       </div>
 
       {recent.length > 0 && (onOpenAuthor || onOpenSeries) ? (
-        <section className="space-y-2">
-          <h4 className={`${textStyles.sectionLabel} ${theme.text}`}>{t('catalogBrowseLanding.recent')}</h4>
+        <details>
+          <summary className={`${textStyles.sectionLabel} ${theme.text}`}>{t('catalogBrowseLanding.recent')}</summary>
           <div>
             {recent.map((item) => {
               const isAuthor = item.kind === 'author';
@@ -87,7 +87,7 @@ export default function CatalogBrowseLanding({
               );
             })}
           </div>
-        </section>
+        </details>
       ) : null}
     </div>
   );

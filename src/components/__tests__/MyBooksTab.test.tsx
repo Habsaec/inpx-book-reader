@@ -41,9 +41,9 @@ it.each([false, true])('returns from a profile collection by toolbar or system B
       <MyBooksTab {...props} openRequest={n ? { seg: 'read', n } : null} />
     </PageTitleProvider>
   );
-  const { rerender } = render(view());
+  const { rerender } = render(view(1));
 
-  rerender(view(1));
+  // A request can arrive with the very first render of a lazily mounted tab.
   fireEvent.click(screen.getByRole('button', { name: 'Назад' }));
   expect(actions.onReturnToProfile).toHaveBeenCalledTimes(1);
 

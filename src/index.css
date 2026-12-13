@@ -206,6 +206,12 @@ html[data-theme="light"] {
   -webkit-user-select: none;
   user-select: none;
 }
+/* Keep long action labels legible, with a balanced 2 × 2 layout for four actions. */
+.book-quick-actions > button { flex-basis: 6.25rem; }
+@media (max-width: 479px) {
+  .book-quick-actions:has(> button:nth-child(4):last-child) > button { flex-basis: 50%; }
+}
+
 .book-cover-inner {
   position: absolute;
   inset: 0;

@@ -13,7 +13,56 @@ import ProfileYearReview from './ProfileYearReview';
 import AccountSwitcherSheet from './AccountSwitcherSheet';
 import { listSavedAccounts, rememberAccount } from '../lib/accounts';
 import { clearServerCredentials } from '../lib/secureServerConfig';
-import { t } from '../i18n';
+import { getLocale, t } from '../i18n';
+import { displayAuthorName, fetchSentBooks, type YearReview } from '../lib/inpxClient';
+import Button from '../ui/Button';
+
+function SentBooks({ config, count, onOpenBook }: {
+  config: ServerConfig; count: number; onOpenBook: (book: YearReviewBook) => void;
+}) {
+  const [expanded, setExpanded] = React.useState(false);
+  const [sentPage, setSentPage] = React.useState(1);
+  const [sent, setSent] = React.useState<YearReview['sent']>();
+  const [error, setError] = React.useState('');
+  React.useEffect(() => {
+    let active = true;
+    setError('');
+    setSent(undefined);
+    fetchSentBooks(config, sentPage).then(result => {
+      if (!active) return;
+      if (result) setSent(result);
+      else setError(t('inpxClient.theServerReturnedAnInvalid'));
+    }).catch(e => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, [config, sentPage, count]);
+
+  return <li>
+    <button type="button" disabled={!error && !(sent?.count ?? count)} aria-expanded={expanded}
+      className={`w-full min-h-12 px-4 py-3 flex items-center justify-between gap-3 text-left border-t ${theme.divider} ${theme.rowPress} ${theme.focusRing}`}
+      onClick={() => setExpanded(!expanded)}>
+      <span className={`${textStyles.body} ${theme.textMuted}`}>{t('yearReview.sent')}</span>
+      <span className="inline-flex items-center gap-1.5 font-semibold">{sent?.count ?? count}<ChevronRight className={expanded ? 'size-4 rotate-90' : 'size-4'} aria-hidden /></span>
+    </button>
+    {expanded && <div className="px-4 pb-2">
+      {error || (!sent ? t('common.loading') : <>
+            {sent.items.map(book => (
+              <button type="button" key={book.id} onClick={() => onOpenBook(book)}
+                className="block w-full text-left py-3 border-t border-[var(--app-border)] break-words">
+                <strong>{book.title}</strong>
+                <span className={`block text-sm ${theme.textMuted}`}>
+                  {[book.authors.split(':').filter(Boolean).map(a => displayAuthorName(a)).join(', '), book.series, book.format.toUpperCase(), new Date(book.sentAt).toLocaleDateString(getLocale())].filter(Boolean).join(' · ')}
+                </span>
+              </button>
+            ))}
+            {sent.pages > 1 && <div className="flex items-center justify-between">
+              <Button variant="ghost" disabled={sent.page <= 1} onClick={() => setSentPage(sent.page - 1)}>{t('readerMail.prev')}</Button>
+              {sent.page} / {sent.pages}
+              <Button variant="ghost" disabled={sent.page >= sent.pages} onClick={() => setSentPage(sent.page + 1)}>{t('readerMail.next')}</Button>
+            </div>}
+      </>)}
+    </div>}
+  </li>;
+}
 
 interface ProfileScreenProps {
   profile: InpxProfile | null;
@@ -252,6 +301,9 @@ export default function ProfileScreen({
                     </button>
                   </li>
                 ))}
+                {statsOpen && isTabActive && isOnline && stats?.sentCount != null && (
+                  <SentBooks config={serverConfig} count={stats.sentCount} onOpenBook={onOpenBook} />
+                )}
               </ul>
             </div>
           </div>

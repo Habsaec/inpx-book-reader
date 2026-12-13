@@ -22,6 +22,7 @@ import {
   apiReadPath,
   apiWantPath,
   apiRatingPath,
+  apiSendToEreaderPath,
   apiReadingHistoryPath,
   bookIdNeedsSafeUrl,
   encodeBookRef,
@@ -54,6 +55,7 @@ export interface ReadingTimeSummary {
 export interface InpxProfile {
   user: { username: string; role: string; email?: string; hideRead?: boolean; downloadFormat?: string; telegramDigest?: boolean; homeLayout?: unknown; availableDownloadFormats?: string[] };
   userStats: {
+    sentCount?: number;
     readingCount: number;
     bookmarkCount: number;
     readBooksCount: number;
@@ -106,6 +108,9 @@ export interface InpxProfile {
 }
 
 export interface InpxBookItem {
+  editions?: InpxBookItem[];
+  editionCount?: number;
+  sentToEreader?: boolean;
   id: string;
   title: string;
   authors?: string;
@@ -494,8 +499,8 @@ function retryAfterMs(response: Response): number {
   return Number.isFinite(retryAt) ? Math.max(0, retryAt - Date.now()) : SERVER_BUSY_RETRY_MS;
 }
 
-async function apiJson<T>(config: ServerConfig, path: string, init: RequestInit = {}): Promise<T> {
-  return withTimeoutSignal(API_TIMEOUT_MS, init.signal ?? undefined, async (signal) => {
+async function apiJson<T>(config: ServerConfig, path: string, init: RequestInit = {}, timeout = API_TIMEOUT_MS): Promise<T> {
+  return withTimeoutSignal(timeout, init.signal ?? undefined, async (signal) => {
     const res = await apiFetch(config, path, { ...init, signal });
     if (!res.ok) {
       const text = await res.text().catch(() => '');
@@ -956,6 +961,22 @@ export async function fetchReadingStats(config: ServerConfig): Promise<ReadingSt
   }
 }
 
+export type EreaderOptions = { email: string; configured?: boolean; sentAt?: string; formats?: string[] };
+
+export function fetchEreaderOptions(config: ServerConfig, id: string) {
+  return apiJson<EreaderOptions>(config, `/api/ereader-email?bookId=${encodeURIComponent(toServerBookId(id))}`);
+}
+
+export function saveEreaderEmail(config: ServerConfig, email: string) {
+  return apiPostJson<{email: string}>(config, '/api/ereader-email', { email });
+}
+
+export function sendToEreader(config: ServerConfig, id: string, format: string) {
+  return apiJson<{ok: boolean; message: string}>(config, apiSendToEreaderPath(id), {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ format }),
+  }, 150_000);
+}
+
 export interface YearReviewBook {
   id: string;
   title: string;
@@ -966,6 +987,7 @@ export interface YearReviewBook {
 
 /** «Итоги года»: `GET /api/reading-stats/year?year=` (server with cover tones). */
 export interface YearReview {
+  sent?: { count: number; pages: number; page: number; items: (YearReviewBook & { sentAt: string; format: string; series: string })[] };
   /** A year, or 'all' for every year (then `byYear` instead of `byMonth`). */
   year: number | 'all';
   allTime: boolean;
@@ -1000,6 +1022,17 @@ function normalizeYearReviewBook(raw: unknown): YearReviewBook | null {
 }
 
 /** `null` on servers without the route (older than the year review). */
+function normalizeSentHistory(value: unknown): YearReview['sent'] {
+  const sent = value as YearReview['sent'];
+  if (!sent || !Array.isArray(sent.items)) return undefined;
+  return { ...sent, items: localizeBookIds(sent.items, 'id') };
+}
+
+export async function fetchSentBooks(config: ServerConfig, page: number) {
+  const data = await apiJson<YearReview>(config, `/api/reading-stats/year?year=all&sentOnly=1&sentPage=${page}`);
+  return normalizeSentHistory(data.sent);
+}
+
 export async function fetchYearReview(config: ServerConfig, year?: number | 'all'): Promise<YearReview | null> {
   let data: Record<string, unknown>;
   try {
@@ -1012,6 +1045,7 @@ export async function fetchYearReview(config: ServerConfig, year?: number | 'all
   const byMonth = list<number>(data.byMonth).map((n) => Number(n) || 0);
   const allTime = data.allTime === true || data.year === 'all';
   return {
+    sent: normalizeSentHistory(data.sent),
     year: allTime ? 'all' : (Number(data.year) || new Date().getFullYear()),
     allTime,
     total: Number(data.total) || 0,
@@ -1857,7 +1891,7 @@ export async function searchCatalog(
 }
 
 export interface SearchSuggestions {
-  books: Array<{ id: string; title: string; authors?: string; authorsDisplay?: string; seriesNo?: string | number }>;
+  books: InpxBookItem[];
   authors: Array<{ name: string; displayName?: string; bookCount?: number }>;
   series: Array<{ name: string; displayName?: string; bookCount?: number }>;
 }
@@ -2103,8 +2137,10 @@ export async function fetchFacetBooks(
   },
 ): Promise<Paginated<InpxBookItem>> {
   const params = new URLSearchParams({ facet, value, page: String(page), pageSize: '24' });
-  if (opts?.includeRead) params.set('hideRead', '0');
-  else appendHideReadParam(params);
+  if (opts?.includeRead) {
+    params.set('hideRead', '0');
+    params.set('editions', 'all');
+  } else appendHideReadParam(params);
   if (opts?.author) params.set('author', opts.author);
   if (opts?.sort) params.set('sort', opts.sort);
   if (opts?.lang) params.set('lang', opts.lang);
@@ -2490,9 +2526,9 @@ function capitalizeNamePart(part: string): string {
   const trimmed = part.trim();
   if (!trimmed) return '';
   return trimmed
-    .split(/([-])/g)
+    .split(/([-\s]+)/g)
     .map((seg) => {
-      if (seg === '-') return seg;
+      if (/^[-\s]+$/.test(seg)) return seg;
       if (!seg) return seg;
       return seg.charAt(0).toLocaleUpperCase('ru-RU') + seg.slice(1).toLocaleLowerCase('ru-RU');
     })
@@ -2644,6 +2680,8 @@ export function mapServerBook(
   const rawRate = item.libRate ?? (item as { lib_rate?: unknown }).lib_rate;
   return {
     id: toLocalBookId(item.id),
+    editionCount: item.editionCount,
+    sentToEreader: item.sentToEreader,
     title: item.title,
     author,
     authors: authors.length ? authors : undefined,
@@ -2723,31 +2761,6 @@ export async function revokeDeviceToken(config: ServerConfig, tokenId: string): 
   if (!res.ok && res.status !== 404) {
     throw new Error(t('inpxClient.couldNotRevokeTheDevice', { status: res.status }));
   }
-}
-
-export interface ServerDevice {
-  tokenId: string;
-  deviceName: string;
-  createdAt: string;
-  current: boolean;
-}
-
-/** Devices holding one of the ten signed-in slots (`GET /api/auth/devices`). */
-export async function fetchServerDevices(config: ServerConfig): Promise<{ limit: number; devices: ServerDevice[] }> {
-  const data = await apiJson<{ limit?: number; devices?: ServerDevice[] }>(config, '/api/auth/devices');
-  return {
-    limit: Number(data?.limit) || 0,
-    devices: Array.isArray(data?.devices)
-      ? data.devices
-        .filter((item) => item && typeof item.tokenId === 'string' && item.tokenId)
-        .map((item) => ({
-          tokenId: item.tokenId,
-          deviceName: String(item.deviceName || 'INPX Reader'),
-          createdAt: String(item.createdAt || ''),
-          current: Boolean(item.current),
-        }))
-      : [],
-  };
 }
 
 export interface AppPairingPayload {

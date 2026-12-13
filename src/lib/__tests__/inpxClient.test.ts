@@ -284,6 +284,7 @@ describe('patchReaderAnnotationApi', () => {
 
 describe('author and series formatting', () => {
   it('formats multiple authors from colon-separated INPX field', () => {
+    expect(formatAuthorLabel('Толстой Алексей:Конан-Дойл,Артур')).toBe('Толстой Алексей, Конан-Дойл Артур');
     expect(formatAuthorLabel('Tolstoy,Leo:Dostoevsky,Fyodor')).toContain('Tolstoy');
   });
 

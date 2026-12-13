@@ -6,6 +6,8 @@
 
 ## ⚡ Контракт разработки (не забывать)
 
+Перед проверкой интерфейса прочитай `../inpx-library-server/AGENTS.local.md`, если он есть. Используй указанный там сервер разработки и его существующую базу.
+
 > **Приложение разрабатывается исключительно для Android.** iOS, десктоп и веб как продукт не учитываем.
 > **Приложение и сервер — единая экосистема.** Любая задача выполняется с учётом обоих репозиториев.
 
@@ -72,10 +74,10 @@
 
 #### Аутентификация и профиль
 - `GET /api/profile` — данные профиля пользователя (`user.email` — email аккаунта, additive; `userStats.wantCount` — «Хочу прочитать», additive; `userStats.smartShelvesCount` — умные полки, additive: «Полки» в профиле = `shelvesCount + smartShelvesCount`; `userStats.readingTime` — `{ totalSeconds, todaySeconds, weekSeconds, currentStreakDays, longestStreakDays, activeDays }`, additive, отображается в `ProfileScreen.tsx`). Активное время чтения отправляется через `POST /api/books/:id/reading-time { seconds }` (`reportReadingTimeApi` в `FoliateReader.tsx`, 60 с heartbeat + flush при скрытии/закрытии; 404 старого сервера игнорируется)
+- `GET /api/ereader-email` (bookId → email, configured, formats, sentAt), `POST /api/ereader-email` (email), `POST /api/send-to-ereader/:id` (format, также /b64/:ref) — «Отправить на ридер» в карточке и меню книги. Сохранение адреса само по себе книгу не отправляет. В /api/profile userStats.sentCount, в статистике /api/reading-stats/year?year=all&sentOnly=1 поле sent (sentPage, по 30 книг), только успешные отправки, включая групповые.
 - `GET /api/account-email` / `POST /api/account-email` (`{ email }`, пусто = очистить) — email аккаунта `users.email`; 400 `PROFILE_INVALID_EMAIL`, 409 `PROFILE_EMAIL_TAKEN`. Отдельно от `GET/POST /api/ereader-email`
-- `POST /api/auth/device` — выдать device token (Android, после Basic Auth); на лимите 10 устройств — 409 `CONFLICT`
-- `GET /api/auth/devices` — активные device-токены аккаунта (`tokenId`, `deviceName`, `createdAt`, `current` для Bearer вызывающего); Настройки → Подключение показывает список и «Отвязать» для потерянного устройства (additive: на старом сервере 404 — блок скрыт)
-- `DELETE /api/auth/device/:tokenId` — отозвать device token (идемпотентно: 404 = уже отозван)
+- `POST /api/auth/device` — открыть сеанс приложения после Basic Auth. Ограничения на число устройств нет. Список устройств не запрашивается.
+- `DELETE /api/auth/device/:tokenId` — завершить сеанс при выходе из приложения.
 - `POST /api/auth/pairing` — создать одноразовый QR pairing-код (на сайте; пароль не включается)
 - `POST /api/auth/pairing/redeem` — обменять pairing `code` на device Bearer (`deviceToken`, `username`, `serverUrl`); вход через «Сканировать QR» в онбординге и настройках
 - `GET /api/favorites` — избранные авторы и серии (`authors`: `name`, `displayName`, `bookCount`, `coverBookId`; `series`: `name`, `displayName`, `bookCount`, `previewBookIds`). Since the favorites speed-up `coverBookId` is always null (an author = portrait or a placeholder with two letters in the written order («Головачев Василий» → ГВ), `authorInitials` in `AuthorPortrait.tsx`, no user icon any more; the app no longer passes it to `EntityPreviewRow`) and `previewBookIds` holds the first six volumes of the series (`ShelfCoverStack` draws up to six)
@@ -93,6 +95,8 @@
 - `GET /api/series-progress?name=` — `{ total, read, next: { id, title, seriesNo } | null }`: тома (издания одного тома считаются один раз), книги без номера в конце. В приложении: блок «Прочитано N из M» + «Начать читать / Читать следующую» на экране серии (`CatalogDrilldownPanel`), обновляется при изменении отметок «прочитано»; 404 → блок скрыт. Внутри читалки (веб и Android `FoliateReader` / `public/inpx-reader/reader.js`) перелистывание вперёд за последнюю страницу (`view.renderer.atEnd`) открывает виртуальную финальную страницу (`#finish-overlay` в теме читалки): быстрая оценка 1–5★ (`inpx-reader-rating-get`/`set` → `GET/POST/DELETE /api/rating/:id`), карточка следующей книги серии (`inpx-reader-open-next-series`) и возврат к тексту (свайп назад / кнопка); в `NextInSeriesSheet` при закрытии также доступна быстрая оценка 1–5★
 - `GET /api/series-info?name=` → `{ name, displayName, bookCount, volumeCount, authorCount, authors: [{ name, displayName, bookCount }] (≤ 24), genres: [{ name, displayName, displayNameEn, bookCount }] (≤ 12), languages: [{ code, bookCount }], yearFrom, yearTo }` (`fetchSeriesInfo`, `SeriesInfo` в `inpxClient.ts`): сведения о серии с учётом языков профиля, тома считаются как в прогрессе, годы — диапазон дат INPX. В приложении: `SeriesInfoBlock` в шапке экрана серии (`CatalogDrilldownPanel`) — авторы кнопками (открывают страницу автора через `openAuthorPage`), жанры, языки (`Intl.DisplayNames`), годы, «Томов» (если отличается от числа книг); грузится один раз на серию (не по отметкам «прочитано»); 404 / пустая серия → блок скрыт. Аддитивный `firstBookId` (авторская серия: у автора первого тома больше всех книг и ≥ 20%; не для журналов, антологий и серий-сборников) → `CatalogTab` грузит `fetchBookDetails` и над `SeriesInfoBlock` показывается аннотация первого тома (как на веб-странице серии)
 - `GET /api/browse/index?kind=authors|series&prefix=` → `{ kind, prefix, total, groups: [{ prefix, count }], items: [{ name, displayName, bookCount }] }` (`fetchAlphaIndex`, `AlphaIndexResult`; 404 на старом сервере → `null`): алфавитный указатель, как `/authors?idx=` на сайте. `AlphaIndexPanel` над серверными списками авторов / серий в `CatalogEntityLists` (не во время поиска): ряд русских и ряд латинских букв (язык интерфейса первым), путь «К › Ко › Кор», чипы следующей буквы с числами, при ≤ 60 именах — сами имена, а при больше 8 над ними остаются чипы следующей буквы, так что можно сузить до полной фамилии (до 40 букв; тап открывает автора / серию; имя, равное префиксу, — рядом с чипами). Открытая буква скрывает обычный список и сворачивает ряды букв в чип «Алфавит» (на телефоне они занимали полэкрана); префикс хранится до конца сессии (возврат со страницы автора)
+- Подсказка книги открывает карточку через mapServerBook с серверными ext и lang без скачивания. Сервер выбирает издание с учётом фильтров, языка и формата. sentToEreader относится к текущему пользователю и всей группе изданий.
+- В каталоге, новинках и сериях `editionCount` — число доступных изданий по автору и названию. `GET /api/books/:id/meta` возвращает `editions` с отдельными id и форматами, выбор заменяет текущую карточку целиком. Для массовых операций /api/facet-books?editions=all возвращает все файлы.
 - `GET /api/catalog` — поиск/просмотр каталога (без `q` тоже отдаёт книги); additive filters: `genre` (CSV/repeated, OR — хотя бы один), `lang`, `format`, `year`, `minRate`, `hasSeries` (1/0)
 - `GET /api/search?q=` — totals разделов `{ books, authors, series, notes?, preferredField?, routeField: null }`; `GET /api/reader-notes?q=&page=&pageSize=` (`fetchReaderNotesSearch`, 404 → пусто) возвращает совпадения по личным заметкам/цитатам; веб Enter всегда открывает книги с чипами Авторы/Серии/Заметки, а в Android `CatalogTab` при совпадениях показывает сворачиваемый блок «В ваших заметках: N» над результатами поиска
 - `GET /api/search/genres?q=` — жанры среди книг текущей выдачи (фасет для фильтра; опционально format/year/minRate/hasSeries)
@@ -197,6 +201,8 @@
 - `GET /health` — проверка доступности сервера (Настройки → Сеть: домашняя Wi‑Fi + LAN, запасные адреса сверху вниз; смена URL не сбрасывает device token)
 
 ### Android UI (независимый от сервера)
+
+В корне каталога доступны поиск и справочники. До поиска, выбора раздела или применения фильтров список книг не запрашивается и не показывается. В карточке личная оценка занимает отдельную строку, подписи действий переносятся. Без сервера при наличии загрузок поиск с главной и из каталога открывает «Скачанные». Если текущей книги нет, блок загрузок временно появляется даже при выключенной настройке.
 
 Android-приложение имеет **собственный мобильный UX** — не копирует `/lite/` и не повторяет веб-layout сервера.
 

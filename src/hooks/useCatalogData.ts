@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  fetchRecentBooks,
   searchCatalog,
   fetchAuthors,
   fetchSeries,
@@ -183,6 +182,17 @@ export function useCatalogData({
     Array<{ groupName: string; items: Array<{ name: string; bookCount?: number }> }>
   >([]);
   const [facetBooks, setFacetBooks] = React.useState<Book[]>([]);
+  React.useEffect(() => {
+    const onSent = (event: Event) => {
+      const { config, id } = (event as CustomEvent<{ config: ServerConfig; id: string }>).detail;
+      if (config.url !== serverConfig.url || config.username !== serverConfig.username) return;
+      const mark = (books: Book[]) => books.map(book => book.id === id ? { ...book, sentToEreader: true } : book);
+      setFacetBooks(mark);
+      setBooksList(mark);
+    };
+    window.addEventListener('inpx-ereader-sent', onSent);
+    return () => window.removeEventListener('inpx-ereader-sent', onSent);
+  }, [serverConfig.url, serverConfig.username]);
   const [authorGrouped, setAuthorGrouped] = React.useState<AuthorGroupedState | null>(null);
   const [authorOutsideSeries, setAuthorOutsideSeries] = React.useState(false);
   const [facetLoading, setFacetLoading] = React.useState(false);
@@ -318,7 +328,7 @@ export function useCatalogData({
 
     if (isBooks) {
       if (append) setBooksLoadingMore(true);
-      else if (q.length > 0 || hasBookFilters || booksListRef.current.length === 0) setBooksLoading(true);
+      else if (filterChanged || q.length > 0 || hasBookFilters || booksListRef.current.length === 0) setBooksLoading(true);
       else setIsRefreshing(true);
     } else {
       setBrowseLoading(true);
@@ -328,16 +338,10 @@ export function useCatalogData({
     void (async () => {
       try {
         if (subTab === 'books') {
-          const data =
-            q.length > 0 || hasBookFilters
-              ? await searchCatalog(serverConfig, {
-                  q: q.length > 0 ? q : '',
-                  field: 'books',
-                  sort: catalogSort,
-                  page,
-                  ...bookFilters,
-                })
-              : await fetchRecentBooks(serverConfig, page, catalogSort);
+          // An empty query browses the complete catalog, including older titles.
+          const data = await searchCatalog(serverConfig, {
+            q, field: 'books', sort: catalogSort, page, pageSize: 24, ...bookFilters,
+          });
           if (reqId !== dataRequestRef.current) return;
           const mapped = data.items.map((item) => mapServerBook(item as InpxBookItem, serverConfig) as Book);
           setBooksList((prev) => (append && page > 1 ? [...prev, ...mapped] : mapped));

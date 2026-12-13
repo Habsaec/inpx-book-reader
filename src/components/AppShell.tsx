@@ -34,6 +34,7 @@ interface AppShellProps {
   onOpenConnectionSettings?: () => void;
   onOpenQueue?: () => void;
   serverConfig: ServerConfig;
+  onSearchDownloads?: () => void;
   onSearchSubmit: (query: string) => void;
   onSearchAuthor: (name: string) => void;
   onSearchSeries: (name: string) => void;
@@ -64,6 +65,7 @@ function ShellFrame({
   isOnline,
   onOpenQueue,
   serverConfig,
+  onSearchDownloads,
   onSearchSubmit,
   onSearchAuthor,
   onSearchSeries,
@@ -97,7 +99,7 @@ function ShellFrame({
           : t('appShell.profile')
   );
   const onBack = pageTitle?.onBack ?? null;
-  const inlineSearch = (activeTab === 'home' || activeTab === 'catalog') && !onBack;
+  const inlineSearch = showSearch && !onBack;
   const toggleSearch = showSearch && !inlineSearch;
 
   React.useLayoutEffect(() => {
@@ -292,7 +294,13 @@ function ShellFrame({
           <div className="w-3 shrink-0" aria-hidden />
         )}
       </div>
-      {inlineSearch ? (
+      {inlineSearch && !isOnline && onSearchDownloads ? (
+        <button type="button" onClick={onSearchDownloads}
+          className={`mx-5 mb-3 min-h-12 flex items-center gap-3 px-4 ${theme.chip} ${radii.button} ${theme.focusRing}`}>
+          <Search className="w-5 h-5" aria-hidden />
+          {t('localBookFilter.findInMyBooks')}
+        </button>
+      ) : inlineSearch ? (
         <div className="relative px-5 pb-3 min-[600px]:px-8">
           <HomeSearchBar
             serverConfig={serverConfig}

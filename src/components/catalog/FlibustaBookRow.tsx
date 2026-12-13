@@ -128,6 +128,8 @@ function FlibustaBookRow({
         </span>
         <span className="flex-1 min-w-0 flex flex-col justify-center gap-0.5 py-2">
           <span className={`${textStyles.bookTitle} text-[1.0625rem] leading-[1.375rem] line-clamp-2 ${theme.text}`}>{titleText}</span>
+          {book.editionCount && book.editionCount > 1 ? <span className={`${textStyles.caption} ${theme.accentText}`}>{t('book.editions')} · {book.editionCount}</span> : null}
+          {book.sentToEreader && <span className={`${textStyles.caption} ${theme.accentText}`}>✓ {t('yearReview.sent')}</span>}
           {authorText ? (
             <span className={`${textStyles.caption} ${theme.textMuted} truncate`}>{authorText}</span>
           ) : null}

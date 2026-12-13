@@ -173,6 +173,7 @@ const KNOWN_CALL_HELPERS = {
   apiReadPath: () => ['/api/read/:param'],
   apiBookmarkPath: () => ['/api/bookmarks/:param'],
   apiWantPath: () => ['/api/want/:param'],
+  apiSendToEreaderPath: () => ['/api/send-to-ereader/:param'],
   apiRatingPath: () => ['/api/rating/:param'],
   apiReadingHistoryPath: () => ['/api/reading-history/:param'],
   coverApiPath: () => ['/api/books/:param/cover-thumb', '/api/books/:param/cover'],
