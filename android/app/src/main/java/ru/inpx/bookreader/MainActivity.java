@@ -90,7 +90,7 @@ public class MainActivity extends BridgeActivity {
         installWebViewFileChooser();
         installRenderProcessRecovery();
         showNativeSplashOverlay();
-        splashHandler.postDelayed(this::requestNotificationsOnce, 1500);
+        splashHandler.postDelayed(notificationPromptRunnable, 1500);
         splashHandler.post(splashPollRunnable);
         splashTimeoutRunnable = this::hideNativeSplashOverlay;
         splashHandler.postDelayed(splashTimeoutRunnable, SPLASH_MAX_MS);
@@ -102,7 +102,10 @@ public class MainActivity extends BridgeActivity {
      * until POST_NOTIFICATIONS is granted. The manifest declaration alone is not enough; ask once
      * per install, then let the system settings own a repeated denial.
      */
+    private final Runnable notificationPromptRunnable = this::requestNotificationsOnce;
+
     private void requestNotificationsOnce() {
+        if (isFinishing() || isDestroyed()) return;
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return;
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return;
         SharedPreferences prefs = getSharedPreferences("inpx_permissions", MODE_PRIVATE);
@@ -206,6 +209,7 @@ public class MainActivity extends BridgeActivity {
 
     private void hideNativeSplashOverlay() {
         splashHandler.removeCallbacks(splashPollRunnable);
+        splashHandler.removeCallbacks(notificationPromptRunnable);
         if (splashTimeoutRunnable != null) {
             splashHandler.removeCallbacks(splashTimeoutRunnable);
             splashTimeoutRunnable = null;
@@ -226,6 +230,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onDestroy() {
         splashHandler.removeCallbacks(splashPollRunnable);
+        splashHandler.removeCallbacks(notificationPromptRunnable);
         if (splashTimeoutRunnable != null) {
             splashHandler.removeCallbacks(splashTimeoutRunnable);
         }
