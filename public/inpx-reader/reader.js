@@ -116,6 +116,9 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
   const $ = (s) => document.getElementById(s);
   const readerBody = $('reader-body');
   const toolbarChapter = $('toolbar-chapter');
+  /* «Загрузка…» / «Loading…» из шаблона — не название главы. */
+  const initialToolbarChapter = (toolbarChapter?.textContent || '').trim();
+  toolbarChapter?.setAttribute('aria-busy', 'true');
   const progressText = $('progress-text');
   const panelKickerEl = $('panel-kicker');
   const panelTitleEl = $('panel-title');
@@ -541,6 +544,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
    * (no `relocate` for a moment), so reading does not begin on the first page before the jump.
    */
   window.addEventListener('message', (e) => {
+    if (e.source !== window.parent) return;
     if (e.data?.type !== 'inpx-reader-autostart-tts') return;
     const token = Number(e.data.token) || 0;
     if (!token || token === ttsAutostartToken) return;
@@ -3517,8 +3521,22 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
   }
 
   function getSnapshot() {
-    const ch = (ftChapter?.textContent || toolbarChapter?.textContent || '').trim() || rt('readerJs.currentPos');
+    const rawChapter = (ftChapter?.textContent || toolbarChapter?.textContent || '').trim();
+    const knownChapter = rawChapter && rawChapter !== initialToolbarChapter ? rawChapter : '';
+    const ch = knownChapter || rt('readerJs.currentPos');
     return { chapter: ch, percent: Math.round(fractionToProgress(currentFraction)) };
+  }
+
+  /* Книга открылась: если глава так и не определилась (нет TOC), не оставляем плейсхолдер
+     висеть в тулбаре, статус-строке и карточке «Сейчас читаете». */
+  function finishReaderLoading() {
+    toolbarChapter?.removeAttribute('aria-busy');
+    if (toolbarChapter && (toolbarChapter.textContent || '').trim() === initialToolbarChapter) {
+      toolbarChapter.textContent = '';
+    }
+    if (ftChapter && (ftChapter.textContent || '').trim() === initialToolbarChapter) {
+      ftChapter.textContent = '';
+    }
   }
 
   function updateBmCard() {
@@ -8486,7 +8504,9 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
       await loadBook();
       try { window.__DEBUG_LOG__?.('H4', 'reader:boot', 'loadBook done', {}); } catch { /* */ }
       applyAllAnnotations();
+      finishReaderLoading();
     } catch (e) {
+      finishReaderLoading();
       try {
         window.__DEBUG_LOG__?.('H3', 'reader:boot', 'catch', {
           msg: e instanceof Error ? e.message : String(e),

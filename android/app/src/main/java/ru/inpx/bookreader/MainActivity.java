@@ -1,10 +1,14 @@
 package ru.inpx.bookreader;
 
+import android.Manifest;
+import android.content.SharedPreferences;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.media.AudioManager;
 import android.os.Bundle;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.ActionMode;
@@ -28,6 +32,7 @@ import com.getcapacitor.WebViewListener;
 public class MainActivity extends BridgeActivity {
 
     private static final long SPLASH_MAX_MS = 15000;
+    private static final int NOTIFICATION_PERMISSION_REQUEST = 9071;
 
     private FrontLightSwipe lightSwipe;
     private View splashOverlay;
@@ -85,10 +90,25 @@ public class MainActivity extends BridgeActivity {
         installWebViewFileChooser();
         installRenderProcessRecovery();
         showNativeSplashOverlay();
+        splashHandler.postDelayed(this::requestNotificationsOnce, 1500);
         splashHandler.post(splashPollRunnable);
         splashTimeoutRunnable = this::hideNativeSplashOverlay;
         splashHandler.postDelayed(splashTimeoutRunnable, SPLASH_MAX_MS);
         handleLaunchIntent(getIntent());
+    }
+
+    /**
+     * Android 13+ shows no foreground-service notification (TTS «Now Playing», download progress)
+     * until POST_NOTIFICATIONS is granted. The manifest declaration alone is not enough; ask once
+     * per install, then let the system settings own a repeated denial.
+     */
+    private void requestNotificationsOnce() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return;
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return;
+        SharedPreferences prefs = getSharedPreferences("inpx_permissions", MODE_PRIVATE);
+        if (prefs.getBoolean("notifications_asked", false)) return;
+        prefs.edit().putBoolean("notifications_asked", true).apply();
+        requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATION_PERMISSION_REQUEST);
     }
 
     private void pollSplashHide() {

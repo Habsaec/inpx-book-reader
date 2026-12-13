@@ -92,9 +92,15 @@ describe('ApiError helpers', () => {
   });
 });
 
-describe('idempotent reader deletes', () => {
-  it('treats a 404 on DELETE bookmark/annotation as success', async () => {
-    const { deleteReaderBookmarkApi, deleteReaderAnnotationApi } = await import('../inpxClient');
+describe('idempotent deletes', () => {
+  it('treats a 404 on an already removed row as success', async () => {
+    const {
+      deleteReaderBookmarkApi,
+      deleteReaderAnnotationApi,
+      deleteReadingHistoryApi,
+      deleteServerShelf,
+      deleteSmartShelf,
+    } = await import('../inpxClient');
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ ok: false }), {
       status: 404,
       headers: { 'Content-Type': 'application/json' },
@@ -102,6 +108,9 @@ describe('idempotent reader deletes', () => {
 
     await expect(deleteReaderBookmarkApi(baseConfig, 'b1', 7)).resolves.toBeUndefined();
     await expect(deleteReaderAnnotationApi(baseConfig, 'b1', 7)).resolves.toBeUndefined();
+    await expect(deleteReadingHistoryApi(baseConfig, 'b1')).resolves.toBeUndefined();
+    await expect(deleteServerShelf(baseConfig, 7)).resolves.toBeUndefined();
+    await expect(deleteSmartShelf(baseConfig, 7)).resolves.toBeUndefined();
     vi.unstubAllGlobals();
   });
 
@@ -113,6 +122,26 @@ describe('idempotent reader deletes', () => {
     })));
 
     await expect(deleteReaderBookmarkApi(baseConfig, 'b1', 7)).rejects.toBeInstanceOf(ApiError);
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('server book aliases', () => {
+  it('maps a local id before adding or removing a book on a server shelf', async () => {
+    const { setServerBookAliases } = await import('../bookRef');
+    const { addBookToServerShelf, removeBookFromServerShelf } = await import('../inpxClient');
+    setServerBookAliases({ '9:857614': '6:857614' });
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push(`${init?.method ?? 'GET'} ${decodeURIComponent(String(input))} ${String(init?.body ?? '')}`);
+      return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }));
+    await addBookToServerShelf(baseConfig, 3, '9:857614');
+    await removeBookFromServerShelf(baseConfig, 3, '9:857614');
+    expect(calls[0]).toContain('"bookId":"6:857614"');
+    expect(calls[1]).toContain('/api/shelves/3/books/6%3A857614');
+    expect(calls.some((call) => call.includes('9%3A857614') || call.includes('"bookId":"9:857614"'))).toBe(false);
+    setServerBookAliases({});
     vi.unstubAllGlobals();
   });
 });

@@ -1,6 +1,6 @@
 import type { Book, ServerConfig } from '../types';
 import { assertDownloadedBookReadable, buildChaptersJson, enrichBookForDownload, fetchBookBinary } from './bookDownload';
-import { isAuthError } from './inpxClient';
+import { isAuthError, normalizeBaseUrl } from './inpxClient';
 import type { StorageDirectory } from './storageDirectory';
 import {
   checkStorageAccess,
@@ -39,6 +39,42 @@ export interface DownloadJob {
 }
 
 const QUEUE_STORAGE_KEY = 'inpx_download_queue_v1';
+
+/**
+ * Identity of the library a queued job belongs to. The active URL legitimately changes between
+ * home Wi-Fi / Tailscale / external address of the SAME server, and a device token may rotate;
+ * neither must drop the queue. The configured local / alternate addresses are stable, and the
+ * username separates accounts on one server.
+ */
+export function downloadQueueServerKey(
+  config: Pick<ServerConfig, 'url' | 'username' | 'localUrl' | 'alternateUrls'>,
+): string {
+  const urls = [config.localUrl, ...(config.alternateUrls || [])]
+    .map((url) => normalizeBaseUrl(url || ''))
+    .filter(Boolean);
+  const stable = urls.length
+    ? [...new Set(urls)].sort().join(',')
+    : normalizeBaseUrl(config.url);
+  return `${String(config.username || '').trim().toLowerCase()}\0${stable}`;
+}
+
+interface PersistedDownloadQueue {
+  serverKey: string;
+  jobs: DownloadJob[];
+}
+
+/** Read a persisted queue, rejecting a legacy identity-less array or another library's jobs. */
+export function readPersistedDownloadQueue(
+  value: unknown,
+  currentKey = '',
+): PersistedDownloadQueue | null {
+  if (Array.isArray(value) || !value || typeof value !== 'object') return null;
+  const record = value as Partial<PersistedDownloadQueue>;
+  const serverKey = String(record.serverKey || '');
+  if (!serverKey || !Array.isArray(record.jobs)) return null;
+  if (currentKey && serverKey !== currentKey) return null;
+  return { serverKey, jobs: record.jobs };
+}
 
 /** Max simultaneous book downloads (network + disk). */
 export const MAX_CONCURRENT_DOWNLOADS = 2;
@@ -88,6 +124,8 @@ class DownloadQueueManager {
   private offlinePaused = false;
   /** url + user + token. Смена библиотеки не должна докачивать чужие id. */
   private serverKey = '';
+  /** Identity of the jobs currently in memory / loaded from IndexedDB. */
+  private jobsServerKey = '';
 
   async hydrate(): Promise<void> {
     if (this.hydrated) return;
@@ -107,15 +145,20 @@ class DownloadQueueManager {
       return;
     }
     try {
-      const saved = (await get(QUEUE_STORAGE_KEY)) as DownloadJob[] | undefined;
-      if (saved?.length) {
+      const saved = await get(QUEUE_STORAGE_KEY) as unknown;
+      const persisted = readPersistedDownloadQueue(saved, this.serverKey);
+      const savedJobs = persisted?.jobs ?? [];
+      /* Old arrays have no server identity; running them under whatever account is active now
+         could download another library's ids. Compare before touching the jobs. */
+      if (persisted && savedJobs.length) {
         // Race: a download may have started while IDB was loading.
         if (this.abortControllers.size > 0 || this.activeCount > 0) {
           this.notify();
           this.pumpQueue();
           return;
         }
-        const incoming = saved
+        this.jobsServerKey = persisted.serverKey;
+        const incoming = savedJobs
           .map((j) =>
             j.status === 'downloading' || j.status === 'saving'
               ? { ...j, status: 'queued' as const, progress: 0, startedAt: null }
@@ -151,7 +194,7 @@ class DownloadQueueManager {
 
   private persist(): void {
     this.lastPersistAt = Date.now();
-    void set(QUEUE_STORAGE_KEY, this.jobs.filter(job => !job.silent)).catch(() => {});
+    this.persistNow();
     this.notify();
   }
 
@@ -162,8 +205,14 @@ class DownloadQueueManager {
   private persistThrottled(): void {
     if (Date.now() - this.lastPersistAt < 300) return;
     this.lastPersistAt = Date.now();
-    void set(QUEUE_STORAGE_KEY, this.jobs.filter(job => !job.silent)).catch(() => {});
+    this.persistNow();
     this.progressListeners.forEach((fn) => fn());
+  }
+
+  private persistNow(): void {
+    const tag = this.jobsServerKey || this.serverKey;
+    const jobs = this.jobs.filter(job => !job.silent);
+    void set(QUEUE_STORAGE_KEY, { serverKey: tag, jobs } satisfies PersistedDownloadQueue).catch(() => {});
   }
 
   subscribe(fn: Listener): () => void {
@@ -195,9 +244,10 @@ class DownloadQueueManager {
     onError?: (book: Book, error: string) => void;
   }): void {
     const prevCanDownload = this.canDownload;
-    const nextKey = `${opts.serverConfig.url}\0${opts.serverConfig.username}\0${opts.serverConfig.deviceToken || ''}`;
-    const serverChanged = this.serverKey !== '' && this.serverKey !== nextKey;
+    const nextKey = downloadQueueServerKey(opts.serverConfig);
+    const serverChanged = this.jobsServerKey !== '' && this.jobsServerKey !== nextKey;
     this.serverKey = nextKey;
+    if (!this.jobsServerKey) this.jobsServerKey = nextKey;
     this.serverConfig = opts.serverConfig;
     this.storageDirectory = opts.storageDirectory;
     this.canDownload = opts.canDownload;
@@ -254,6 +304,7 @@ class DownloadQueueManager {
     this.finishedCleanupTimers.clear();
     this.offlinePaused = false;
     this.jobs = this.jobs.filter((job) => job.status === 'saved');
+    this.jobsServerKey = this.serverKey;
     this.persist();
   }
 

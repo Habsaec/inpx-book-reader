@@ -41,6 +41,7 @@
     "readerJs.copyFailed": "Could not copy",
     "readerJs.annotationRemoved": "Note deleted",
     "readerJs.noteSaved": "Note saved",
+    "readerJs.saveFailed": "Could not save",
     "readerJs.noNotes": "No notes yet",
     "readerJs.notesHint": "Select text and add a note",
     "readerJs.tocNotFound": "No table of contents",

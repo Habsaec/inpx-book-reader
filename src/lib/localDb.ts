@@ -396,6 +396,10 @@ export async function initLocalDb(): Promise<void> {
       }
     }
   })();
+  // A transient migration/step failure must not poison every retry until the process restarts.
+  initPromise.catch(() => {
+    initPromise = null;
+  });
   return initPromise;
 }
 

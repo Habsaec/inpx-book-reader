@@ -41,6 +41,7 @@
     "readerJs.copyFailed": "Не удалось скопировать",
     "readerJs.annotationRemoved": "Заметка удалена",
     "readerJs.noteSaved": "Заметка сохранена",
+    "readerJs.saveFailed": "Не удалось сохранить",
     "readerJs.noNotes": "Заметок пока нет",
     "readerJs.notesHint": "Выделите текст и добавьте заметку",
     "readerJs.tocNotFound": "Оглавление не найдено",

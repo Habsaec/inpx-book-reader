@@ -535,6 +535,16 @@ async function apiDelete(config: ServerConfig, path: string): Promise<void> {
   await apiJson(config, path, { method: 'DELETE' });
 }
 
+/** DELETE is idempotent: a retried offline operation meeting an already absent row is a success. */
+async function apiDeleteIfPresent(config: ServerConfig, path: string): Promise<void> {
+  try {
+    await apiDelete(config, path);
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return;
+    throw e;
+  }
+}
+
 /**
  * Server lists carry the server's book id; a book stored on the device under an older id
  * (serverBookAliases.ts) must come back under the local one, or the Home hero / «Недавно
@@ -1183,7 +1193,7 @@ export async function createServerShelf(config: ServerConfig, name: string, desc
 }
 
 export async function deleteServerShelf(config: ServerConfig, shelfId: number): Promise<void> {
-  await apiDelete(config, `/api/shelves/${shelfId}`);
+  await apiDeleteIfPresent(config, `/api/shelves/${shelfId}`);
 }
 
 export interface ServerSmartShelf {
@@ -1241,7 +1251,7 @@ export async function createSmartShelf(config: ServerConfig, name: string, query
 }
 
 export async function deleteSmartShelf(config: ServerConfig, shelfId: number): Promise<void> {
-  await apiDelete(config, `/api/smart-shelves/${shelfId}`);
+  await apiDeleteIfPresent(config, `/api/smart-shelves/${shelfId}`);
 }
 
 export async function fetchShelfBooks(config: ServerConfig, shelfId: number): Promise<InpxBookItem[]> {
@@ -1283,13 +1293,14 @@ export async function fetchSmartShelfBooks(
 }
 
 export async function addBookToServerShelf(config: ServerConfig, shelfId: number, bookId: string): Promise<void> {
-  await apiPostJson(config, `/api/shelves/${shelfId}/books`, { bookId });
+  await apiPostJson(config, `/api/shelves/${shelfId}/books`, { bookId: toServerBookId(bookId) });
 }
 
 export async function removeBookFromServerShelf(config: ServerConfig, shelfId: number, bookId: string): Promise<void> {
-  const path = bookIdNeedsSafeUrl(bookId)
-    ? `/api/shelves/${shelfId}/books/b64/${encodeBookRef(bookId)}`
-    : `/api/shelves/${shelfId}/books/${encodeURIComponent(bookId)}`;
+  const id = toServerBookId(bookId);
+  const path = bookIdNeedsSafeUrl(id)
+    ? `/api/shelves/${shelfId}/books/b64/${encodeBookRef(id)}`
+    : `/api/shelves/${shelfId}/books/${encodeURIComponent(id)}`;
   await apiDelete(config, path);
 }
 
@@ -1611,7 +1622,7 @@ export async function resolveServerBookIds(
 }
 
 export async function deleteReadingHistoryApi(config: ServerConfig, bookId: string): Promise<void> {
-  await apiDelete(config, apiReadingHistoryPath(bookId));
+  await apiDeleteIfPresent(config, apiReadingHistoryPath(bookId));
 }
 
 export interface ServerReaderBookmark {

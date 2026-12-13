@@ -291,6 +291,7 @@ const CALL_SPECS = [
   { name: 'apiPostJson', pathArg: 1, method: 'POST' },
   { name: 'apiPutJson', pathArg: 1, method: 'PUT' },
   { name: 'apiDelete', pathArg: 1, method: 'DELETE' },
+  { name: 'apiDeleteIfPresent', pathArg: 1, method: 'DELETE' },
   { name: 'apiFetch', pathArg: 1, method: '', methodArg: 2 },
   { name: 'apiFetchWithTimeout', pathArg: 1, method: '', methodArg: 2 },
   { name: 'softFetchJson', pathArg: 1, method: 'GET' },

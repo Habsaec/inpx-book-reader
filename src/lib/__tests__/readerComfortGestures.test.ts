@@ -56,6 +56,21 @@ describe('reading gestures do not steal the page', () => {
     expect(reader).not.toContain('if (dx < 0) goNextPage()');
   });
 
+  it('only the app parent can autostart read-aloud', () => {
+    const reader = readPublic('inpx-reader/reader.js');
+    const handler = sliceFn(reader, "window.addEventListener('message', (e) => {", "function onTtsSleepChange");
+    expect(handler).toContain('inpx-reader-autostart-tts');
+    expect(handler).toContain('if (e.source !== window.parent) return;');
+  });
+
+  it('does not keep the loading placeholder as the chapter name', () => {
+    const reader = readPublic('inpx-reader/reader.js');
+    expect(reader).toContain('const initialToolbarChapter');
+    expect(reader).toContain('function finishReaderLoading()');
+    expect(reader).toContain("rawChapter !== initialToolbarChapter");
+    expect(reader).toContain('finishReaderLoading();');
+  });
+
   it('still offers a cross-device jump dialog if sync lands after the veil', () => {
     const bootstrap = readPublic('inpx-reader/bootstrap.js');
     const seed = sliceFn(

@@ -1994,6 +1994,11 @@ public final class BookStorageAccess {
             walkBookFiles(root, "", out, 0);
             return out;
         }
+        if (isFileUri(treeUri)) {
+            File root = new File(Uri.parse(treeUri).getPath());
+            walkBookFiles(root, "", out, 0);
+            return out;
+        }
         DocumentFile root = DocumentFile.fromTreeUri(context, Uri.parse(treeUri));
         walkBookDocs(root, "", out, 0);
         return out;
@@ -2054,9 +2059,11 @@ public final class BookStorageAccess {
             ext = displayName.substring(dot);
         }
         String relativePath = "Imports/" + displayName;
-        DocumentFile importRoot = DocumentFile.fromTreeUri(context, Uri.parse(treeUri));
         int n = 2;
-        while (importRoot != null && resolveSafPath(importRoot, relativePath, false) != null) {
+        /* fileExists handles downloads://, file:// and SAF trees. DocumentFile.fromTreeUri
+           throws on the default downloads:// / file:// storage, which made import from a file
+           manager fail before anything was written. */
+        while (fileExists(context, treeUri, relativePath)) {
             relativePath = "Imports/" + nameOnly + " (" + n + ")" + ext;
             n++;
             if (n > 200) break;

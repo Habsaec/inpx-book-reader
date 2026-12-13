@@ -690,7 +690,10 @@ export async function hydrateOfflineReaderStore(): Promise<void> {
         }
       }
       hydrated = true;
-    })();
+    })().catch((err) => {
+      hydratePromise = null;
+      throw err;
+    });
   }
   return hydratePromise;
 }

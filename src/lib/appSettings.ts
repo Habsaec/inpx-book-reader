@@ -150,7 +150,10 @@ export async function hydrateAppSettings(): Promise<void> {
       // The UI renders before this finishes: hooks that read settings at mount re-read on this event
       // (a list read as empty and then saved would wipe the stored one — pinned launcher apps did).
       if (typeof window !== 'undefined') window.dispatchEvent(new Event(APP_SETTINGS_HYDRATED_EVENT));
-    })();
+    })().catch((err) => {
+      hydratePromise = null;
+      throw err;
+    });
   }
   return hydratePromise;
 }

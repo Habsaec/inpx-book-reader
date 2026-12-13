@@ -6,6 +6,7 @@ import {
   applyIframeReaderStore,
   applyNewerLocalPositionIfNeeded,
   ensureOfflineReaderAnnotation,
+  flushOfflineReaderStore,
   offlineReaderStorageKey,
   migrateOfflineReaderPositionForFormat,
   primeReaderLocalStorage,
@@ -78,6 +79,23 @@ describe('offline reader position restore', () => {
     expect(parsed.paginatorPages).toBe(280);
     expect(parsed.sectionIndex).toBe(3);
     expect(parsed.fraction).toBe(0.425);
+  });
+
+  it('flush writes a debounced edit before an account snapshot is taken', async () => {
+    const bookId = 'book-flush-before-switch';
+    writeOfflineReaderData(bookId, {
+      position: 'app:ch7:p70',
+      progress: 70,
+      fraction: 0.7,
+      updatedAt: '2026-12-13T10:00:00.000Z',
+      bookmarks: [],
+      annotations: [],
+    });
+    await flushOfflineReaderStore();
+    expect(localDb.upsertReaderData).toHaveBeenCalledWith(
+      bookId,
+      expect.stringContaining('app:ch7:p70'),
+    );
   });
 
   it('primeReaderLocalStorage skips empty progress', () => {

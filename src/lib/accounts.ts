@@ -23,6 +23,7 @@ import {
   isUsingIndexedDbFallback,
   type PersonalDataSnapshot,
 } from './localDb';
+import { flushOfflineReaderStore } from './offlineReaderStore';
 import { isNativeApp } from './platform';
 import {
   activateAccountCredentials,
@@ -166,6 +167,7 @@ async function swapPersonalData(fromOwner: string, toOwner: string): Promise<{ r
   if (isNativeApp() && isUsingIndexedDbFallback()) {
     throw new Error(t('accounts.theAppDatabaseIsUnavailable'));
   }
+  await flushOfflineReaderStore();
   freezeLocalWrites();
   const current = await exportPersonalData();
   const localPart: Record<string, string> = {};
