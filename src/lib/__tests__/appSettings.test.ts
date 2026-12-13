@@ -69,4 +69,24 @@ describe('appSettings', () => {
     setAppSettingJson(APP_SETTING_KEYS.searchHistory, ['tolstoy', 'dostoevsky']);
     expect(getAppSettingJson(APP_SETTING_KEYS.searchHistory, [])).toEqual(['tolstoy', 'dostoevsky']);
   });
+
+  it('defaults readerUseDisplayCutout to false and persists changes', async () => {
+    const {
+      hydrateAppSettings,
+      getReaderUseDisplayCutout,
+      setReaderUseDisplayCutout,
+      getAppSettingString,
+      APP_SETTING_KEYS,
+    } = await import('../appSettings');
+    await hydrateAppSettings();
+    expect(getReaderUseDisplayCutout()).toBe(false);
+
+    setReaderUseDisplayCutout(true);
+    expect(getReaderUseDisplayCutout()).toBe(true);
+    expect(getAppSettingString(APP_SETTING_KEYS.readerUseDisplayCutout)).toBe('1');
+
+    setReaderUseDisplayCutout(false);
+    expect(getReaderUseDisplayCutout()).toBe(false);
+    expect(getAppSettingString(APP_SETTING_KEYS.readerUseDisplayCutout)).toBe('0');
+  });
 });

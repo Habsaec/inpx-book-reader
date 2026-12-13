@@ -33,6 +33,7 @@ export const APP_SETTING_KEYS = {
   storageNames: 'storage_names',
   libraryFolders: 'library_folders',
   seriesPrefetch: 'series_prefetch',
+  readerUseDisplayCutout: 'reader_use_display_cutout',
 } as const;
 
 export type HomeRecentMode = 'on' | 'off' | 'fav';
@@ -54,6 +55,14 @@ export function getStorageNameStyle(): StorageNameStyle {
 export function getSeriesPrefetchMode(): SeriesPrefetchMode {
   const raw = getAppSettingString(APP_SETTING_KEYS.seriesPrefetch, 'wifi');
   return raw === 'always' || raw === 'off' ? raw : 'wifi';
+}
+
+export function getReaderUseDisplayCutout(): boolean {
+  return getAppSettingString(APP_SETTING_KEYS.readerUseDisplayCutout, '0') === '1';
+}
+
+export function setReaderUseDisplayCutout(enabled: boolean): void {
+  setAppSettingRaw(APP_SETTING_KEYS.readerUseDisplayCutout, enabled ? '1' : '0');
 }
 
 // Per-device / per-account caches never go into the settings file (launcher: `launcherHome.ts`).

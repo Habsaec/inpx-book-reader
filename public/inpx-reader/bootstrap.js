@@ -1344,6 +1344,19 @@ function debugLog(hypothesisId, location, message, data) {
       }
       return;
     }
+    if (e.data?.type === 'inpx-reader-cutout') {
+      const on = Boolean(e.data.enabled);
+      const changed = document.documentElement.classList.contains('reader-use-cutout') !== on;
+      document.documentElement.classList.toggle('reader-use-cutout', on);
+      if (changed) {
+        try {
+          window.dispatchEvent(new Event('resize'));
+        } catch {
+          /* ignore */
+        }
+      }
+      return;
+    }
     if (e.data?.type === 'inpx-reader-seed-store' && e.data.bookId === bookId && e.data.data) {
       const before = readReaderData();
       const merged = mergeReaderStores(before, e.data.data);

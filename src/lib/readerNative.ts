@@ -89,6 +89,7 @@ interface ReaderNativePlugin {
   }): Promise<void>;
   setSystemTextSelectionMenuEnabled(options: { enabled: boolean }): Promise<void>;
   setOrientationLock(options: { mode: 'auto' | 'portrait' | 'landscape' }): Promise<void>;
+  setDisplayCutoutMode(options: { enabled: boolean }): Promise<void>;
   addListener(
     event: 'ttsStart' | 'ttsEnd' | 'ttsError',
     handler: (data: { utteranceId: string }) => void,

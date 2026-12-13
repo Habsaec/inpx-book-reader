@@ -754,6 +754,8 @@ export const en: Record<EnKey, string> = {
   'syncSettingsTab.regularScreen': 'Regular screen',
   'syncSettingsTab.highContrastNoAnimations': 'High contrast, no animations',
   'syncSettingsTab.eInkModeIsOff': 'E-ink mode is off',
+  'syncSettingsTab.readerDisplayCutout': 'Use display cutout',
+  'syncSettingsTab.readerDisplayCutoutHint': 'Extend reader viewport into the camera cutout area',
   'syncSettingsTab.on': 'On',
   'syncSettingsTab.off': 'Off',
   'syncSettingsTab.recentNewBooksAndRecommendations': 'Recent, new books and recommendations on the home screen',

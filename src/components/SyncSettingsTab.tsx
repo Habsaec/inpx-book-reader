@@ -69,6 +69,8 @@ import {
   getSeriesPrefetchMode,
   getStorageNameStyle,
   importAppSettingsJson,
+  getReaderUseDisplayCutout,
+  setReaderUseDisplayCutout,
   setAppSettingRaw,
   APP_SETTING_KEYS,
   type HomeRecentMode,
@@ -183,6 +185,7 @@ export default function SyncSettingsTab({
   const [libraryFolders, setLibraryFolders] = React.useState(() => readLibraryFolders(storageDirectory));
   const [nameStyle, setNameStyle] = React.useState(getStorageNameStyle);
   const [seriesPrefetch, setSeriesPrefetch] = React.useState(getSeriesPrefetchMode);
+  const [readerUseDisplayCutout, setReaderUseDisplayCutoutState] = React.useState(getReaderUseDisplayCutout);
   React.useEffect(() => {
     const refresh = () => {
       setLibraryFolders(readLibraryFolders(storageDirectory));
@@ -604,6 +607,30 @@ export default function SyncSettingsTab({
                 selected: einkMode === item.id,
                 onSelect: () => onChangeEinkMode(item.id),
               }))}
+            />
+            <SettingsChoice
+              label={t('syncSettingsTab.readerDisplayCutout')}
+              hint={t('syncSettingsTab.readerDisplayCutoutHint')}
+              options={[
+                {
+                  id: 'on',
+                  label: t('syncSettingsTab.on'),
+                  selected: readerUseDisplayCutout,
+                  onSelect: () => {
+                    setReaderUseDisplayCutout(true);
+                    setReaderUseDisplayCutoutState(true);
+                  },
+                },
+                {
+                  id: 'off',
+                  label: t('syncSettingsTab.off'),
+                  selected: !readerUseDisplayCutout,
+                  onSelect: () => {
+                    setReaderUseDisplayCutout(false);
+                    setReaderUseDisplayCutoutState(false);
+                  },
+                },
+              ]}
             />
             <LauncherSettings />
             <SleepScreenSettings />

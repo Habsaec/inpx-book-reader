@@ -248,6 +248,27 @@ public class ReaderNativePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void setDisplayCutoutMode(PluginCall call) {
+        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", Boolean.FALSE));
+        android.app.Activity activity = getActivity();
+        if (activity == null) {
+            call.resolve();
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            Window window = activity.getWindow();
+            if (window != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                WindowManager.LayoutParams lp = window.getAttributes();
+                lp.layoutInDisplayCutoutMode = enabled
+                    ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+                window.setAttributes(lp);
+            }
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
     public void getSafeAreaInsets(PluginCall call) {
         getActivity().runOnUiThread(() -> {
             float density = getActivity().getResources().getDisplayMetrics().density;

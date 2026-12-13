@@ -748,6 +748,8 @@ export const ru = {
   'syncSettingsTab.regularScreen': 'Обычный экран',
   'syncSettingsTab.highContrastNoAnimations': 'Высокий контраст, без анимаций',
   'syncSettingsTab.eInkModeIsOff': 'Режим e-ink выключен',
+  'syncSettingsTab.readerDisplayCutout': 'Экран под вырезом камеры',
+  'syncSettingsTab.readerDisplayCutoutHint': 'Расширять текст читалки в область выреза экрана',
   'syncSettingsTab.on': 'Вкл',
   'syncSettingsTab.off': 'Выкл',
   'syncSettingsTab.recentNewBooksAndRecommendations': 'Недавно, новинки и рекомендации на главной',

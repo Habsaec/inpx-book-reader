@@ -22,7 +22,7 @@ import { useBackHandler } from '../hooks/useBackHandler';
 import EmptyState from '../ui/EmptyState';
 import { BookOpen } from 'lucide-react';
 import { applyReaderOrientationLock } from '../lib/readerOrientation';
-import { APP_SETTING_KEYS, getAppSettingJson } from '../lib/appSettings';
+import { APP_SETTING_KEYS, APP_SETTINGS_HYDRATED_EVENT, getAppSettingJson, getReaderUseDisplayCutout } from '../lib/appSettings';
 import { applyIframeReaderStore, primeReaderLocalStorage, readOfflineReaderData } from '../lib/offlineReaderStore';
 import { BOOK_OPEN_SYNC_DONE_EVENT, peekRecentBookOpenSyncDone } from '../lib/bookOpenSyncNotify';
 import {
@@ -340,6 +340,21 @@ export default function FoliateReader({
   }, []);
 
   const safeAreaRef = React.useRef<SafeAreaInsets>({ top: 0, bottom: 0, left: 0, right: 0 });
+  const [readerUseDisplayCutout, setReaderUseDisplayCutout] = React.useState(getReaderUseDisplayCutout);
+
+  React.useEffect(() => {
+    const syncCutout = () => setReaderUseDisplayCutout(getReaderUseDisplayCutout());
+    window.addEventListener(APP_SETTINGS_HYDRATED_EVENT, syncCutout);
+    return () => window.removeEventListener(APP_SETTINGS_HYDRATED_EVENT, syncCutout);
+  }, []);
+
+  React.useEffect(() => {
+    if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return;
+    void ReaderNative.setDisplayCutoutMode({ enabled: readerUseDisplayCutout }).catch(() => {});
+    return () => {
+      void ReaderNative.setDisplayCutoutMode({ enabled: false }).catch(() => {});
+    };
+  }, [readerUseDisplayCutout]);
 
   const storageUri = localFile.storageUri;
   const localFileName = localFile.localFileName;
@@ -520,7 +535,8 @@ export default function FoliateReader({
 
   const postReaderChromeInsets = React.useCallback((target: Window | null) => {
     postSafeAreaToWindow(target, safeAreaRef.current);
-  }, []);
+    target?.postMessage({ type: 'inpx-reader-cutout', enabled: readerUseDisplayCutout }, '*');
+  }, [readerUseDisplayCutout]);
 
   // Keep session metadata fresh without remounting the Foliate iframe
   // (nextInSeries / offline / cover changes must not tear down the book).
@@ -547,6 +563,10 @@ export default function FoliateReader({
       { type: 'inpx-reader-eink', active: Boolean(einkActive) },
       '*',
     );
+    iframeRef.current?.contentWindow?.postMessage(
+      { type: 'inpx-reader-cutout', enabled: readerUseDisplayCutout },
+      '*',
+    );
   }, [
     iframeSrc,
     bookId,
@@ -559,6 +579,7 @@ export default function FoliateReader({
     storageUri,
     localFileName,
     einkActive,
+    readerUseDisplayCutout,
     offline,
     nextInSeries,
   ]);
