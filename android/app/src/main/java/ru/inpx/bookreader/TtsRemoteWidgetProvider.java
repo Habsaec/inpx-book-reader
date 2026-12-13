@@ -3,6 +3,7 @@ package ru.inpx.bookreader;
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -45,7 +46,13 @@ public class TtsRemoteWidgetProvider extends AppWidgetProvider {
     }
 
     public static void refreshAll(Context context) {
-        ContinueReadingWidgetProvider.refreshProvider(context, TtsRemoteWidgetProvider.class);
+        /* Direct update instead of a broadcast: an existing RemoteViews survives an app upgrade
+           until the provider re-inflates it, which is exactly the «old layout stays» symptom. */
+        AppWidgetManager manager = AppWidgetManager.getInstance(context);
+        int[] ids = manager.getAppWidgetIds(new ComponentName(context, TtsRemoteWidgetProvider.class));
+        for (int id : ids) {
+            updateAppWidget(context, manager, id);
+        }
     }
 
     static void updateAppWidget(Context context, AppWidgetManager appWidgetManager, int appWidgetId) {

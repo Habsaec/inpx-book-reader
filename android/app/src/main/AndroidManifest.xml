@@ -146,6 +146,14 @@
         </receiver>
 
         <receiver
+            android:name=".WidgetRefreshReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
             android:name=".FollowingWidgetProvider"
             android:exported="true"
             android:label="@string/widget_following_label">
