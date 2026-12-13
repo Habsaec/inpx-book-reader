@@ -22,8 +22,10 @@ import java.io.File;
 public class TtsRemoteWidgetProvider extends AppWidgetProvider {
     private static final int ACCENT = 0xFFD4AC5C;
     private static final int ON_DARK = 0xFFF2EBE0;
-    /** Below this width the sleep button is dropped so play / skip keep their size. */
-    private static final int SLEEP_MIN_WIDTH_DP = 230;
+    /** Below this width the tall layout drops the sleep button so play / skip keep their size. */
+    private static final int SLEEP_MIN_WIDTH_DP = 240;
+    /** Wide layout: usable width of the right panel (minus its 16dp paddings) for all four buttons. */
+    private static final int WIDE_SLEEP_MIN_PANEL_DP = 148;
 
     @Override
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
@@ -100,9 +102,15 @@ public class TtsRemoteWidgetProvider extends AppWidgetProvider {
         views.setViewVisibility(R.id.widget_tts_next, controls);
         views.setViewVisibility(R.id.widget_tts_stop, controls);
         int widthDp = Math.round(size[0] / density);
+        /* The wide layout's cover takes ~2/3 of the height, so the controls live in a much
+           narrower panel than the widget itself; a 230dp-wide widget still clipped prev/sleep. */
+        int widePanelDp = Math.round((size[0] - size[1] * 0.68f) / density) - 32;
+        boolean showSleep = active && (wide
+            ? widePanelDp >= WIDE_SLEEP_MIN_PANEL_DP
+            : widthDp >= SLEEP_MIN_WIDTH_DP);
         views.setViewVisibility(
             R.id.widget_tts_sleep,
-            active && widthDp >= SLEEP_MIN_WIDTH_DP ? View.VISIBLE : View.GONE
+            showSleep ? View.VISIBLE : View.GONE
         );
         views.setViewVisibility(R.id.widget_tts_play, empty && !active ? View.GONE : View.VISIBLE);
 
