@@ -299,16 +299,27 @@ public class SleepScreenPlugin extends Plugin {
         }
         if (uri == null) return null;
         try (OutputStream out = cr.openOutputStream(uri, "wt")) {
-            if (out == null) return null;
+            if (out == null) {
+                if (created) {
+                    try { cr.delete(uri, null, null); } catch (RuntimeException ignored) { /* provider already gone */ }
+                }
+                return null;
+            }
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
         } catch (Exception e) {
             Log.w(TAG, "MediaStore write failed", e);
+            if (created) {
+                try { cr.delete(uri, null, null); } catch (RuntimeException ignored) { /* provider already gone */ }
+            }
             return null;
         }
-        if (created) {
-            ContentValues done = new ContentValues();
-            done.put(MediaStore.Images.Media.IS_PENDING, 0);
-            cr.update(uri, done, null, null);
+        /* Also clear a pending row left by an earlier failed write: reusing it without this update
+           kept the file invisible to BOOX forever (and publish still reported success). */
+        ContentValues done = new ContentValues();
+        done.put(MediaStore.Images.Media.IS_PENDING, 0);
+        if (cr.update(uri, done, null, null) <= 0) {
+            Log.w(TAG, "could not finalize the MediaStore row");
+            return null;
         }
         return absolutePathOf(cr, uri);
     }

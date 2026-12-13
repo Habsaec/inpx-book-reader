@@ -18,5 +18,8 @@ public class BookReaderApp extends Application {
     public void onCreate() {
         super.onCreate();
         OnyxFrontLight.applyHiddenApiExemptions();
+        /* TtsMediaState lives in memory only. After a process death the launcher still shows the
+           last RemoteViews («Читаю вслух» + dead buttons); repaint the widget now that it is empty. */
+        TtsRemoteWidgetProvider.refreshAll(this);
     }
 }
