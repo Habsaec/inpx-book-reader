@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Read-aloud remote, square / tall cells: the cover fills the widget, controls on a bottom gradient. -->
+<!-- Read-aloud remote, all cell sizes: the cover fills the widget, controls on a bottom gradient. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
@@ -75,8 +75,9 @@
         android:orientation="vertical"
         android:paddingStart="14dp"
         android:paddingEnd="14dp"
-        android:paddingBottom="12dp">
+        android:paddingBottom="10dp">
         <LinearLayout
+            android:id="@+id/widget_status_row"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
@@ -142,7 +143,7 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
+            android:layout_marginTop="6dp"
             android:gravity="center"
             android:orientation="horizontal">
 
@@ -157,10 +158,10 @@
 
             <ImageView
                 android:id="@+id/widget_tts_play"
-                android:layout_width="52dp"
-                android:layout_height="52dp"
-                android:layout_marginStart="12dp"
-                android:layout_marginEnd="12dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="6dp"
+                android:layout_marginEnd="6dp"
                 android:background="@drawable/widget_accent_btn_bg"
                 android:contentDescription="@string/widget_tts_play"
                 android:padding="13dp"
@@ -179,7 +180,7 @@
                 android:id="@+id/widget_tts_sleep"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
-                android:layout_marginStart="12dp"
+                android:layout_marginStart="6dp"
                 android:background="@drawable/widget_round_btn_bg"
                 android:contentDescription="@string/widget_tts_sleep"
                 android:padding="10dp"

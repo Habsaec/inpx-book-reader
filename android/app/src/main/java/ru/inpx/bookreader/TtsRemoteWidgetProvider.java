@@ -23,10 +23,8 @@ import java.io.File;
 public class TtsRemoteWidgetProvider extends AppWidgetProvider {
     private static final int ACCENT = 0xFFD4AC5C;
     private static final int ON_DARK = 0xFFF2EBE0;
-    /** Below this width the tall layout drops the sleep button so play / skip keep their size. */
-    private static final int SLEEP_MIN_WIDTH_DP = 240;
-    /** Wide layout: usable width of the right panel (minus its 16dp paddings) for all four buttons. */
-    private static final int WIDE_SLEEP_MIN_PANEL_DP = 148;
+    // 40 + 48 + 40 + 40dp controls, three 6dp gaps and 28dp side padding.
+    private static final int SLEEP_MIN_WIDTH_DP = 220;
 
     @Override
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
@@ -56,7 +54,11 @@ public class TtsRemoteWidgetProvider extends AppWidgetProvider {
     }
 
     static void updateAppWidget(Context context, AppWidgetManager appWidgetManager, int appWidgetId) {
-        TtsMediaState.Snapshot snap = TtsMediaState.snapshot();
+        int[] size = ContinueReadingWidgetProvider.portraitSizePx(context, appWidgetManager, appWidgetId);
+        appWidgetManager.updateAppWidget(appWidgetId, buildViews(context, appWidgetId, size, TtsMediaState.snapshot()));
+    }
+
+    static RemoteViews buildViews(Context context, int appWidgetId, int[] size, TtsMediaState.Snapshot snap) {
         SharedPreferences prefs = context.getSharedPreferences(
             ContinueReadingWidgetProvider.PREFS_NAME,
             Context.MODE_PRIVATE
@@ -67,12 +69,9 @@ public class TtsRemoteWidgetProvider extends AppWidgetProvider {
         String coverPath = prefs.getString(ContinueReadingWidgetProvider.KEY_COVER_PATH, "");
 
         float density = context.getResources().getDisplayMetrics().density;
-        int[] size = ContinueReadingWidgetProvider.portraitSizePx(context, appWidgetManager, appWidgetId);
-        boolean wide = ContinueReadingWidgetProvider.isWide(size);
-        RemoteViews views = new RemoteViews(
-            context.getPackageName(),
-            wide ? R.layout.widget_tts_remote_wide : R.layout.widget_tts_remote
-        );
+        int widthDp = Math.round(size[0] / density);
+        int heightDp = Math.round(size[1] / density);
+        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_tts_remote);
         // Layout descriptions follow the phone language; these follow the app's own choice.
         views.setContentDescription(R.id.widget_tts_prev, UiLocale.str(context, R.string.widget_tts_prev));
         views.setContentDescription(R.id.widget_tts_next, UiLocale.str(context, R.string.widget_tts_next));
@@ -85,11 +84,11 @@ public class TtsRemoteWidgetProvider extends AppWidgetProvider {
         boolean empty = title == null || title.trim().isEmpty();
 
         // The reader's cover (sent with the media session) or the current book's cached one.
-        File coverFile = ContinueReadingWidgetProvider.findCoverFile(context, bookId, coverPath, !wide);
+        File coverFile = ContinueReadingWidgetProvider.findCoverFile(context, bookId, coverPath, true);
         if (active && snap.cover != null && !snap.cover.isRecycled()) {
-            bindLiveCover(views, snap.cover, size, wide);
+            views.setImageViewBitmap(R.id.widget_cover, ContinueReadingWidgetProvider.coverFill(snap.cover, size[0], size[1], 420));
         } else {
-            ContinueReadingWidgetProvider.bindCover(views, coverFile, size, wide);
+            ContinueReadingWidgetProvider.bindCover(views, coverFile, size, false);
         }
 
         views.setTextViewText(R.id.widget_title, empty ? UiLocale.str(context, R.string.widget_continue_empty) : title);
@@ -108,13 +107,7 @@ public class TtsRemoteWidgetProvider extends AppWidgetProvider {
         views.setViewVisibility(R.id.widget_tts_prev, controls);
         views.setViewVisibility(R.id.widget_tts_next, controls);
         views.setViewVisibility(R.id.widget_tts_stop, controls);
-        int widthDp = Math.round(size[0] / density);
-        /* The wide layout's cover takes ~2/3 of the height, so the controls live in a much
-           narrower panel than the widget itself; a 230dp-wide widget still clipped prev/sleep. */
-        int widePanelDp = Math.round((size[0] - size[1] * 0.68f) / density) - 32;
-        boolean showSleep = active && (wide
-            ? widePanelDp >= WIDE_SLEEP_MIN_PANEL_DP
-            : widthDp >= SLEEP_MIN_WIDTH_DP);
+        boolean showSleep = active && widthDp >= SLEEP_MIN_WIDTH_DP;
         views.setViewVisibility(
             R.id.widget_tts_sleep,
             showSleep ? View.VISIBLE : View.GONE
@@ -129,7 +122,21 @@ public class TtsRemoteWidgetProvider extends AppWidgetProvider {
         );
 
         bindSleep(views, active ? snap.sleepEndsAt : 0L);
-        ContinueReadingWidgetProvider.bindLibrary(context, views, !wide);
+        // Keep the text above the playback row, clear of the top-right stop button.
+        float scale = Math.max(1f, context.getResources().getConfiguration().fontScale);
+        float textSpace = (heightDp - 66) / scale;
+        if (textSpace >= 130) {
+            ContinueReadingWidgetProvider.bindLibrary(context, views, true);
+        } else {
+            views.setViewVisibility(R.id.widget_lib_row, View.GONE);
+            views.setViewVisibility(R.id.widget_lib_scrim, View.GONE);
+        }
+        views.setInt(R.id.widget_title, "setMaxLines", textSpace >= 180 ? 3 : textSpace >= 90 ? 2 : 1);
+        views.setInt(R.id.widget_author, "setMaxLines", textSpace >= 180 ? 2 : 1);
+        if (textSpace < 85) views.setViewVisibility(R.id.widget_author, View.GONE);
+        int inset = active && textSpace < 125 ? Math.round(38 * density) : 0;
+        views.setViewPadding(R.id.widget_status_row, 0, 0, inset, 0);
+        views.setViewPadding(R.id.widget_title, 0, 0, textSpace < 80 ? inset : 0, 0);
 
         if (active) {
             views.setOnClickPendingIntent(R.id.widget_tts_play, serviceIntent(context, showPause
@@ -152,25 +159,7 @@ public class TtsRemoteWidgetProvider extends AppWidgetProvider {
         if (Build.VERSION.SDK_INT >= 31) {
             views.setBoolean(R.id.widget_root, "setClipToOutline", true);
         }
-        appWidgetManager.updateAppWidget(appWidgetId, views);
-    }
-
-    /** The bitmap the reader sent for the media notification; cropped / blurred like a cached cover. */
-    static void bindLiveCover(RemoteViews views, Bitmap cover, int[] size, boolean wide) {
-        if (wide) {
-            Bitmap small = scaleDown(cover, 256);
-            views.setImageViewBitmap(R.id.widget_backdrop, ContinueReadingWidgetProvider.widgetBackdrop(small, size[0], size[1]));
-            views.setImageViewBitmap(R.id.widget_cover, small);
-        } else {
-            views.setImageViewBitmap(R.id.widget_cover, ContinueReadingWidgetProvider.coverFill(cover, size[0], size[1], 420));
-        }
-    }
-
-    static Bitmap scaleDown(Bitmap src, int maxSide) {
-        int largest = Math.max(src.getWidth(), src.getHeight());
-        if (largest <= maxSide) return src;
-        float k = maxSide / (float) largest;
-        return Bitmap.createScaledBitmap(src, Math.max(1, Math.round(src.getWidth() * k)), Math.max(1, Math.round(src.getHeight() * k)), true);
+        return views;
     }
 
     /** Sleep timer: a moon in the accent colour and a live countdown (the launcher ticks it, no updates). */
