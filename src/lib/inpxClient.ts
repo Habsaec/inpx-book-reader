@@ -200,6 +200,8 @@ export async function apiFetch(
     // Server messages, genre names etc. in the app's interface language (not only the phone's).
     'Accept-Language': getLocale(),
     'X-Request-ID': getDebugRequestId(),
+    ...(targetPath === '/api/profile' || targetPath === '/api/reading-stats/time'
+      ? { 'X-UTC-Offset-Minutes': String(-new Date().getTimezoneOffset()) } : {}),
     ...authHeader(config),
     ...(init.headers as Record<string, string> | undefined),
   };
@@ -883,7 +885,7 @@ export async function reportReadingTimeApi(
   const sec = Math.min(1800, Math.floor(Number(seconds) || 0));
   if (!config?.url || !bookId || sec < 1) return;
   try {
-    await apiPostJson(config, apiBookPath(bookId, 'reading-time'), { seconds: sec });
+    await apiPostJson(config, apiBookPath(bookId, 'reading-time'), { seconds: sec, utcOffsetMinutes: -new Date().getTimezoneOffset() });
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) return;
     // Non-critical telemetry: ignore transient failures silently

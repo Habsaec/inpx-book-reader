@@ -120,6 +120,8 @@
 - `GET /api/authors/portrait` — портрет автора
 
 #### Закладки и прогресс
+
+Время чтения учитывается по календарю устройства. В POST /api/books/:id/reading-time отправляем `utcOffsetMinutes` (минуты к востоку от UTC, от −720 до 840), в GET /api/profile и GET /api/reading-stats/time — заголовок `X-UTC-Offset-Minutes`. Старые клиенты используют календарь сервера.
 - `GET /api/bookmarks` — список закладок
 - `POST /api/bookmarks/:id` — добавить/удалить закладку
 - `POST /api/want/:id` — переключить «Хочу прочитать» → `{ want }`; `DELETE /api/want/:id` — убрать (идемпотентно); id с NUL/control-символами — `/api/want/b64/<ref>` (`apiWantPath`)

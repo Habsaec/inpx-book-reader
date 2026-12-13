@@ -124,6 +124,7 @@ describe('shouldPrefetchNextInSeries', () => {
 
   it('blocks cellular in wifi mode, allows cellular in always mode, and blocks off mode', () => {
     expect(shouldPrefetchNextInSeries({ ...base, networkTransport: 'cellular' })).toBe(false);
+    expect(shouldPrefetchNextInSeries({ ...base, mode: 'always', networkTransport: 'none' })).toBe(false);
     expect(shouldPrefetchNextInSeries({ ...base, mode: 'always', networkTransport: 'cellular' })).toBe(true);
     expect(shouldPrefetchNextInSeries({ ...base, mode: 'off' })).toBe(false);
   });

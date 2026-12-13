@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
+  fetchProfile, reportReadingTimeApi,
   normalizeBaseUrl,
   authHeader,
   formatAuthorLabel,
@@ -513,4 +514,22 @@ describe('English genre names', () => {
     expect(localizeGenreRows(rows).map((g) => g.displayName)).toEqual(['Фэнтези', 'Икс']);
     expect(bookGenreLabels(book)).toEqual(['Фэнтези']);
   });
+});
+
+it('uses the device UTC offset for both reading time and profile', async () => {
+  const offset = vi.spyOn(Date.prototype, 'getTimezoneOffset').mockReturnValue(-345);
+  const requests: RequestInit[] = [];
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+    requests.push(init);
+    return new Response('{}', { status: 200 });
+  });
+  try {
+    await reportReadingTimeApi(baseConfig, 'test', 60);
+    await fetchProfile(baseConfig);
+    expect(JSON.parse(String(requests[0].body))).toEqual({ seconds: 60, utcOffsetMinutes: 345 });
+    expect(new Headers(requests[1].headers).get('X-UTC-Offset-Minutes')).toBe('345');
+  } finally {
+    offset.mockRestore();
+    vi.unstubAllGlobals();
+  }
 });
