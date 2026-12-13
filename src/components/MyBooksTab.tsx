@@ -799,6 +799,25 @@ export default function MyBooksTab({
                       />
                     </>
                   )}
+                  {/* On a phone this pane is the only shelves screen after «Полки» is opened;
+                      on a tablet the left index already lists shared shelves (no duplicate). */}
+                  {!wide && sharedShelves.length > 0 ? (
+                    <div className="mt-6">
+                      <h3 className={`${textStyles.sectionLabel} ${theme.textMuted} mb-1`}>{t('myBooksTab.sharedShelves')}</h3>
+                      {sharedShelves.map((s) => (
+                        <ShelfCard
+                          key={`shared:${s.id}`}
+                          name={s.name}
+                          owner={s.owner}
+                          count={s.bookCount ?? 0}
+                          serverConfig={serverConfig}
+                          storageDirectory={storageDirectory}
+                          previewBookIds={s.previewBookIds}
+                          onClick={() => selectShelf(s)}
+                        />
+                      ))}
+                    </div>
+                  ) : null}
                 </>
               )}
 

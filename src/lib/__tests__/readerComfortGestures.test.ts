@@ -47,6 +47,15 @@ describe('reading gestures do not steal the page', () => {
     expect(snap).toBeGreaterThan(prevented);
   });
 
+  it('mouse and stylus swipe follow the reading direction in RTL books', () => {
+    const reader = readPublic('inpx-reader/reader.js');
+    const helper = sliceFn(reader, 'function goSwipePage(dx) {', 'function applyNextSeriesMeta');
+    expect(helper).toContain("dir === 'rtl'");
+    // Both pointer-swipe sites must use the direction-aware helper.
+    expect(reader).toContain('goSwipePage(dx)');
+    expect(reader).not.toContain('if (dx < 0) goNextPage()');
+  });
+
   it('still offers a cross-device jump dialog if sync lands after the veil', () => {
     const bootstrap = readPublic('inpx-reader/bootstrap.js');
     const seed = sliceFn(

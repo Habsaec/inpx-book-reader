@@ -516,11 +516,23 @@ function buildReaderHtml(lang) {
   return html;
 }
 
+const checkOnly = process.argv.includes('--check');
+let stale = false;
+
 for (const [lang, file] of [['ru', 'index.html'], ['en', 'index.en.html']]) {
   const html = buildReaderHtml(lang);
   const out = path.join(root, 'public/inpx-reader', file);
-  fs.writeFileSync(out, html);
-  console.log('Wrote', out, html.length, 'bytes', `v=${version}`);
+  if (checkOnly) {
+    const current = fs.existsSync(out) ? fs.readFileSync(out, 'utf8') : '';
+    // A Windows checkout may hold CRLF while the generator always writes LF.
+    if (current.replace(/\r\n/g, '\n') !== html) {
+      console.error(`Stale generated reader HTML: ${file} (run npm run sync:reader)`);
+      stale = true;
+    }
+  } else {
+    fs.writeFileSync(out, html);
+    console.log('Wrote', out, html.length, 'bytes', `v=${version}`);
+  }
   if (!html.includes(`src="/inpx-reader/reader.js?v=${version}"`)) {
     console.error('Reader script is missing a cache-busting query; WebView will keep stale JS');
     process.exit(1);
@@ -541,3 +553,5 @@ for (const [lang, file] of [['ru', 'index.html'], ['en', 'index.en.html']]) {
     }
   }
 }
+
+if (stale) process.exitCode = 1;

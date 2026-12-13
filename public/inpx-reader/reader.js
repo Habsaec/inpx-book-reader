@@ -5578,6 +5578,22 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     view?.prev?.();
   }
 
+  /**
+   * Visual horizontal swipe (mouse/stylus): dragging left pulls the next page from the right in
+   * LTR books, and from the left in RTL books. Page turns themselves stay in reading order.
+   */
+  function goSwipePage(dx) {
+    const rtl = view?.book?.dir === 'rtl';
+    if (dx < 0) {
+      if (rtl) goPrevPage();
+      else goNextPage();
+    } else if (rtl) {
+      goNextPage();
+    } else {
+      goPrevPage();
+    }
+  }
+
   function applyNextSeriesMeta(meta) {
     window.__READER_NEXT_SERIES = meta?.bookId
       ? { bookId: String(meta.bookId), title: String(meta.title || '') }
@@ -7671,14 +7687,14 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
           return;
         }
         if (e.pointerType === 'mouse') {
-          if (dx < 0) goNextPage(); else goPrevPage();
+          goSwipePage(dx);
           void acquireReaderWakeLock();
           return;
         }
         if (e.pointerType === 'pen') {
           const zStart = tapCoordsInHost(startX, startY, doc)?.zone || '';
           if (zStart.endsWith('l') || zStart.endsWith('r')) {
-            if (dx < 0) goNextPage(); else goPrevPage();
+            goSwipePage(dx);
             void acquireReaderWakeLock();
             return;
           }

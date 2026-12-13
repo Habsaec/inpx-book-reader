@@ -58,7 +58,12 @@ export default function SendToEreader({ book, config, children }: Props) {
       }
       const result = await sendToEreader(config, book.id, format);
       window.dispatchEvent(new CustomEvent('inpx-ereader-sent', {
-        detail: { config, id: book.id, title: book.title, author: book.author },
+        detail: {
+          config,
+          id: book.id,
+          title: book.title,
+          author: book.author || (book.authors && book.authors.length ? book.authors.join(', ') : ''),
+        },
       }));
       setDone(result.message || t('yearReview.sent'));
     } catch (e) {

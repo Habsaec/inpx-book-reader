@@ -1554,6 +1554,21 @@ export default function App() {
     };
   }, [activeReader, inpxServer.readIds, isOnline, serverConfig]);
 
+  // Offline: hydration or a finished download can change the local fallback after the book was
+  // opened, and the network effect above deliberately ignores download changes (a silent
+  // prefetch must not re-run the series request). Refresh only the offline fallback here.
+  React.useEffect(() => {
+    if (!activeReader || isOnline) return;
+    const localNext = resolveLocalNextInSeries(activeReader.bookId, downloadedBooksWithFile, inpxServer.readIds ?? []);
+    if (localNext?.next?.id) {
+      readerNextBookRef.current = localNext.next;
+      setReaderNextInSeries({ bookId: localNext.next.id, title: localNext.next.title || '' });
+    } else {
+      readerNextBookRef.current = null;
+      setReaderNextInSeries(null);
+    }
+  }, [activeReader, downloadedBooksWithFile, inpxServer.readIds, isOnline]);
+
   const handleOpenNextInSeriesFromReader = React.useCallback(
     (bookId: string) => {
       const next = readerNextBookRef.current;

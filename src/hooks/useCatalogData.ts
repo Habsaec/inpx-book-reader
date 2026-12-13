@@ -197,8 +197,14 @@ export function useCatalogData({
       const norm = (value?: string) => String(value ?? '').normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase();
       const sentTitle = title ? norm(title) : '';
       const sentAuthor = norm(author);
+      const bookAuthor = (book: Book) => String(
+        book.author || (book.authors && book.authors.length ? book.authors.join(', ') : '')
+      ).trim();
+      // A title alone is not a group key: two authors can publish the same title, and an
+      // imported book may have an empty author field. Without both keys only the id matches.
       const matches = (book: Book) => book.id === id
-        || (sentTitle !== '' && norm(book.title) === sentTitle && norm(book.author) === sentAuthor);
+        || (sentTitle !== '' && sentAuthor !== ''
+          && norm(book.title) === sentTitle && norm(bookAuthor(book)) === sentAuthor);
       const mark = (books: Book[]) => books.map(book => matches(book) ? { ...book, sentToEreader: true } : book);
       setFacetBooks(mark);
       setBooksList(mark);
