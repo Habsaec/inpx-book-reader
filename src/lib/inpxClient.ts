@@ -2346,7 +2346,9 @@ export async function fetchBookExternalReviews(
   if (opts?.sort) params.set('sort', opts.sort);
   if (opts?.refresh) params.set('refresh', '1');
   const qs = params.toString();
-  const path = `${apiBookPath(bookId, source)}${qs ? `?${qs}` : ''}`;
+  const basePath =
+    source === 'litres' ? apiBookPath(bookId, 'litres') : apiBookPath(bookId, 'fantlab');
+  const path = `${basePath}${qs ? `?${qs}` : ''}`;
   return apiJson<FantlabResponse>(config, path, {}, FANTLAB_TIMEOUT_MS);
 }
 
@@ -2356,9 +2358,11 @@ export async function linkBookExternalReviews(
   source: ExternalReviewSource,
   workId: number,
 ): Promise<FantlabResponse> {
+  const path =
+    source === 'litres' ? apiBookPath(bookId, 'litres/link') : apiBookPath(bookId, 'fantlab/link');
   return apiJson<FantlabResponse>(
     config,
-    apiBookPath(bookId, `${source}/link`),
+    path,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -2373,7 +2377,9 @@ export async function unlinkBookExternalReviews(
   bookId: string,
   source: ExternalReviewSource,
 ): Promise<{ ok: boolean }> {
-  return apiJson<{ ok: boolean }>(config, apiBookPath(bookId, `${source}/link`), {
+  const path =
+    source === 'litres' ? apiBookPath(bookId, 'litres/link') : apiBookPath(bookId, 'fantlab/link');
+  return apiJson<{ ok: boolean }>(config, path, {
     method: 'DELETE',
   });
 }
