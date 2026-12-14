@@ -1,0 +1,585 @@
+import React from 'react';
+import { ExternalLink, RefreshCw, Star, ArrowLeftRight } from 'lucide-react';
+import { theme } from '../../lib/appTheme';
+import { textStyles, semantic, radii, motion as motionTokens } from '../../ui/tokens';
+import Button from '../../ui/Button';
+import { TextBlockSkeleton } from '../../ui/Skeleton';
+import { ServerConfig } from '../../types';
+import {
+  fetchBookExternalReviews,
+  isAuthError,
+  linkBookExternalReviews,
+  unlinkBookExternalReviews,
+  type ExternalReviewSource,
+  type FantlabCandidate,
+  type FantlabResponse,
+  type FantlabReviewItem,
+  type FantlabWorkInfo,
+} from '../../lib/inpxClient';
+import { reviewAvatarHue, reviewInitials } from '../../lib/bookReviews';
+import { sanitizeHtml } from '../../lib/sanitizeHtml';
+import { t } from '../../i18n';
+
+interface FantlabReviewsSectionProps {
+  bookId: string;
+  serverConfig: ServerConfig;
+  isAppDark: boolean;
+  fantlabEnabled: boolean;
+  litresEnabled: boolean;
+  onAuthExpired?: () => void;
+}
+
+type Phase = 'idle' | 'loading' | 'linked' | 'candidates' | 'not_found' | 'error';
+
+interface SourceState {
+  phase: Phase;
+  work: FantlabWorkInfo | null;
+  reviews: FantlabReviewItem[];
+  page: number;
+  totalCount: number | null;
+  hasMore: boolean;
+  sort: 'rating' | 'date';
+  candidates: FantlabCandidate[];
+  loadingMore: boolean;
+  busyAction: boolean;
+  errorMsg: string;
+}
+
+function emptySourceState(): SourceState {
+  return {
+    phase: 'idle',
+    work: null,
+    reviews: [],
+    page: 1,
+    totalCount: null,
+    hasMore: false,
+    sort: 'rating',
+    candidates: [],
+    loadingMore: false,
+    busyAction: false,
+    errorMsg: '',
+  };
+}
+
+function sourceLabel(source: ExternalReviewSource): string {
+  return source === 'litres'
+    ? t('bookDetailsSheet.fantlab.tabLitres')
+    : t('bookDetailsSheet.fantlab.tabFantlab');
+}
+
+function formatRating(rating: number, scale?: number): string {
+  const s = scale ?? 10;
+  return `${s <= 5 ? rating.toFixed(1) : rating.toFixed(2)}/${s}`;
+}
+
+export default function FantlabReviewsSection({
+  bookId,
+  serverConfig,
+  isAppDark,
+  fantlabEnabled,
+  litresEnabled,
+  onAuthExpired,
+}: FantlabReviewsSectionProps) {
+  const defaultSource: ExternalReviewSource = fantlabEnabled ? 'fantlab' : 'litres';
+  const bothEnabled = fantlabEnabled && litresEnabled;
+
+  const [activeSource, setActiveSource] = React.useState<ExternalReviewSource>(defaultSource);
+  const [bySource, setBySource] = React.useState<Record<ExternalReviewSource, SourceState>>(() => ({
+    fantlab: emptySourceState(),
+    litres: emptySourceState(),
+  }));
+
+  const detailsRef = React.useRef<HTMLDetailsElement | null>(null);
+  const reqSeqRef = React.useRef<Record<ExternalReviewSource, number>>({ fantlab: 0, litres: 0 });
+  const bySourceRef = React.useRef(bySource);
+  bySourceRef.current = bySource;
+
+  React.useEffect(() => {
+    reqSeqRef.current.fantlab += 1;
+    reqSeqRef.current.litres += 1;
+    if (detailsRef.current) detailsRef.current.open = false;
+    setActiveSource(fantlabEnabled ? 'fantlab' : 'litres');
+    setBySource({
+      fantlab: emptySourceState(),
+      litres: emptySourceState(),
+    });
+  }, [bookId, fantlabEnabled, litresEnabled]);
+
+  const patchSource = React.useCallback(
+    (source: ExternalReviewSource, updater: (prev: SourceState) => SourceState) => {
+      setBySource((prev) => ({ ...prev, [source]: updater(prev[source]) }));
+    },
+    [],
+  );
+
+  const applyResponse = React.useCallback(
+    (source: ExternalReviewSource, res: FantlabResponse, append: boolean) => {
+      patchSource(source, (prev) => {
+        if (res.status === 'linked') {
+          return {
+            ...prev,
+            phase: 'linked',
+            work: res.work,
+            totalCount: res.reviews.totalCount ?? null,
+            hasMore: res.reviews.hasMore,
+            page: res.reviews.page,
+            reviews: append ? [...prev.reviews, ...res.reviews.items] : res.reviews.items,
+            candidates: [],
+            errorMsg: '',
+          };
+        }
+        if (res.status === 'candidates') {
+          return {
+            ...prev,
+            phase: 'candidates',
+            work: null,
+            reviews: [],
+            candidates: res.candidates,
+            errorMsg: '',
+          };
+        }
+        return {
+          ...prev,
+          phase: 'not_found',
+          work: null,
+          reviews: [],
+          candidates: [],
+          errorMsg: '',
+        };
+      });
+    },
+    [patchSource],
+  );
+
+  const loadSource = React.useCallback(
+    async (
+      source: ExternalReviewSource,
+      opts?: { nextPage?: number; nextSort?: 'rating' | 'date'; refresh?: boolean; append?: boolean },
+    ) => {
+      const seq = ++reqSeqRef.current[source];
+      const current = bySourceRef.current[source];
+      const targetPage = opts?.nextPage ?? 1;
+      const targetSort = opts?.nextSort ?? current.sort;
+      const append = Boolean(opts?.append);
+
+      patchSource(source, (prev) => ({
+        ...prev,
+        errorMsg: '',
+        ...(append
+          ? { loadingMore: true }
+          : prev.phase === 'idle' || prev.phase === 'error' || prev.phase === 'not_found'
+            ? { phase: 'loading' as Phase }
+            : { busyAction: true }),
+      }));
+
+      try {
+        const res = await fetchBookExternalReviews(serverConfig, bookId, source, {
+          page: targetPage,
+          sort: targetSort,
+          refresh: opts?.refresh,
+        });
+        if (seq !== reqSeqRef.current[source]) return;
+        applyResponse(source, res, append);
+      } catch (e: unknown) {
+        if (seq !== reqSeqRef.current[source]) return;
+        if (isAuthError(e)) {
+          onAuthExpired?.();
+          return;
+        }
+        const msg =
+          e instanceof Error && e.message
+            ? e.message
+            : t('bookDetailsSheet.fantlab.errorSource', { source: sourceLabel(source) });
+        patchSource(source, (prev) => ({
+          ...prev,
+          errorMsg: msg,
+          phase: !append && prev.phase !== 'linked' ? 'error' : prev.phase,
+        }));
+      } finally {
+        if (seq === reqSeqRef.current[source]) {
+          patchSource(source, (prev) => ({ ...prev, loadingMore: false, busyAction: false }));
+        }
+      }
+    },
+    [applyResponse, bookId, onAuthExpired, patchSource, serverConfig],
+  );
+
+  const handlePickCandidate = React.useCallback(
+    async (source: ExternalReviewSource, workId: number) => {
+      const seq = ++reqSeqRef.current[source];
+      patchSource(source, (prev) => ({ ...prev, busyAction: true, errorMsg: '' }));
+      try {
+        const res = await linkBookExternalReviews(serverConfig, bookId, source, workId);
+        if (seq !== reqSeqRef.current[source]) return;
+        applyResponse(source, res, false);
+      } catch (e: unknown) {
+        if (seq !== reqSeqRef.current[source]) return;
+        if (isAuthError(e)) {
+          onAuthExpired?.();
+          return;
+        }
+        const msg =
+          e instanceof Error && e.message
+            ? e.message
+            : t('bookDetailsSheet.fantlab.errorSource', { source: sourceLabel(source) });
+        patchSource(source, (prev) => ({ ...prev, errorMsg: msg }));
+      } finally {
+        if (seq === reqSeqRef.current[source]) {
+          patchSource(source, (prev) => ({ ...prev, busyAction: false }));
+        }
+      }
+    },
+    [applyResponse, bookId, onAuthExpired, patchSource, serverConfig],
+  );
+
+  const handleChangeWork = React.useCallback(
+    async (source: ExternalReviewSource) => {
+      const seq = ++reqSeqRef.current[source];
+      const currentSort = bySourceRef.current[source].sort;
+      patchSource(source, (prev) => ({ ...prev, busyAction: true, errorMsg: '' }));
+      try {
+        await unlinkBookExternalReviews(serverConfig, bookId, source);
+        if (seq !== reqSeqRef.current[source]) return;
+        const res = await fetchBookExternalReviews(serverConfig, bookId, source, {
+          page: 1,
+          sort: currentSort,
+        });
+        if (seq !== reqSeqRef.current[source]) return;
+        applyResponse(source, res, false);
+      } catch (e: unknown) {
+        if (seq !== reqSeqRef.current[source]) return;
+        if (isAuthError(e)) {
+          onAuthExpired?.();
+          return;
+        }
+        const msg =
+          e instanceof Error && e.message
+            ? e.message
+            : t('bookDetailsSheet.fantlab.errorSource', { source: sourceLabel(source) });
+        patchSource(source, (prev) => ({ ...prev, errorMsg: msg }));
+      } finally {
+        if (seq === reqSeqRef.current[source]) {
+          patchSource(source, (prev) => ({ ...prev, busyAction: false }));
+        }
+      }
+    },
+    [applyResponse, bookId, onAuthExpired, patchSource, serverConfig],
+  );
+
+  const handleSortChange = React.useCallback(
+    (source: ExternalReviewSource, nextSort: 'rating' | 'date') => {
+      const current = bySourceRef.current[source];
+      if (nextSort === current.sort || current.busyAction) return;
+      patchSource(source, (prev) => ({ ...prev, sort: nextSort }));
+      void loadSource(source, { nextPage: 1, nextSort, append: false });
+    },
+    [loadSource, patchSource],
+  );
+
+  const handleToggle = React.useCallback(
+    (e: React.SyntheticEvent<HTMLDetailsElement>) => {
+      if (e.currentTarget.open && bySourceRef.current[activeSource].phase === 'idle') {
+        void loadSource(activeSource, { nextPage: 1 });
+      }
+    },
+    [activeSource, loadSource],
+  );
+
+  const handleSwitchTab = React.useCallback(
+    (nextSource: ExternalReviewSource) => {
+      setActiveSource(nextSource);
+      if (detailsRef.current?.open && bySourceRef.current[nextSource].phase === 'idle') {
+        void loadSource(nextSource, { nextPage: 1 });
+      }
+    },
+    [loadSource],
+  );
+
+  const summaryTitle = bothEnabled
+    ? t('bookDetailsSheet.fantlab.unifiedTitle')
+    : fantlabEnabled
+      ? t('bookDetailsSheet.fantlab.showButton')
+      : t('bookDetailsSheet.fantlab.litresShowButton');
+
+  const st = bySource[activeSource];
+  const srcName = sourceLabel(activeSource);
+
+  return (
+    <details
+      ref={detailsRef}
+      onToggle={handleToggle}
+      className={`mt-3 ${radii.md} border border-[color:var(--app-border)] ${theme.cardSecondary} px-3.5 py-2.5`}
+    >
+      <summary
+        className={`cursor-pointer select-none ${textStyles.bodyBold} ${theme.text} ${theme.focusRing} ${radii.sm}`}
+      >
+        {summaryTitle}
+      </summary>
+
+      <div className="mt-3 space-y-3">
+        {bothEnabled ? (
+          <div className="flex items-center gap-1.5 border-b border-[color:var(--app-border)] pb-2.5" role="tablist">
+            {(['fantlab', 'litres'] as const).map((src) => {
+              const selected = activeSource === src;
+              return (
+                <button
+                  key={src}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => handleSwitchTab(src)}
+                  className={`min-h-8 px-3 ${radii.sm} ${textStyles.captionBold} ${theme.focusRing} ${motionTokens.press} ${
+                    selected ? `${theme.accentBg} text-white` : `${theme.chip} ${theme.textMuted}`
+                  }`}
+                >
+                  {sourceLabel(src)}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+
+        {st.phase === 'loading' ? (
+          <div className="space-y-2">
+            <p className={`${textStyles.caption} ${theme.textMuted}`}>
+              {t('bookDetailsSheet.fantlab.loadingSource', { source: srcName })}
+            </p>
+            <TextBlockSkeleton lines={4} />
+          </div>
+        ) : null}
+
+        {st.phase === 'error' ? (
+          <div className="space-y-2.5">
+            <p className={`${textStyles.body} ${semantic.error}`} role="alert">
+              {st.errorMsg || t('bookDetailsSheet.fantlab.errorSource', { source: srcName })}
+            </p>
+            <Button variant="secondary" onClick={() => void loadSource(activeSource, { nextPage: 1 })}>
+              {t('bookDetailsSheet.fantlab.retry')}
+            </Button>
+          </div>
+        ) : null}
+
+        {st.phase === 'not_found' ? (
+          <div className="space-y-2.5">
+            <p className={`${textStyles.body} ${theme.textMuted}`}>
+              {t('bookDetailsSheet.fantlab.notFoundSource', { source: srcName })}
+            </p>
+            <Button variant="secondary" onClick={() => void loadSource(activeSource, { nextPage: 1, refresh: true })}>
+              {t('bookDetailsSheet.fantlab.retry')}
+            </Button>
+          </div>
+        ) : null}
+
+        {st.phase === 'candidates' ? (
+          <div className="space-y-2.5">
+            <p className={`${textStyles.caption} ${theme.textMuted}`}>
+              {t('bookDetailsSheet.fantlab.pickCandidateSource', { source: srcName })}
+            </p>
+            {st.errorMsg ? (
+              <p className={`${textStyles.caption} ${semantic.error}`} role="alert">{st.errorMsg}</p>
+            ) : null}
+            <div className="flex flex-col gap-2 max-h-80 overflow-y-auto overscroll-contain">
+              {st.candidates.map((cand) => {
+                const metaParts = [cand.author, cand.type, cand.year ? String(cand.year) : ''].filter(Boolean);
+                return (
+                  <button
+                    key={cand.workId}
+                    type="button"
+                    disabled={st.busyAction}
+                    onClick={() => void handlePickCandidate(activeSource, cand.workId)}
+                    className={`w-full text-left px-3 py-2.5 ${radii.sm} border border-[color:var(--app-border)] ${theme.card} ${theme.rowPress} ${theme.focusRing} ${motionTokens.press} disabled:opacity-50`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className={`${textStyles.bodyBold} ${theme.text} min-w-0`}>{cand.name}</span>
+                      {cand.rating != null ? (
+                        <span className={`inline-flex items-center gap-1 shrink-0 ${textStyles.captionBold} tabular-nums ${theme.text}`}>
+                          <Star className="w-3.5 h-3.5 fill-[var(--app-star)] text-[var(--app-star)]" strokeWidth={0} aria-hidden />
+                          {formatRating(cand.rating, cand.ratingScale)}
+                        </span>
+                      ) : null}
+                    </div>
+                    {cand.nameOrig && cand.nameOrig !== cand.name ? (
+                      <div className={`${textStyles.caption} ${theme.textMuted} truncate`}>{cand.nameOrig}</div>
+                    ) : null}
+                    {metaParts.length ? (
+                      <div className={`mt-0.5 ${textStyles.caption} ${theme.textMuted}`}>
+                        {metaParts.join(' · ')}
+                        {cand.voters > 0 ? ` · ${t('bookDetailsSheet.fantlab.voters', { n: cand.voters })}` : ''}
+                      </div>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+
+        {st.phase === 'linked' && st.work ? (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className={`${textStyles.bodyBold} ${theme.text} truncate`}>{st.work.name}</div>
+                <div className={`${textStyles.caption} ${theme.textMuted}`}>
+                  {[st.work.author, st.work.type, st.work.year ? String(st.work.year) : ''].filter(Boolean).join(' · ')}
+                </div>
+              </div>
+              <div className="flex items-center gap-3 shrink-0">
+                {st.work.rating != null ? (
+                  <div className="flex items-center gap-1.5">
+                    <Star className="w-4 h-4 fill-[var(--app-star)] text-[var(--app-star)]" strokeWidth={0} aria-hidden />
+                    <span className={`${textStyles.bodyBold} tabular-nums ${theme.text}`}>
+                      {formatRating(st.work.rating, st.work.ratingScale)}
+                    </span>
+                    {st.work.voters > 0 ? (
+                      <span className={`${textStyles.caption} tabular-nums ${theme.textMuted}`}>
+                        ({t('bookDetailsSheet.fantlab.voters', { n: st.work.voters })})
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
+                {st.work.url ? (
+                  <a
+                    href={st.work.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={`inline-flex items-center gap-1 ${textStyles.captionBold} ${theme.accentText} ${theme.focusRing}`}
+                  >
+                    <span>{t('bookDetailsSheet.fantlab.openOnSource', { source: srcName })}</span>
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden />
+                  </a>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[color:var(--app-border)]">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={st.busyAction}
+                  onClick={() => handleSortChange(activeSource, 'rating')}
+                  className={`min-h-8 px-2.5 ${radii.sm} ${textStyles.captionBold} ${theme.focusRing} ${
+                    st.sort === 'rating' ? `${theme.accentBg} text-white` : `${theme.chip} ${theme.textMuted}`
+                  }`}
+                >
+                  {t('bookDetailsSheet.fantlab.sortRating')}
+                </button>
+                <button
+                  type="button"
+                  disabled={st.busyAction}
+                  onClick={() => handleSortChange(activeSource, 'date')}
+                  className={`min-h-8 px-2.5 ${radii.sm} ${textStyles.captionBold} ${theme.focusRing} ${
+                    st.sort === 'date' ? `${theme.accentBg} text-white` : `${theme.chip} ${theme.textMuted}`
+                  }`}
+                >
+                  {t('bookDetailsSheet.fantlab.sortDate')}
+                </button>
+              </div>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={st.busyAction}
+                  onClick={() => void loadSource(activeSource, { nextPage: 1, refresh: true })}
+                  title={t('bookDetailsSheet.fantlab.refresh')}
+                  aria-label={t('bookDetailsSheet.fantlab.refresh')}
+                  className={`inline-flex items-center gap-1 min-h-8 px-2 ${radii.sm} ${textStyles.caption} ${theme.textMuted} ${theme.rowPress} ${theme.focusRing} disabled:opacity-50`}
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${st.busyAction ? 'animate-spin' : ''}`} aria-hidden />
+                  <span>{t('bookDetailsSheet.fantlab.refresh')}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={st.busyAction}
+                  onClick={() => void handleChangeWork(activeSource)}
+                  title={t('bookDetailsSheet.fantlab.changeWork')}
+                  aria-label={t('bookDetailsSheet.fantlab.changeWork')}
+                  className={`inline-flex items-center gap-1 min-h-8 px-2 ${radii.sm} ${textStyles.caption} ${theme.textMuted} ${theme.rowPress} ${theme.focusRing} disabled:opacity-50`}
+                >
+                  <ArrowLeftRight className="w-3.5 h-3.5" aria-hidden />
+                  <span>{t('bookDetailsSheet.fantlab.changeWork')}</span>
+                </button>
+              </div>
+            </div>
+
+            {st.errorMsg ? (
+              <p className={`${textStyles.caption} ${semantic.error}`} role="alert">{st.errorMsg}</p>
+            ) : null}
+
+            {st.totalCount != null && st.totalCount > 0 ? (
+              <p className={`${textStyles.caption} ${theme.textMuted}`}>
+                {t('bookDetailsSheet.fantlab.reviewsCount', { n: st.totalCount })}
+              </p>
+            ) : null}
+
+            {st.reviews.length === 0 ? (
+              <p className={`${textStyles.body} ${theme.textMuted}`}>{t('bookDetailsSheet.fantlab.noReviews')}</p>
+            ) : (
+              <div className="max-h-[28rem] overflow-y-auto overscroll-contain space-y-3 pr-0.5">
+                {st.reviews.map((review) => {
+                  const initials = reviewInitials(review.userName);
+                  const hue = reviewAvatarHue(review.userName || String(review.id));
+                  const scale = review.markScale ?? 10;
+                  return (
+                    <article
+                      key={review.id}
+                      className={`${radii.sm} ${theme.card} border border-[color:var(--app-border)] px-3.5 py-3 ${theme.text}`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div
+                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white"
+                            style={{ backgroundColor: `hsl(${hue} 42% 42%)` }}
+                            aria-hidden
+                          >
+                            {initials}
+                          </div>
+                          <div className="min-w-0">
+                            <div className={`${textStyles.captionBold} truncate`}>{review.userName}</div>
+                            {review.date ? (
+                              <div className={`text-[11px] ${theme.textMuted}`}>{review.date}</div>
+                            ) : null}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {review.mark != null ? (
+                            <span
+                              className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 ${radii.sm} ${theme.chip} ${textStyles.captionBold} tabular-nums`}
+                              aria-label={t('bookDetailsSheet.fantlab.markOfScale', { n: review.mark, scale })}
+                            >
+                              <Star className="w-3 h-3 fill-[var(--app-star)] text-[var(--app-star)]" strokeWidth={0} aria-hidden />
+                              {review.mark}/{scale}
+                            </span>
+                          ) : null}
+                          {review.votes > 0 ? (
+                            <span className={`${textStyles.caption} tabular-nums ${theme.textMuted}`}>+{review.votes}</span>
+                          ) : null}
+                        </div>
+                      </div>
+                      {review.textHtml ? (
+                        <div
+                          className={`mt-2.5 ${textStyles.body} leading-relaxed select-text prose prose-sm max-w-none [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_details]:my-2 [&_details]:rounded-lg [&_details]:border [&_details]:border-[color:var(--app-border)] [&_details]:px-3 [&_details]:py-2 [&_summary]:cursor-pointer [&_summary]:font-medium ${isAppDark ? 'prose-invert' : ''}`}
+                          dangerouslySetInnerHTML={{ __html: sanitizeHtml(review.textHtml) }}
+                        />
+                      ) : null}
+                    </article>
+                  );
+                })}
+
+                {st.hasMore ? (
+                  <Button
+                    variant="secondary"
+                    fullWidth
+                    loading={st.loadingMore}
+                    disabled={st.loadingMore || st.busyAction}
+                    onClick={() => void loadSource(activeSource, { nextPage: st.page + 1, append: true })}
+                  >
+                    {t('bookDetailsSheet.fantlab.loadMore')}
+                  </Button>
+                ) : null}
+              </div>
+            )}
+          </div>
+        ) : null}
+      </div>
+    </details>
+  );
+}

@@ -2274,6 +2274,131 @@ export interface BookDetailsResponse {
   /** true — аннотация HTML (как на сервере: sanitize + render, не plain text). */
   annotationIsHtml?: boolean;
   title?: string;
+  /** Additive: FantLab on-demand reviews enabled on server (absent on older servers → false). */
+  fantlabEnabled?: boolean;
+  /** Additive: LitRes on-demand reviews enabled on server (absent on older servers → false). */
+  litresEnabled?: boolean;
+}
+
+export type ExternalReviewSource = 'fantlab' | 'litres';
+
+export interface FantlabWorkInfo {
+  workId: number;
+  name: string;
+  nameOrig: string;
+  type: string;
+  year: number | null;
+  author: string;
+  rating: number | null;
+  ratingScale?: number;
+  voters: number;
+  url: string;
+  fetchedAt: string;
+}
+
+export interface FantlabReviewItem {
+  id: number;
+  userName: string;
+  date: string;
+  dateIso: string;
+  mark: number | null;
+  markScale?: number;
+  votes: number;
+  textHtml: string;
+}
+
+export interface FantlabReviewsPage {
+  page: number;
+  pageSize: number;
+  totalCount: number | null;
+  hasMore: boolean;
+  sort: 'rating' | 'date';
+  items: FantlabReviewItem[];
+}
+
+export interface FantlabCandidate {
+  workId: number;
+  name: string;
+  nameOrig: string;
+  author: string;
+  type: string;
+  year: number | null;
+  rating: number | null;
+  ratingScale?: number;
+  voters: number;
+}
+
+export type FantlabResponse =
+  | { status: 'linked'; work: FantlabWorkInfo; reviews: FantlabReviewsPage }
+  | { status: 'candidates'; candidates: FantlabCandidate[] }
+  | { status: 'not_found'; candidates: [] };
+
+const FANTLAB_TIMEOUT_MS = 20000;
+
+export async function fetchBookExternalReviews(
+  config: ServerConfig,
+  bookId: string,
+  source: ExternalReviewSource,
+  opts?: { page?: number; sort?: 'rating' | 'date'; refresh?: boolean },
+): Promise<FantlabResponse> {
+  const params = new URLSearchParams();
+  if (opts?.page && opts.page > 1) params.set('page', String(opts.page));
+  if (opts?.sort) params.set('sort', opts.sort);
+  if (opts?.refresh) params.set('refresh', '1');
+  const qs = params.toString();
+  const path = `${apiBookPath(bookId, source)}${qs ? `?${qs}` : ''}`;
+  return apiJson<FantlabResponse>(config, path, {}, FANTLAB_TIMEOUT_MS);
+}
+
+export async function linkBookExternalReviews(
+  config: ServerConfig,
+  bookId: string,
+  source: ExternalReviewSource,
+  workId: number,
+): Promise<FantlabResponse> {
+  return apiJson<FantlabResponse>(
+    config,
+    apiBookPath(bookId, `${source}/link`),
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ workId }),
+    },
+    FANTLAB_TIMEOUT_MS,
+  );
+}
+
+export async function unlinkBookExternalReviews(
+  config: ServerConfig,
+  bookId: string,
+  source: ExternalReviewSource,
+): Promise<{ ok: boolean }> {
+  return apiJson<{ ok: boolean }>(config, apiBookPath(bookId, `${source}/link`), {
+    method: 'DELETE',
+  });
+}
+
+export function fetchBookFantlab(
+  config: ServerConfig,
+  bookId: string,
+  opts?: { page?: number; sort?: 'rating' | 'date'; refresh?: boolean },
+): Promise<FantlabResponse> {
+  return fetchBookExternalReviews(config, bookId, 'fantlab', opts);
+}
+
+export function linkBookFantlab(
+  config: ServerConfig,
+  bookId: string,
+  workId: number,
+): Promise<FantlabResponse> {
+  return linkBookExternalReviews(config, bookId, 'fantlab', workId);
+}
+
+export function unlinkBookFantlab(
+  config: ServerConfig,
+  bookId: string,
+): Promise<{ ok: boolean }> {
+  return unlinkBookExternalReviews(config, bookId, 'fantlab');
 }
 
 /**

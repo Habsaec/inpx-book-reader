@@ -24,6 +24,7 @@ import CoverRatingBadge from '../CoverRatingBadge';
 import BookShelfGrid from '../BookShelfGrid';
 import ShelfPicker from '../ShelfPicker';
 import QuickAction from './QuickAction';
+import FantlabReviewsSection from './FantlabReviewsSection';
 import type { UiShelf } from '../../lib/inpxClient';
 import { t } from '../../i18n';
 
@@ -352,6 +353,8 @@ export default function BookDetailsSheet({
   const [annotation, setAnnotation] = React.useState<string | null>(null);
   const [annotationIsHtml, setAnnotationIsHtml] = React.useState(false);
   const [annotationLoading, setAnnotationLoading] = React.useState(false);
+  const [fantlabEnabled, setFantlabEnabled] = React.useState(false);
+  const [litresEnabled, setLitresEnabled] = React.useState(false);
   const [bookReviewHtml, setBookReviewHtml] = React.useState('');
   const [bookReviewLoading, setBookReviewLoading] = React.useState(false);
   /** Personal rating; null = unknown / server without the rating API (row hidden). */
@@ -377,6 +380,8 @@ export default function BookDetailsSheet({
     }
     setAnnotation(null);
     setAnnotationIsHtml(false);
+    setFantlabEnabled(false);
+    setLitresEnabled(false);
     setPublishInfo(null);
     setBookReviewHtml('');
     setMoreByAuthor([]);
@@ -397,7 +402,10 @@ export default function BookDetailsSheet({
     let cancelled = false;
     fetchBookDetails(serverConfig, liveBook.id)
       .then((details) => {
-        if (cancelled || !details.annotation) return;
+        if (cancelled) return;
+        setFantlabEnabled(Boolean(details.fantlabEnabled));
+        setLitresEnabled(Boolean(details.litresEnabled));
+        if (!details.annotation) return;
         setAnnotation(details.annotation);
         setAnnotationIsHtml(Boolean(details.annotationIsHtml) || looksLikeHtml(details.annotation));
       })
@@ -882,6 +890,17 @@ export default function BookDetailsSheet({
                     ) : null}
                     {fileLabel ? (
                       <p className={`pt-1 ${textStyles.caption} ${themeTextMuted}`}>{t('bookDetailsSheet.file')} {fileLabel}</p>
+                    ) : null}
+                    {(fantlabEnabled || litresEnabled) && isServerConnected ? (
+                      <FantlabReviewsSection
+                        key={book.id}
+                        bookId={book.id}
+                        serverConfig={serverConfig}
+                        isAppDark={isAppDark}
+                        fantlabEnabled={fantlabEnabled}
+                        litresEnabled={litresEnabled}
+                        onAuthExpired={onAuthExpired}
+                      />
                     ) : null}
                   </section>
 
