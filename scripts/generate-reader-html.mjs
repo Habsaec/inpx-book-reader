@@ -19,7 +19,8 @@ function readerAssetVersion() {
   ]) {
     const file = path.join(root, rel);
     if (!fs.existsSync(file)) throw new Error(`Missing reader asset: ${rel}`);
-    hash.update(fs.readFileSync(file));
+    // Normalize CRLF to LF so Windows and Linux CI compute the same asset version hash.
+    hash.update(fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n'));
   }
   return hash.digest('hex').slice(0, 12);
 }
