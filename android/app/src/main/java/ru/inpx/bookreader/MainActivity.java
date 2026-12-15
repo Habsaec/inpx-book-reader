@@ -315,6 +315,14 @@ public class MainActivity extends BridgeActivity {
                 if (event.getAction() == KeyEvent.ACTION_DOWN) dispatchVolumePageTurn("prev");
                 return true;
             }
+            if (keyCode == KeyEvent.KEYCODE_PAGE_UP) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN) dispatchVolumePageTurn("prev");
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_PAGE_DOWN) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN) dispatchVolumePageTurn("next");
+                return true;
+            }
         }
         return super.dispatchKeyEvent(event);
     }

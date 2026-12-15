@@ -13,6 +13,34 @@ import {
 } from './reader-shared/pending-position-revision.js';
 import { positionsDiffer } from './reader-shared/position-revision.js';
 
+// ES2024 Object.groupBy / Map.groupBy polyfill for older Android / E-Ink WebViews (< 117),
+// required by foliate/epub.js.
+if (typeof Object.groupBy !== 'function') {
+  Object.groupBy = function groupBy(items, callbackFn) {
+    const out = Object.create(null);
+    let idx = 0;
+    for (const item of items) {
+      const key = callbackFn(item, idx++);
+      if (out[key]) out[key].push(item);
+      else out[key] = [item];
+    }
+    return out;
+  };
+}
+if (typeof Map.groupBy !== 'function') {
+  Map.groupBy = function groupBy(items, callbackFn) {
+    const out = new Map();
+    let idx = 0;
+    for (const item of items) {
+      const key = callbackFn(item, idx++);
+      const list = out.get(key);
+      if (list) list.push(item);
+      else out.set(key, [item]);
+    }
+    return out;
+  };
+}
+
 // Same opt-in flag as src/lib/debugSessionLog.ts — off in normal use (console + localStorage per event).
 const DEBUG_LOG_ENABLED = (() => {
   try { return localStorage.getItem('inpx_debug_log') === '1'; } catch { return false; }

@@ -341,7 +341,7 @@ public class ReaderNativePlugin extends Plugin {
                 android.provider.Settings.System.canWrite(getContext())
             );
             ret.put("onyxWarmth", OnyxFrontLight.hasWarmth(getContext()));
-            ret.put("onyxEpdRefresh", OnyxEpdRefresh.isSupported());
+            ret.put("onyxEpdRefresh", OnyxEpdRefresh.isSupported() || M7EpdRefresh.isSupported());
         }
         call.resolve(ret);
     }
@@ -351,7 +351,9 @@ public class ReaderNativePlugin extends Plugin {
     public void refreshEinkScreen(PluginCall call) {
         getActivity().runOnUiThread(() -> {
             JSObject ret = new JSObject();
-            boolean supported = OnyxEpdRefresh.isSupported();
+            boolean onyxSupported = OnyxEpdRefresh.isSupported();
+            boolean m7Supported = !onyxSupported && M7EpdRefresh.isSupported();
+            boolean supported = onyxSupported || m7Supported;
             ret.put("supported", supported);
             if (!supported) {
                 ret.put("ok", false);
@@ -363,12 +365,16 @@ public class ReaderNativePlugin extends Plugin {
             View decor = getActivity().getWindow() != null
                 ? getActivity().getWindow().getDecorView()
                 : null;
-            boolean ok = OnyxEpdRefresh.fullRefresh(webView);
+            boolean ok = onyxSupported
+                ? OnyxEpdRefresh.fullRefresh(webView)
+                : M7EpdRefresh.fullRefresh(webView);
             if (!ok && decor != null && decor != webView) {
-                ok = OnyxEpdRefresh.fullRefresh(decor);
+                ok = onyxSupported
+                    ? OnyxEpdRefresh.fullRefresh(decor)
+                    : M7EpdRefresh.fullRefresh(decor);
             }
             ret.put("ok", ok);
-            if (!ok) ret.put("error", OnyxEpdRefresh.lastError());
+            if (!ok) ret.put("error", onyxSupported ? OnyxEpdRefresh.lastError() : M7EpdRefresh.lastError());
             call.resolve(ret);
         });
     }
