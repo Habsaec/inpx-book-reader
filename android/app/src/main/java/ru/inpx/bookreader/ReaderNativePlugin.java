@@ -281,7 +281,7 @@ public class ReaderNativePlugin extends Plugin {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 WindowInsets wi = decor.getRootWindowInsets();
                 if (wi != null) {
-                    Insets bars = wi.getInsets(WindowInsets.Type.systemBars());
+                    Insets bars = wi.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars());
                     Insets cutout = wi.getInsets(WindowInsets.Type.displayCutout());
                     // Punch-hole / notch: берём max(systemBars, cutout), иначе текст
                     // уезжает под камеру при edge-to-edge.

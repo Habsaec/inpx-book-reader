@@ -374,11 +374,32 @@ export default function FoliateReader({
     };
   }, []);
 
+  const immersiveRef = React.useRef(false);
+
+  const applyImmersiveStatusBar = React.useCallback((enabled: boolean) => {
+    if (Capacitor.getPlatform() !== 'android') return;
+    const statusOwner = statusBarOwnerSeq;
+    void (async () => {
+      try {
+        await StatusBar.setOverlaysWebView({ overlay: true });
+        if (statusBarOwnerSeq !== statusOwner) return;
+        if (enabled) {
+          await StatusBar.hide();
+        } else {
+          await StatusBar.show();
+        }
+      } catch {
+        // ignore
+      }
+    })();
+  }, []);
+
   React.useEffect(() => {
     if (Capacitor.getPlatform() !== 'android') return;
 
     const lightOwner = ++lightSwipeOwnerSeq;
     const statusOwner = ++statusBarOwnerSeq;
+    immersiveRef.current = false;
     void (async () => {
       try {
         // Edge-to-edge: #reader-body сдвигает текст на --r-safe-top (камера/cutout).
@@ -391,7 +412,23 @@ export default function FoliateReader({
       }
     })();
 
+    const reapplyIfImmersive = () => {
+      if (immersiveRef.current) applyImmersiveStatusBar(true);
+    };
+    const onVisChange = () => {
+      if (document.visibilityState === 'visible') reapplyIfImmersive();
+    };
+    document.addEventListener('visibilitychange', onVisChange);
+    window.addEventListener('focus', reapplyIfImmersive);
+    const appStateHandle = CapApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) reapplyIfImmersive();
+    });
+
     return () => {
+      immersiveRef.current = false;
+      document.removeEventListener('visibilitychange', onVisChange);
+      window.removeEventListener('focus', reapplyIfImmersive);
+      void appStateHandle.then((h) => h.remove()).catch(() => {});
       // Свайп подсветки перехватывает касания в dispatchTouchEvent на всё приложение,
       // поэтому вне читалки он обязан быть выключен — иначе ломает прокрутку списков.
       if (lightSwipeOwnerSeq === lightOwner) {
@@ -1037,7 +1074,11 @@ export default function FoliateReader({
         event.data?.type === 'inpx-reader-status-bar'
         && isTrustedReaderMessage(event)
       ) {
-        if (typeof event.data.color === 'string') void syncReaderStatusBar(event.data.color);
+        if (typeof event.data.color === 'string') {
+          void syncReaderStatusBar(event.data.color).then(() => {
+            if (immersiveRef.current) applyImmersiveStatusBar(true);
+          });
+        }
         return;
       }
 
@@ -1046,22 +1087,8 @@ export default function FoliateReader({
         && isTrustedReaderMessage(event)
       ) {
         const enabled = Boolean(event.data.enabled);
-        if (Capacitor.getPlatform() === 'android') {
-          const statusOwner = statusBarOwnerSeq;
-          void (async () => {
-            try {
-              await StatusBar.setOverlaysWebView({ overlay: true });
-              if (statusBarOwnerSeq !== statusOwner) return;
-              if (enabled) {
-                await StatusBar.hide();
-              } else {
-                await StatusBar.show();
-              }
-            } catch {
-              // ignore
-            }
-          })();
-        }
+        immersiveRef.current = enabled;
+        applyImmersiveStatusBar(enabled);
         return;
       }
 

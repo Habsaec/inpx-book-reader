@@ -899,6 +899,8 @@ export default function BookDetailsSheet({
                         isAppDark={isAppDark}
                         fantlabEnabled={fantlabEnabled}
                         litresEnabled={litresEnabled}
+                        localReviewHtml={bookReviewHtml}
+                        localReviews={bookReviews}
                         onAuthExpired={onAuthExpired}
                       />
                     ) : null}
@@ -932,7 +934,7 @@ export default function BookDetailsSheet({
                     </>
                   ) : null}
 
-                  {(bookReviewLoading || bookReviewHtml) && (
+                  {!((fantlabEnabled || litresEnabled) && isServerConnected) && (bookReviewLoading || bookReviewHtml) && (
                     <>
                       <div className="my-6 border-t border-[color:var(--app-border)]" aria-hidden />
                       <section className="space-y-3">

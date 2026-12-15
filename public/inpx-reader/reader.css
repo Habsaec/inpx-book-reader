@@ -321,7 +321,7 @@ body.chrome-hidden .reader-tts-dock{
   overflow:hidden;
   background:var(--r-bg);
 }
-html.reader-use-cutout #reader-body{
+html.reader-use-cutout.is-fullscreen #reader-body{
   top:0;
 }
 foliate-view{
