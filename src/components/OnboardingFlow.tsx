@@ -69,10 +69,51 @@ export default function OnboardingFlow({
   const [scanning, setScanning] = React.useState(false);
   const [scanError, setScanError] = React.useState<string | null>(null);
   const [manualLoginOpen, setManualLoginOpen] = React.useState(false);
+  const [keyboardInset, setKeyboardInset] = React.useState(0);
+  const [inputFocused, setInputFocused] = React.useState(false);
+  const focusScrollTimerRef = React.useRef<number | null>(null);
   const scanGenRef = React.useRef(0);
   const httpWarning = insecureHttpWarning(serverConfig.url);
   const connected = serverConfig.connectionStatus === 'connected';
   const testing = serverConfig.connectionStatus === 'testing';
+
+  React.useEffect(() => {
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    if (!vv) return;
+    const update = () => {
+      const overlap = Math.max(0, Math.round(window.innerHeight - (vv.height + vv.offsetTop)));
+      setKeyboardInset(overlap);
+    };
+    update();
+    vv.addEventListener('resize', update);
+    vv.addEventListener('scroll', update);
+    return () => {
+      vv.removeEventListener('resize', update);
+      vv.removeEventListener('scroll', update);
+    };
+  }, []);
+
+  React.useEffect(() => () => {
+    if (focusScrollTimerRef.current !== null) {
+      window.clearTimeout(focusScrollTimerRef.current);
+    }
+  }, []);
+
+  const handleInputFocus = React.useCallback((e: React.FocusEvent<HTMLInputElement>) => {
+    setInputFocused(true);
+    const el = e.currentTarget;
+    if (focusScrollTimerRef.current !== null) {
+      window.clearTimeout(focusScrollTimerRef.current);
+    }
+    focusScrollTimerRef.current = window.setTimeout(() => {
+      focusScrollTimerRef.current = null;
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }, 250);
+  }, []);
+
+  const handleInputBlur = React.useCallback(() => {
+    setInputFocused(false);
+  }, []);
 
   const handleScanQr = async () => {
     const gen = ++scanGenRef.current;
@@ -150,7 +191,12 @@ export default function OnboardingFlow({
         </p>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-[max(1.25rem,calc((100%_-_30rem)/2))] pb-8 space-y-6">
+      <div
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-[max(1.25rem,calc((100%_-_30rem)/2))] space-y-6"
+        style={{
+          paddingBottom: `${Math.max(32, keyboardInset > 0 ? keyboardInset + 32 : inputFocused ? 320 : 32)}px`,
+        }}
+      >
         {step === 1 && (
           <>
             <div>
@@ -200,6 +246,8 @@ export default function OnboardingFlow({
                     className={`mt-2 w-full ${radii.md} px-4 py-3.5 ${theme.input} ${theme.inputFocus}`}
                     value={serverConfig.url}
                     onChange={(e) => onChangeServerConfig({ url: e.target.value })}
+                    onFocus={handleInputFocus}
+                    onBlur={handleInputBlur}
                     placeholder="http://192.168.1.10:3000"
                     autoCapitalize="none"
                     autoCorrect="off"
@@ -214,6 +262,8 @@ export default function OnboardingFlow({
                     className={`mt-2 w-full ${radii.md} px-4 py-3.5 ${theme.input} ${theme.inputFocus}`}
                     value={serverConfig.username}
                     onChange={(e) => onChangeServerConfig({ username: e.target.value })}
+                    onFocus={handleInputFocus}
+                    onBlur={handleInputBlur}
                     autoCapitalize="none"
                     autoCorrect="off"
                   />
@@ -225,6 +275,8 @@ export default function OnboardingFlow({
                     className={`mt-2 w-full ${radii.md} px-4 py-3.5 ${theme.input} ${theme.inputFocus}`}
                     value={serverConfig.password}
                     onChange={(e) => onChangeServerConfig({ password: e.target.value })}
+                    onFocus={handleInputFocus}
+                    onBlur={handleInputBlur}
                   />
                 </label>
                 <Button fullWidth loading={testing} onClick={onTestConnection}>
