@@ -998,10 +998,20 @@ export interface YearReviewBook {
   coverLqip?: string;
 }
 
+/** One sent/downloaded history row: display snapshot plus additive catalog ext. */
+export type YearReviewHistoryBook = YearReviewBook & {
+  /** Delivery format for sent rows; source extension for downloaded rows. Display only. */
+  format: string;
+  /** Human snapshot; sent rows can be «Серия · 1», not a catalog lookup key. */
+  series: string;
+  /** Source catalog file extension (additive; absent on older servers). */
+  ext?: string;
+};
+
 /** «Итоги года»: `GET /api/reading-stats/year?year=` (server with cover tones). */
 export interface YearReview {
-  sent?: { count: number; pages: number; page: number; items: (YearReviewBook & { sentAt: string; format: string; series: string })[] };
-  downloaded?: { count: number; pages: number; page: number; items: (YearReviewBook & { downloadedAt: string; format: string; series: string })[] };
+  sent?: { count: number; pages: number; page: number; items: (YearReviewHistoryBook & { sentAt: string })[] };
+  downloaded?: { count: number; pages: number; page: number; items: (YearReviewHistoryBook & { downloadedAt: string })[] };
   /** A year, or 'all' for every year (then `byYear` instead of `byMonth`). */
   year: number | 'all';
   allTime: boolean;
@@ -1039,13 +1049,22 @@ function normalizeYearReviewBook(raw: unknown): YearReviewBook | null {
 function normalizeSentHistory(value: unknown): YearReview['sent'] {
   const sent = value as YearReview['sent'];
   if (!sent || !Array.isArray(sent.items)) return undefined;
-  return { ...sent, items: localizeBookIds(sent.items, 'id') };
+  return {
+    ...sent,
+    // Sent `format` is the delivery format (epub2, fb2zip, …), not the catalog file ext.
+    // Keep it for display only; ext comes solely from the additive catalog field.
+    items: localizeBookIds(sent.items, 'id'),
+  };
 }
 
 function normalizeDownloadedHistory(value: unknown): YearReview['downloaded'] {
   const downloaded = value as YearReview['downloaded'];
   if (!downloaded || !Array.isArray(downloaded.items)) return undefined;
-  return { ...downloaded, items: localizeBookIds(downloaded.items, 'id') };
+  return {
+    ...downloaded,
+    // Downloaded rows return the catalog `ext` as `format` as well; prefer the additive ext.
+    items: localizeBookIds(downloaded.items, 'id').map((item) => ({ ...item, ext: item.ext ?? item.format })),
+  };
 }
 
 export async function fetchSentBooks(config: ServerConfig, page: number) {

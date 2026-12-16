@@ -209,7 +209,6 @@ public class MainActivity extends BridgeActivity {
 
     private void hideNativeSplashOverlay() {
         splashHandler.removeCallbacks(splashPollRunnable);
-        splashHandler.removeCallbacks(notificationPromptRunnable);
         if (splashTimeoutRunnable != null) {
             splashHandler.removeCallbacks(splashTimeoutRunnable);
             splashTimeoutRunnable = null;

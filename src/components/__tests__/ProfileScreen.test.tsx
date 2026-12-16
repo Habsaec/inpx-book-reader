@@ -8,6 +8,7 @@ import { DialogProvider } from '../../ui/Dialog';
 import type { ServerConfig } from '../../types';
 import * as inpxClient from '../../lib/inpxClient';
 import type { InpxProfile, YearReview } from '../../lib/inpxClient';
+import { getLocale, t } from '../../i18n';
 
 const profile: InpxProfile = {
   user: { username: 'Habsaec', role: 'admin' },
@@ -126,6 +127,24 @@ describe('ProfileScreen', () => {
     expect(screen.getByText('Закладки')).toBeTruthy();
   });
 
+  it('shows the member-since month from the UTC SQLite timestamp in the device timezone', () => {
+    const local = new Date('2023-12-31T23:30:00Z');
+    const monthKeys = [
+      'profileScreen.january', 'profileScreen.february', 'profileScreen.march',
+      'profileScreen.april', 'profileScreen.may', 'profileScreen.june',
+      'profileScreen.july', 'profileScreen.august', 'profileScreen.september',
+      'profileScreen.october', 'profileScreen.november', 'profileScreen.december',
+    ] as const;
+    renderSettings({
+      profile: {
+        ...profile,
+        userStats: { ...profile.userStats, createdAt: '2023-12-31 23:30:00' },
+      },
+      loading: false,
+    });
+    expect(screen.getByText(`в библиотеке с ${t(monthKeys[local.getMonth()])} ${local.getFullYear()}`)).toBeTruthy();
+  });
+
   it('opens the matching «Мои книги» collection from a stat', () => {
     const onOpenLibrary = vi.fn();
     renderSettings({ profile, loading: false, onOpenLibrary });
@@ -151,6 +170,28 @@ describe('ProfileScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Статистика' }));
     fireEvent.click(screen.getByRole('button', { name: /Скачанные\s*1/ }));
     expect(await screen.findByText('Скачанная книга')).toBeTruthy();
+  });
+
+  it('shows the downloaded history date as the local calendar day of the UTC timestamp', async () => {
+    vi.spyOn(inpxClient, 'fetchDownloadedBooks').mockResolvedValue({
+      count: 1,
+      page: 1,
+      pages: 1,
+      items: [{
+        id: '1:22',
+        title: 'Ночная загрузка',
+        authors: 'Иванов,Иван',
+        format: 'fb2',
+        series: '',
+        downloadedAt: '2026-12-13 23:30:00',
+      }],
+    });
+    renderSettings({ profile, loading: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Статистика' }));
+    fireEvent.click(screen.getByRole('button', { name: /Скачанные\s*1/ }));
+    const row = await screen.findByRole('button', { name: /Ночная загрузка/ });
+    const expected = new Date('2026-12-13T23:30:00Z').toLocaleDateString(getLocale());
+    expect(row.textContent).toContain(expected);
   });
 
   it('opens books, catalog pages and the read list from the year review', async () => {

@@ -113,10 +113,12 @@ import {
   isAuthError,
   mapServerBook,
   type InpxBookItem,
+  type YearReviewHistoryBook,
   saveUserPreferences,
   setCollectionOnHomeApi,
   type UiShelf,
 } from './lib/inpxClient';
+import { resolveHistoryBook } from './lib/historyBook';
 import { recentRemovedOnServer, withoutFinishedReading } from './lib/localReadingProgress';
 import { clearOfflineReadingHistory, readOfflineReaderData } from './lib/offlineReaderStore';
 import { getNetworkStatus, subscribeNetworkChanges, type NetworkTransport } from './lib/networkInfo';
@@ -238,6 +240,7 @@ export default function App() {
   /** Bumped by «Обновить» in the new-version snackbar — scroll Profile to the update block. */
   const [updateFocusEpoch, setUpdateFocusEpoch] = React.useState(0);
   const readerOriginTabRef = React.useRef<AppTab>('home');
+  const profileHistoryOpenSeqRef = React.useRef(0);
 
   const launcherState = useLauncherState();
   /** The app is the device's home screen right now («Профиль → Домашний экран»). */
@@ -876,6 +879,7 @@ export default function App() {
   }, [setDownloadPromptBook, setDownloadPromptError]);
 
   const openBookDetailsExclusive = React.useCallback((book: Book) => {
+    profileHistoryOpenSeqRef.current += 1;
     setActionsTarget(null);
     setQueueSheetOpen(false);
     openBookDetails(book);
@@ -902,6 +906,13 @@ export default function App() {
 
   const handleHomeSearchBook = React.useCallback((row: InpxBookItem) => {
     openBookDetailsExclusive(mapServerBook(row, serverConfig));
+  }, [openBookDetailsExclusive, serverConfig]);
+
+  const handleOpenProfileHistoryBook = React.useCallback(async (item: YearReviewHistoryBook) => {
+    const seq = ++profileHistoryOpenSeqRef.current;
+    const book = await resolveHistoryBook(serverConfig, item);
+    if (seq !== profileHistoryOpenSeqRef.current) return;
+    openBookDetailsExclusive(book);
   }, [openBookDetailsExclusive, serverConfig]);
 
   const bookMarkedRead = (bookId: string) => {
@@ -1928,7 +1939,7 @@ export default function App() {
               updateFocusEpoch={updateFocusEpoch}
               isTabActive={activeTab === 'profile' && !activeReader}
               rootEpoch={profileRootEpoch}
-              onOpenBook={(book) => openBookDetailsExclusive(mapServerBook(book, serverConfig))}
+              onOpenBook={(book) => { void handleOpenProfileHistoryBook(book); }}
               onOpenAuthor={handleOpenAuthorFromBook}
               onOpenGenre={handleOpenGenreFromBook}
               onOpenSeries={handleOpenSeriesFromBook}

@@ -1,7 +1,7 @@
 import React from 'react';
 import { ChevronRight, Users } from 'lucide-react';
 import { theme } from '../lib/appTheme';
-import type { InpxProfile, YearReviewBook } from '../lib/inpxClient';
+import type { InpxProfile, YearReviewHistoryBook } from '../lib/inpxClient';
 import { ServerConfig } from '../types';
 import SyncSettingsTab from './SyncSettingsTab';
 import type { AppAppearance, AppColorSource } from '../lib/serverTheme';
@@ -14,11 +14,12 @@ import AccountSwitcherSheet from './AccountSwitcherSheet';
 import { listSavedAccounts, rememberAccount } from '../lib/accounts';
 import { clearServerCredentials } from '../lib/secureServerConfig';
 import { getLocale, t } from '../i18n';
+import { formatServerDate, parseServerDate } from '../lib/serverDate';
 import { displayAuthorName, fetchDownloadedBooks, fetchSentBooks, type YearReview } from '../lib/inpxClient';
 import Button from '../ui/Button';
 
 function SentBooks({ config, count, onOpenBook }: {
-  config: ServerConfig; count: number; onOpenBook: (book: YearReviewBook) => void;
+  config: ServerConfig; count: number; onOpenBook: (book: YearReviewHistoryBook) => void;
 }) {
   const [expanded, setExpanded] = React.useState(false);
   const [sentPage, setSentPage] = React.useState(1);
@@ -53,7 +54,7 @@ function SentBooks({ config, count, onOpenBook }: {
                 className="block w-full text-left py-3 border-t border-[var(--app-border)] break-words">
                 <strong>{book.title}</strong>
                 <span className={`block text-sm ${theme.textMuted}`}>
-                  {[book.authors.split(':').filter(Boolean).map(a => displayAuthorName(a)).join(', '), book.series, book.format.toUpperCase(), new Date(book.sentAt).toLocaleDateString(getLocale())].filter(Boolean).join(' · ')}
+                  {[book.authors.split(':').filter(Boolean).map(a => displayAuthorName(a)).join(', '), book.series, book.format.toUpperCase(), formatServerDate(book.sentAt, getLocale())].filter(Boolean).join(' · ')}
                 </span>
               </button>
             ))}
@@ -69,7 +70,7 @@ function SentBooks({ config, count, onOpenBook }: {
 
 /** Same expandable history as «Отправлено на ридер», but for the server download log. */
 function DownloadedBooks({ config, count, onOpenBook }: {
-  config: ServerConfig; count: number; onOpenBook: (book: YearReviewBook) => void;
+  config: ServerConfig; count: number; onOpenBook: (book: YearReviewHistoryBook) => void;
 }) {
   const [expanded, setExpanded] = React.useState(false);
   const [downloadedPage, setDownloadedPage] = React.useState(1);
@@ -102,7 +103,7 @@ function DownloadedBooks({ config, count, onOpenBook }: {
             className="block w-full text-left py-3 border-t border-[var(--app-border)] break-words">
             <strong>{book.title}</strong>
             <span className={`block text-sm ${theme.textMuted}`}>
-              {[book.authors.split(':').filter(Boolean).map(a => displayAuthorName(a)).join(', '), book.series, book.format.toUpperCase(), new Date(book.downloadedAt).toLocaleDateString(getLocale())].filter(Boolean).join(' · ')}
+              {[book.authors.split(':').filter(Boolean).map(a => displayAuthorName(a)).join(', '), book.series, book.format.toUpperCase(), formatServerDate(book.downloadedAt, getLocale())].filter(Boolean).join(' · ')}
             </span>
           </button>
         ))}
@@ -150,7 +151,7 @@ interface ProfileScreenProps {
   rootEpoch?: number;
   /** Stat tiles open the matching «Мои книги» collection. */
   onOpenLibrary?: (seg: LibrarySeg) => void;
-  onOpenBook: (book: YearReviewBook) => void;
+  onOpenBook: (book: YearReviewHistoryBook) => void;
   onOpenAuthor: (name: string) => void;
   onOpenGenre: (code: string) => void;
   onOpenSeries: (name: string) => void;
@@ -179,9 +180,8 @@ function initialsOf(name: string): string {
 }
 
 function memberSince(createdAt: string | null | undefined): string {
-  if (!createdAt) return '';
-  const parsed = new Date(createdAt.includes('T') ? createdAt : createdAt.replace(' ', 'T'));
-  if (Number.isNaN(parsed.getTime())) return '';
+  const parsed = parseServerDate(createdAt);
+  if (!parsed) return '';
   const month = MEMBER_MONTHS[parsed.getMonth()];
   return month ? t('profileScreen.inTheLibrarySince', { month, parsed: parsed.getFullYear() }) : '';
 }

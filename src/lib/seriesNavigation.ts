@@ -1,15 +1,48 @@
 import {
   fetchBookMeta,
   fetchFacetBooks,
+  formatSingleAuthorName,
   mapServerBook,
   pickSeriesFromItem,
   type InpxBookItem,
 } from './inpxClient';
 import { toLocalBookId } from './bookRef';
+import { sameSeriesName } from './seriesLabel';
 import type { Book, ServerConfig } from '../types';
 
 function volumeKey(title: string, number: number | string | undefined): string {
   return JSON.stringify([String(number ?? '').trim(), title.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase()]);
+}
+
+function authorIdentityKey(name: string): string {
+  return name
+    .normalize('NFKC')
+    .toLocaleLowerCase('ru')
+    .replace(/ё/g, 'е')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .sort()
+    .join(' ');
+}
+
+function bookAuthorKeys(book: Pick<Book, 'author' | 'authors'>): Set<string> {
+  const listed = (book.authors || []).map((name) => name.trim()).filter(Boolean);
+  const names = listed.length
+    ? listed
+    : String(book.author || '')
+        .split(':')
+        .flatMap((chunk) => chunk.split(/,\s+/))
+        .map((name) => name.replace(/\s+и ещё \d+$/u, '').trim())
+        .filter((name) => name && !/^и ещё \d+$/u.test(name))
+        .map((name) => formatSingleAuthorName(name));
+  return new Set(names.map(authorIdentityKey).filter(Boolean));
+}
+
+function sharesAuthor(a: Set<string>, b: Set<string>): boolean {
+  for (const key of a) if (b.has(key)) return true;
+  return false;
 }
 
 export interface SeriesTrackItem {
@@ -165,16 +198,17 @@ export function resolveLocalNextInSeries(
   const seriesRaw = current?.series?.trim();
   if (!current || !seriesRaw) return null;
 
-  const seriesKey = seriesRaw.toLowerCase();
   const readSet = readIds instanceof Set ? readIds : new Set(readIds);
-  const inSeries = onDisk.filter((b) => b.series?.trim().toLowerCase() === seriesKey);
+  const inSeries = onDisk.filter((b) => sameSeriesName(b.series, seriesRaw));
   if (inSeries.length < 2) return null;
 
-  const currentAuthor = current.author?.trim().toLowerCase() || '';
-  const sameAuthor = currentAuthor
-    ? inSeries.filter((b) => b.id === bookId || (b.author?.trim().toLowerCase() || '') === currentAuthor)
+  // Colliding series names belong to different authors. Never widen a known author's
+  // one downloaded volume to the whole series just because only one volume is on disk;
+  // co-authored volumes stay compatible when they share at least one author.
+  const currentAuthors = bookAuthorKeys(current);
+  const pool = currentAuthors.size
+    ? inSeries.filter((b) => b.id === bookId || sharesAuthor(currentAuthors, bookAuthorKeys(b)))
     : inSeries;
-  const pool = sameAuthor.length >= 2 ? sameAuthor : inSeries;
 
   const sorted = [...pool].sort((a, b) => {
     const na = a.seriesNo ?? Number.POSITIVE_INFINITY;

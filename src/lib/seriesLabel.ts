@@ -15,11 +15,17 @@ export function seriesLabel(book: Pick<Book, 'series' | 'seriesDisplay'>): strin
 
 /**
  * Same series? Books carry the INPX spelling («Адвокат империи»), favorites and catalog
- * keys the lowercase `series_catalog.name` — compare case-, space- and ё-insensitively.
+ * keys the canonical `series_catalog.name` — compare case-, ё-, whitespace- and
+ * punctuation-insensitively, like the server `seriesCatalogKey`.
  */
 export function sameSeriesName(a: string | null | undefined, b: string | null | undefined): boolean {
   const norm = (v: string | null | undefined) =>
-    String(v ?? '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('ru').replace(/ё/g, 'е');
+    String(v ?? '')
+      .trim()
+      .toLocaleLowerCase('ru')
+      .replace(/ё/g, 'е')
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim();
   const x = norm(a);
   return Boolean(x) && x === norm(b);
 }

@@ -82,4 +82,11 @@ describe('sameSeriesName', () => {
     expect(sameSeriesName('Адвокат империи', 'Адвокат')).toBe(false);
     expect(sameSeriesName('', '')).toBe(false);
   });
+
+  it('matches the server canonical key across punctuation and dashes', () => {
+    expect(sameSeriesName('Линия грёз.', 'линия-грез')).toBe(true);
+    expect(sameSeriesName('Линия-грез', '  ЛИНИЯ   ГРЁЗ! ')).toBe(true);
+    expect(sameSeriesName('Дюна', 'Дюна 2')).toBe(false);
+    expect(sameSeriesName('...', '---')).toBe(false);
+  });
 });

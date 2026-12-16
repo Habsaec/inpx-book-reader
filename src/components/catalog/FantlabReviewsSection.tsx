@@ -215,7 +215,7 @@ export default function FantlabReviewsSection({
         patchSource(source, (prev) => ({
           ...prev,
           errorMsg: msg,
-          phase: !append && prev.phase !== 'linked' ? 'error' : prev.phase,
+          phase: !append && (prev.phase !== 'linked' || !autoLink) ? 'error' : prev.phase,
         }));
       } finally {
         if (seq === reqSeqRef.current[source]) {
@@ -263,6 +263,14 @@ export default function FantlabReviewsSection({
       try {
         await unlinkBookExternalReviews(serverConfig, bookId, source);
         if (seq !== reqSeqRef.current[source]) return;
+        // The server link is gone: drop the old work/reviews before loading candidates so a
+        // failed candidate GET shows an error instead of the stale linked state.
+        patchSource(source, () => ({
+          ...emptySourceState(),
+          sort: currentSort,
+          skipAutoLink: true,
+          busyAction: true,
+        }));
         // Let loadSource own busyAction / request sequencing from here. Normal mode would
         // re-run the same deterministic auto-match and bind the old work again.
         await loadSource(source, {

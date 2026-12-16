@@ -433,6 +433,69 @@ describe('mapServerBook', () => {
   });
 });
 
+describe('history book formats', () => {
+  const historyItem = {
+    id: '1:21',
+    title: 'Историческая книга',
+    authors: 'Иванов,Иван',
+    series: '',
+    format: 'epub',
+    sentAt: '2026-12-13 10:00:00',
+    downloadedAt: '2026-12-13 10:00:00',
+  };
+
+  it('uses the actual catalog ext of a sent row, not its delivery format', async () => {
+    const { fetchSentBooks } = await import('../inpxClient');
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      sent: { count: 1, page: 1, pages: 1, items: [{ ...historyItem, format: 'epub2', ext: 'fb2' }] },
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } })));
+
+    const page = await fetchSentBooks(baseConfig, 1);
+    expect(page?.items[0]).toMatchObject({ format: 'epub2', ext: 'fb2' });
+    expect(mapServerBook(page!.items[0], baseConfig).ext).toBe('fb2');
+    vi.unstubAllGlobals();
+  });
+
+  it('does not derive sent ext from the delivery format on legacy rows without ext', async () => {
+    const { fetchSentBooks } = await import('../inpxClient');
+    const legacyItem = { ...historyItem, format: 'epub2' };
+    expect('ext' in legacyItem).toBe(false);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      sent: { count: 1, page: 1, pages: 1, items: [legacyItem] },
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } })));
+
+    const page = await fetchSentBooks(baseConfig, 1);
+    expect(page?.items[0].format).toBe('epub2');
+    expect(page?.items[0].ext).toBeUndefined();
+    expect(mapServerBook(page!.items[0], baseConfig).ext).toBe('fb2');
+    vi.unstubAllGlobals();
+  });
+
+  it('preserves a non-FB2 source format from downloaded history and maps it to ext for opening', async () => {
+    const { fetchDownloadedBooks } = await import('../inpxClient');
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      downloaded: { count: 1, page: 1, pages: 1, items: [historyItem] },
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } })));
+
+    const page = await fetchDownloadedBooks(baseConfig, 1);
+    expect(page?.items[0]).toMatchObject({ format: 'epub', ext: 'epub' });
+    expect(mapServerBook(page!.items[0], baseConfig).ext).toBe('epub');
+    vi.unstubAllGlobals();
+  });
+
+  it('prefers an explicit downloaded ext over the history format', async () => {
+    const { fetchDownloadedBooks } = await import('../inpxClient');
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      downloaded: { count: 1, page: 1, pages: 1, items: [{ ...historyItem, format: 'fb2', ext: 'mobi' }] },
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } })));
+
+    const page = await fetchDownloadedBooks(baseConfig, 1);
+    expect(page?.items[0].ext).toBe('mobi');
+    expect(mapServerBook(page!.items[0], baseConfig).ext).toBe('mobi');
+    vi.unstubAllGlobals();
+  });
+});
+
 describe('authorFacetNames', () => {
   it('splits a joined display line into people', () => {
     expect(authorFacetNames({ author: 'Винокуров Юрий, Сапфир Олег' })).toEqual([
