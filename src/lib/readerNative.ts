@@ -29,6 +29,8 @@ export interface NativeDeviceInfo {
   onyxFrontLight?: boolean;
   onyxWarmth?: boolean;
   onyxEpdRefresh?: boolean;
+  /** Full EPD refresh is available on this device (Onyx/BOOX or Meebook M7). */
+  epdRefreshSupported?: boolean;
   onyxStatus?: string;
   onyxError?: string;
   writeSettings?: boolean;
@@ -64,6 +66,7 @@ interface ReaderNativePlugin {
   setWarmth(options: { level: number }): Promise<FrontLightState | void>;
   setLightSwipe(options: { enabled: boolean }): Promise<{ active: boolean; supported: boolean }>;
   setVolumeKeysCapture(options: { enabled: boolean }): Promise<{ enabled: boolean }>;
+  setPageKeysCapture(options: { enabled: boolean }): Promise<{ enabled: boolean }>;
   refreshEinkScreen(): Promise<{ ok: boolean; supported: boolean; error?: string }>;
   getWarmth(): Promise<FrontLightState & { supported?: boolean }>;
   getVoices(): Promise<ReaderVoicesResult>;

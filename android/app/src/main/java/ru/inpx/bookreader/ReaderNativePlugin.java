@@ -37,6 +37,7 @@ public class ReaderNativePlugin extends Plugin {
     private TtsMotionWatcher motionWatcher;
     private static ReaderNativePlugin instance;
     private static volatile boolean volumeKeysCaptureEnabled = false;
+    private static volatile boolean pageKeysCaptureEnabled = false;
 
     public static boolean isVolumeKeysCaptureEnabled() {
         ReaderNativePlugin plugin = instance;
@@ -44,9 +45,18 @@ public class ReaderNativePlugin extends Plugin {
             && (plugin == null || !plugin.ttsManager.isSessionActive());
     }
 
+    /** Hardware PageUp/PageDown belong to the reader regardless of TTS or volume-key inversion. */
+    public static boolean isPageKeysCaptureEnabled() {
+        return pageKeysCaptureEnabled;
+    }
+
     /** Native teardown path when WebView/plugin may not run JS cleanup. */
     public static void resetVolumeKeysCapture() {
         volumeKeysCaptureEnabled = false;
+    }
+
+    public static void resetPageKeysCapture() {
+        pageKeysCaptureEnabled = false;
     }
 
     static void setTtsBackgroundPlayback(boolean playing) {
@@ -125,6 +135,7 @@ public class ReaderNativePlugin extends Plugin {
     @Override
     protected void handleOnDestroy() {
         volumeKeysCaptureEnabled = false;
+        pageKeysCaptureEnabled = false;
         if (motionWatcher != null) motionWatcher.stop();
         FrontLightSwipe.setEnabled(false);
         coverExecutor.shutdownNow();
@@ -181,6 +192,15 @@ public class ReaderNativePlugin extends Plugin {
         volumeKeysCaptureEnabled = Boolean.TRUE.equals(call.getBoolean("enabled", Boolean.FALSE));
         JSObject ret = new JSObject();
         ret.put("enabled", volumeKeysCaptureEnabled);
+        call.resolve(ret);
+    }
+
+    /** Capture hardware PageUp/PageDown while the Foliate reader is open. */
+    @PluginMethod
+    public void setPageKeysCapture(PluginCall call) {
+        pageKeysCaptureEnabled = Boolean.TRUE.equals(call.getBoolean("enabled", Boolean.FALSE));
+        JSObject ret = new JSObject();
+        ret.put("enabled", pageKeysCaptureEnabled);
         call.resolve(ret);
     }
 
@@ -330,6 +350,9 @@ public class ReaderNativePlugin extends Plugin {
         ret.put("model", Build.MODEL != null ? Build.MODEL : "");
         boolean onyxDevice = OnyxFrontLight.isLikelyOnyxDevice();
         ret.put("onyxDevice", onyxDevice);
+        boolean epdRefreshSupported = OnyxEpdRefresh.isSupported() || M7EpdRefresh.isSupported();
+        // Neutral capability for all E-Ink devices, including Meebook M7 (Onyx-only fields stay below).
+        ret.put("epdRefreshSupported", epdRefreshSupported);
         if (onyxDevice) {
             boolean onyxOk = OnyxFrontLight.isAvailable(getContext());
             ret.put("onyxFrontLight", onyxOk);
@@ -341,7 +364,7 @@ public class ReaderNativePlugin extends Plugin {
                 android.provider.Settings.System.canWrite(getContext())
             );
             ret.put("onyxWarmth", OnyxFrontLight.hasWarmth(getContext()));
-            ret.put("onyxEpdRefresh", OnyxEpdRefresh.isSupported() || M7EpdRefresh.isSupported());
+            ret.put("onyxEpdRefresh", epdRefreshSupported);
         }
         call.resolve(ret);
     }
@@ -357,7 +380,9 @@ public class ReaderNativePlugin extends Plugin {
             ret.put("supported", supported);
             if (!supported) {
                 ret.put("ok", false);
-                ret.put("error", OnyxEpdRefresh.lastError());
+                ret.put("error", OnyxFrontLight.isLikelyOnyxDevice()
+                    ? OnyxEpdRefresh.lastError()
+                    : M7EpdRefresh.lastError());
                 call.resolve(ret);
                 return;
             }

@@ -18,6 +18,8 @@ import {
   isAuthError,
   parsePairingQrPayload,
   testConnection,
+  fetchBookExternalReviews,
+  linkBookExternalReviews,
   type InpxBookItem,
 } from '../inpxClient';
 import type { ServerConfig } from '../../types';
@@ -123,6 +125,44 @@ describe('idempotent deletes', () => {
     })));
 
     await expect(deleteReaderBookmarkApi(baseConfig, 'b1', 7)).rejects.toBeInstanceOf(ApiError);
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('external review API', () => {
+  it('requests candidate-only mode without auto-saving a link', async () => {
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      calls.push(decodeURIComponent(String(input)));
+      return new Response(JSON.stringify({ status: 'candidates', candidates: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }));
+    await fetchBookExternalReviews(baseConfig, 'b1', 'fantlab', { page: 1, sort: 'date', auto: false });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain('/api/books/b1/fantlab?');
+    expect(calls[0]).toContain('sort=date');
+    expect(calls[0]).toContain('auto=0');
+    expect(calls[0]).not.toContain('page=1');
+    vi.unstubAllGlobals();
+  });
+
+  it('sends the chosen sort when linking a candidate', async () => {
+    const calls: Array<{ url: string; body?: string }> = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: decodeURIComponent(String(input)), body: init?.body == null ? undefined : String(init.body) });
+      return new Response(JSON.stringify({
+        status: 'linked',
+        work: { workId: 601 },
+        reviews: { page: 1, pageSize: 15, totalCount: 1, hasMore: false, sort: 'date', items: [] },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }));
+    const linked = await linkBookExternalReviews(baseConfig, 'b1', 'litres', 601, 'date');
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toContain('/api/books/b1/litres/link');
+    expect(JSON.parse(calls[0].body || '{}')).toEqual({ workId: 601, sort: 'date' });
+    expect(linked.status === 'linked' && linked.reviews.sort).toBe('date');
     vi.unstubAllGlobals();
   });
 });

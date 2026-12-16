@@ -365,11 +365,13 @@ export default function FoliateReader({
     const owner = ++volumeCaptureOwnerSeq;
     void ReaderNative.setSystemTextSelectionMenuEnabled({ enabled: false });
     void ReaderNative.setVolumeKeysCapture({ enabled: true }).catch(() => {});
+    void ReaderNative.setPageKeysCapture({ enabled: true }).catch(() => {});
     return () => {
       void ReaderNative.setSystemTextSelectionMenuEnabled({ enabled: true });
       // Ignore stale disable after a newer Foliate mount claimed capture.
       if (volumeCaptureOwnerSeq === owner) {
         void ReaderNative.setVolumeKeysCapture({ enabled: false }).catch(() => {});
+        void ReaderNative.setPageKeysCapture({ enabled: false }).catch(() => {});
       }
     };
   }, []);
@@ -1152,7 +1154,18 @@ export default function FoliateReader({
       }, '*');
     };
     window.addEventListener('reader-volume-key', onVolumeKey);
-    return () => window.removeEventListener('reader-volume-key', onVolumeKey);
+    const onPageKey = (e: Event) => {
+      const detail = (e as CustomEvent<{ direction: 'prev' | 'next' }>).detail;
+      iframeRef.current?.contentWindow?.postMessage({
+        type: 'reader-page-key',
+        direction: detail?.direction,
+      }, '*');
+    };
+    window.addEventListener('reader-page-key', onPageKey);
+    return () => {
+      window.removeEventListener('reader-volume-key', onVolumeKey);
+      window.removeEventListener('reader-page-key', onPageKey);
+    };
   }, []);
 
   React.useEffect(() => {

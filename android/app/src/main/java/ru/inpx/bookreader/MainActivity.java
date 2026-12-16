@@ -236,6 +236,7 @@ public class MainActivity extends BridgeActivity {
         }
         splashOverlay = null;
         ReaderNativePlugin.resetVolumeKeysCapture();
+        ReaderNativePlugin.resetPageKeysCapture();
         FrontLightSwipe.setEnabled(false);
         super.onDestroy();
     }
@@ -266,9 +267,17 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void dispatchVolumePageTurn(String direction) {
+        dispatchReaderTurnKey("reader-volume-key", direction);
+    }
+
+    private void dispatchHardwarePageTurn(String direction) {
+        dispatchReaderTurnKey("reader-page-key", direction);
+    }
+
+    private void dispatchReaderTurnKey(String eventName, String direction) {
         if (bridge == null || bridge.getWebView() == null) return;
         String js =
-            "window.dispatchEvent(new CustomEvent('reader-volume-key',{detail:{direction:'"
+            "window.dispatchEvent(new CustomEvent('" + eventName + "',{detail:{direction:'"
                 + direction
                 + "'}}))";
         bridge.getWebView().evaluateJavascript(js, null);
@@ -305,22 +314,24 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        int keyCode = event.getKeyCode();
+        if (ReaderNativePlugin.isPageKeysCaptureEnabled()) {
+            if (keyCode == KeyEvent.KEYCODE_PAGE_UP) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN) dispatchHardwarePageTurn("prev");
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_PAGE_DOWN) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN) dispatchHardwarePageTurn("next");
+                return true;
+            }
+        }
         if (ReaderNativePlugin.isVolumeKeysCaptureEnabled()) {
-            int keyCode = event.getKeyCode();
             if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
                 if (event.getAction() == KeyEvent.ACTION_DOWN) dispatchVolumePageTurn("next");
                 return true;
             }
             if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
                 if (event.getAction() == KeyEvent.ACTION_DOWN) dispatchVolumePageTurn("prev");
-                return true;
-            }
-            if (keyCode == KeyEvent.KEYCODE_PAGE_UP) {
-                if (event.getAction() == KeyEvent.ACTION_DOWN) dispatchVolumePageTurn("prev");
-                return true;
-            }
-            if (keyCode == KeyEvent.KEYCODE_PAGE_DOWN) {
-                if (event.getAction() == KeyEvent.ACTION_DOWN) dispatchVolumePageTurn("next");
                 return true;
             }
         }

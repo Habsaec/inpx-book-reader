@@ -4753,6 +4753,13 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     scheduleChromeHide();
   }
 
+  function handleHardwarePageTurn(direction) {
+    if (lookupDialog.open) return;
+    if (direction === 'next') goNextPage();
+    else goPrevPage();
+    scheduleChromeHide();
+  }
+
   let einkPageTurnsSinceRefresh = 0;
   let lastEinkFullRefreshAt = 0;
 
@@ -5654,6 +5661,10 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     }
     if (e.data?.type === 'reader-volume-key') {
       handleVolumePageTurn(e.data.direction);
+      return;
+    }
+    if (e.data?.type === 'reader-page-key') {
+      handleHardwarePageTurn(e.data.direction);
       return;
     }
     if (e.data?.type === 'inpx-set-font-size' && Number.isFinite(Number(e.data.size))) {

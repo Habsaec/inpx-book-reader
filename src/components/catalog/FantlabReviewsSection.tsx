@@ -47,6 +47,8 @@ interface SourceState {
   loadingMore: boolean;
   busyAction: boolean;
   errorMsg: string;
+  /** Next GET must return candidates without auto-saving a link (after «Change work»). */
+  skipAutoLink: boolean;
 }
 
 function emptySourceState(): SourceState {
@@ -62,6 +64,7 @@ function emptySourceState(): SourceState {
     loadingMore: false,
     busyAction: false,
     errorMsg: '',
+    skipAutoLink: false,
   };
 }
 
@@ -140,6 +143,8 @@ export default function FantlabReviewsSection({
             reviews: append ? [...prev.reviews, ...res.reviews.items] : res.reviews.items,
             candidates: [],
             errorMsg: '',
+            sort: res.reviews.sort === 'date' ? 'date' : res.reviews.sort === 'rating' ? 'rating' : prev.sort,
+            skipAutoLink: false,
           };
         }
         if (res.status === 'candidates') {
@@ -168,17 +173,19 @@ export default function FantlabReviewsSection({
   const loadSource = React.useCallback(
     async (
       source: ExternalReviewSource,
-      opts?: { nextPage?: number; nextSort?: 'rating' | 'date'; refresh?: boolean; append?: boolean },
+      opts?: { nextPage?: number; nextSort?: 'rating' | 'date'; refresh?: boolean; append?: boolean; auto?: boolean },
     ) => {
       const seq = ++reqSeqRef.current[source];
       const current = bySourceRef.current[source];
       const targetPage = opts?.nextPage ?? 1;
       const targetSort = opts?.nextSort ?? current.sort;
       const append = Boolean(opts?.append);
+      const autoLink = opts?.auto ?? !current.skipAutoLink;
 
       patchSource(source, (prev) => ({
         ...prev,
         errorMsg: '',
+        skipAutoLink: !autoLink,
         ...(append
           ? { loadingMore: true }
           : prev.phase === 'idle' || prev.phase === 'error' || prev.phase === 'not_found'
@@ -191,6 +198,7 @@ export default function FantlabReviewsSection({
           page: targetPage,
           sort: targetSort,
           refresh: opts?.refresh,
+          auto: autoLink,
         });
         if (seq !== reqSeqRef.current[source]) return;
         applyResponse(source, res, append);
@@ -221,9 +229,10 @@ export default function FantlabReviewsSection({
   const handlePickCandidate = React.useCallback(
     async (source: ExternalReviewSource, workId: number) => {
       const seq = ++reqSeqRef.current[source];
+      const currentSort = bySourceRef.current[source].sort;
       patchSource(source, (prev) => ({ ...prev, busyAction: true, errorMsg: '' }));
       try {
-        const res = await linkBookExternalReviews(serverConfig, bookId, source, workId);
+        const res = await linkBookExternalReviews(serverConfig, bookId, source, workId, currentSort);
         if (seq !== reqSeqRef.current[source]) return;
         applyResponse(source, res, false);
       } catch (e: unknown) {
@@ -254,12 +263,14 @@ export default function FantlabReviewsSection({
       try {
         await unlinkBookExternalReviews(serverConfig, bookId, source);
         if (seq !== reqSeqRef.current[source]) return;
-        const res = await fetchBookExternalReviews(serverConfig, bookId, source, {
-          page: 1,
-          sort: currentSort,
+        // Let loadSource own busyAction / request sequencing from here. Normal mode would
+        // re-run the same deterministic auto-match and bind the old work again.
+        await loadSource(source, {
+          nextPage: 1,
+          nextSort: currentSort,
+          auto: false,
+          append: false,
         });
-        if (seq !== reqSeqRef.current[source]) return;
-        applyResponse(source, res, false);
       } catch (e: unknown) {
         if (seq !== reqSeqRef.current[source]) return;
         if (isAuthError(e)) {
@@ -268,26 +279,21 @@ export default function FantlabReviewsSection({
         }
         const msg =
           e instanceof Error && e.message
-            ? e.message
-            : t('bookDetailsSheet.fantlab.errorSource', { source: sourceLabel(source) });
-        patchSource(source, (prev) => ({ ...prev, errorMsg: msg }));
-      } finally {
-        if (seq === reqSeqRef.current[source]) {
-          patchSource(source, (prev) => ({ ...prev, busyAction: false }));
-        }
+          ? e.message
+          : t('bookDetailsSheet.fantlab.errorSource', { source: sourceLabel(source) });
+        patchSource(source, (prev) => ({ ...prev, errorMsg: msg, busyAction: false }));
       }
     },
-    [applyResponse, bookId, onAuthExpired, patchSource, serverConfig],
+    [bookId, loadSource, onAuthExpired, patchSource, serverConfig],
   );
 
   const handleSortChange = React.useCallback(
     (source: ExternalReviewSource, nextSort: 'rating' | 'date') => {
       const current = bySourceRef.current[source];
       if (nextSort === current.sort || current.busyAction) return;
-      patchSource(source, (prev) => ({ ...prev, sort: nextSort }));
       void loadSource(source, { nextPage: 1, nextSort, append: false });
     },
-    [loadSource, patchSource],
+    [loadSource],
   );
 
   const handleTabClick = React.useCallback(
@@ -503,6 +509,11 @@ export default function FantlabReviewsSection({
                       {st.work.year ? ` (${st.work.year})` : ''}
                     </span>
                   )}
+                  {st.totalCount != null ? (
+                    <div className={`mt-0.5 ${textStyles.caption} ${theme.textMuted}`}>
+                      {t('bookDetailsSheet.fantlab.reviewsCount', { n: st.totalCount.toLocaleString() })}
+                    </div>
+                  ) : null}
                 </div>
 
                 <div className="flex items-center gap-1 shrink-0">
@@ -583,7 +594,7 @@ export default function FantlabReviewsSection({
                             </div>
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
-                            {review.mark != null ? (
+                            {review.mark != null && Number(review.mark) > 0 ? (
                               <span
                                 className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 ${radii.sm} ${theme.chip} ${textStyles.captionBold} tabular-nums`}
                                 aria-label={t('bookDetailsSheet.fantlab.markOfScale', { n: review.mark, scale })}

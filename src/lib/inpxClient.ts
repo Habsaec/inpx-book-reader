@@ -2339,12 +2339,13 @@ export async function fetchBookExternalReviews(
   config: ServerConfig,
   bookId: string,
   source: ExternalReviewSource,
-  opts?: { page?: number; sort?: 'rating' | 'date'; refresh?: boolean },
+  opts?: { page?: number; sort?: 'rating' | 'date'; refresh?: boolean; auto?: boolean },
 ): Promise<FantlabResponse> {
   const params = new URLSearchParams();
   if (opts?.page && opts.page > 1) params.set('page', String(opts.page));
   if (opts?.sort) params.set('sort', opts.sort);
   if (opts?.refresh) params.set('refresh', '1');
+  if (opts?.auto === false) params.set('auto', '0');
   const qs = params.toString();
   const basePath =
     source === 'litres' ? apiBookPath(bookId, 'litres') : apiBookPath(bookId, 'fantlab');
@@ -2357,6 +2358,7 @@ export async function linkBookExternalReviews(
   bookId: string,
   source: ExternalReviewSource,
   workId: number,
+  sort?: 'rating' | 'date',
 ): Promise<FantlabResponse> {
   const path =
     source === 'litres' ? apiBookPath(bookId, 'litres/link') : apiBookPath(bookId, 'fantlab/link');
@@ -2366,7 +2368,7 @@ export async function linkBookExternalReviews(
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ workId }),
+      body: JSON.stringify(sort ? { workId, sort } : { workId }),
     },
     FANTLAB_TIMEOUT_MS,
   );
@@ -2387,7 +2389,7 @@ export async function unlinkBookExternalReviews(
 export function fetchBookFantlab(
   config: ServerConfig,
   bookId: string,
-  opts?: { page?: number; sort?: 'rating' | 'date'; refresh?: boolean },
+  opts?: { page?: number; sort?: 'rating' | 'date'; refresh?: boolean; auto?: boolean },
 ): Promise<FantlabResponse> {
   return fetchBookExternalReviews(config, bookId, 'fantlab', opts);
 }
@@ -2396,8 +2398,9 @@ export function linkBookFantlab(
   config: ServerConfig,
   bookId: string,
   workId: number,
+  sort?: 'rating' | 'date',
 ): Promise<FantlabResponse> {
-  return linkBookExternalReviews(config, bookId, 'fantlab', workId);
+  return linkBookExternalReviews(config, bookId, 'fantlab', workId, sort);
 }
 
 export function unlinkBookFantlab(

@@ -11,6 +11,7 @@ function readerAssetVersion() {
   for (const rel of [
     'public/inpx-reader/reader.js',
     'public/inpx-reader/bootstrap.js',
+    'public/inpx-reader/reader-polyfills.js',
     'public/inpx-reader/reader-native-bridge.js',
     'public/inpx-reader/reader.css',
     'public/foliate/view.js',
