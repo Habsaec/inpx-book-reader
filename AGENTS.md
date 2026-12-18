@@ -594,3 +594,6 @@ Round-84 reader audit notes: the full `syncOfflineReaderForBook` write (not only
 
 
 Round-84 review follow-up: fresh tombstone lists are copied only when the in-flight edit actually changed them versus the local snapshot — a title/note edit must not re-install a tombstone the sync just cleared (would later delete another device's re-added bookmark). A kept in-flight collection edit sets `bookmarksDirty` / `annotationsDirty`; the next sync pushes the whole local list (including patches for existing entries) through `pushLocalBookmarks` / `pushLocalAnnotations` and merges it over the server list so server-only entries survive and the edit is not lost when the refreshed server rev is newer than its edit stamp; `syncStats` counts dirty collections as pending. A refreshed prompt snapshot keeps the `syncMeta.positionUpdatedAt` fallback when `serverPos.updatedAt` is missing. Regressions: `offlineSync.test.ts`.
+
+
+Round-85 review note: in-flight bookmark/annotation edits merge over the sync result by position/CFI (fresh edits override, server-only entries added during sync are preserved), and tombstones merge by delta (new in-flight additions minus in-flight undos) — a tombstone this sync already cleared is never re-installed by an unrelated in-flight delete.

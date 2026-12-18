@@ -523,16 +523,47 @@ type SyncedCollectionState = Pick<
   | 'annotationsDirty'
 >;
 
-function sameStringSet(
-  left: string[] | null | undefined,
-  right: string[] | null | undefined,
-): boolean {
-  const a = left || [];
-  const b = right || [];
-  if (a.length !== b.length) return false;
-  const set = new Set(a);
-  if (set.size !== b.length) return false;
-  return b.every((item) => set.has(item));
+function mergeInFlightList<T extends { position?: string; cfi?: string }>(
+  synced: T[],
+  local: T[],
+  fresh: T[],
+  keyName: 'position' | 'cfi',
+): T[] {
+  const keyOf = (item: T) => String(item[keyName] || '');
+  const localKeys = new Set(local.map(keyOf));
+  const freshByKey = new Map(fresh.map((item) => [keyOf(item), item]));
+  const used = new Set<string>();
+  const out: T[] = [];
+  for (const item of synced) {
+    const key = keyOf(item);
+    if (freshByKey.has(key)) {
+      out.push(freshByKey.get(key)!);
+      used.add(key);
+    } else if (!localKeys.has(key)) {
+      // Server-only entry added by another device during this sync: keep it.
+      out.push(item);
+    }
+    // else: the user removed this local entry while the sync was in flight -> omit it.
+  }
+  for (const [key, item] of freshByKey) if (!used.has(key)) out.push(item);
+  return out;
+}
+
+function mergeInFlightTombstones(
+  synced: string[] | null | undefined,
+  local: string[] | null | undefined,
+  fresh: string[] | null | undefined,
+): string[] {
+  const localSet = new Set(local || []);
+  const freshSet = new Set(fresh || []);
+  const merged = new Set(synced || []);
+  // Undo in flight removed a tombstone.
+  for (const item of localSet) if (!freshSet.has(item)) merged.delete(item);
+  // Only newly added in-flight tombstones are added; old tombstones this sync already
+  // confirmed deleted must not be resurrected when another tombstone is added.
+  for (const item of freshSet) if (!localSet.has(item)) merged.add(item);
+  // Keep any tombstones left over by failed deletes in this sync.
+  return [...merged];
 }
 
 /**
@@ -540,13 +571,12 @@ function sameStringSet(
  * awaiting the network. Keep such an in-flight local edit instead of overwriting it with the
  * snapshot taken at the start of sync. Same rule for skipPosition and full sync writes.
  *
- * Tombstones are copied only when the in-flight edit actually changed them: a title/note edit
- * leaves the old tombstone list in `fresh`, while this sync may already have cleared a tombstone
- * after applying the server's delete. Re-installing that stale tombstone would make the next
- * sync delete another device's re-added bookmark.
- *
- * A kept edit was not part of this sync's push, so mark the collection dirty. The next sync
- * then pushes/patches it even when the refreshed server revision is newer than its edit stamp.
+ * Lists are merged over the sync result by position/CFI so server-only entries added by another
+ * device during the sync survive, while fresh edits override local entries and in-flight deletes
+ * remove only those entries. Tombstones are merged by delta (new in-flight additions minus
+ * in-flight undos) so a tombstone this sync already cleared cannot be re-installed by an
+ * unrelated in-flight delete. A kept edit marks the collection dirty so the next sync patches it
+ * even when the refreshed server revision is newer than its edit stamp.
  */
 function keepInFlightCollectionEdits(
   local: OfflineReaderData,
@@ -558,22 +588,18 @@ function keepInFlightCollectionEdits(
     parseSyncTs(fresh.bookmarksChangedAt) > parseSyncTs(local.bookmarksChangedAt);
   const keepFreshAnnotations =
     parseSyncTs(fresh.annotationsChangedAt) > parseSyncTs(local.annotationsChangedAt);
-  const freshDeletedBookmarkPositions = fresh.deletedBookmarkPositions || [];
-  const freshDeletedAnnotationCfis = fresh.deletedAnnotationCfis || [];
-  const keepFreshBookmarkTombstones =
-    keepFreshBookmarks
-    && !sameStringSet(freshDeletedBookmarkPositions, local.deletedBookmarkPositions);
-  const keepFreshAnnotationTombstones =
-    keepFreshAnnotations
-    && !sameStringSet(freshDeletedAnnotationCfis, local.deletedAnnotationCfis);
   return {
-    bookmarks: keepFreshBookmarks ? fresh.bookmarks : synced.bookmarks,
-    annotations: keepFreshAnnotations ? fresh.annotations : synced.annotations,
-    deletedBookmarkPositions: keepFreshBookmarkTombstones
-      ? freshDeletedBookmarkPositions
+    bookmarks: keepFreshBookmarks
+      ? mergeInFlightList(synced.bookmarks, local.bookmarks, fresh.bookmarks, 'position')
+      : synced.bookmarks,
+    annotations: keepFreshAnnotations
+      ? mergeInFlightList(synced.annotations, local.annotations, fresh.annotations, 'cfi')
+      : synced.annotations,
+    deletedBookmarkPositions: keepFreshBookmarks
+      ? mergeInFlightTombstones(synced.deletedBookmarkPositions, local.deletedBookmarkPositions, fresh.deletedBookmarkPositions)
       : synced.deletedBookmarkPositions,
-    deletedAnnotationCfis: keepFreshAnnotationTombstones
-      ? freshDeletedAnnotationCfis
+    deletedAnnotationCfis: keepFreshAnnotations
+      ? mergeInFlightTombstones(synced.deletedAnnotationCfis, local.deletedAnnotationCfis, fresh.deletedAnnotationCfis)
       : synced.deletedAnnotationCfis,
     bookmarksChangedAt: keepFreshBookmarks ? fresh.bookmarksChangedAt : synced.bookmarksChangedAt,
     annotationsChangedAt: keepFreshAnnotations ? fresh.annotationsChangedAt : synced.annotationsChangedAt,
