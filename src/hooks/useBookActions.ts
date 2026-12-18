@@ -962,9 +962,12 @@ export function useBookActions(opts: {
     async (bookId: string, bmId: number) => {
       const data = readOfflineReaderData(bookId);
       const removed = data.bookmarks.find((b) => b.id === bmId);
-      if (!removed) return;
-      deleteOfflineReaderBookmark(bookId, bmId);
-      bumpReaderLocal();
+      // The row may exist only on the server (the book was not downloaded, or the
+      // bookmark list came from /api/reader-bookmarks): still send the DELETE.
+      if (removed) {
+        deleteOfflineReaderBookmark(bookId, bmId);
+        bumpReaderLocal();
+      }
       let deletedOnServer = false;
       if (canReadOnline) {
         try {
@@ -974,6 +977,8 @@ export function useBookActions(opts: {
           /* local already updated */
         }
       }
+      // Server-only bookmarks have no local snapshot to restore — no undo toast.
+      if (!removed) return deletedOnServer;
       const snapshot: OfflineReaderBookmark = { ...removed };
       snackbar.show(t('bookActions.bookmarkDeleted'), {
         label: t('common.undo'),
@@ -999,6 +1004,7 @@ export function useBookActions(opts: {
           }
         },
       });
+      return true;
     },
     [bumpReaderLocal, canReadOnline, inpxServer, snackbar],
   );
@@ -1007,9 +1013,11 @@ export function useBookActions(opts: {
     async (bookId: string, annId: number) => {
       const data = readOfflineReaderData(bookId);
       const removed = data.annotations.find((a) => a.id === annId);
-      if (!removed) return;
-      deleteOfflineReaderAnnotation(bookId, annId);
-      bumpReaderLocal();
+      // Same as bookmarks: a note may live only on the server.
+      if (removed) {
+        deleteOfflineReaderAnnotation(bookId, annId);
+        bumpReaderLocal();
+      }
       let deletedOnServer = false;
       if (canReadOnline) {
         try {
@@ -1019,6 +1027,7 @@ export function useBookActions(opts: {
           /* local already updated */
         }
       }
+      if (!removed) return deletedOnServer;
       const snapshot: OfflineReaderAnnotation = { ...removed };
       snackbar.show(t('bookActions.noteDeleted'), {
         label: t('common.undo'),
@@ -1050,21 +1059,25 @@ export function useBookActions(opts: {
           }
         },
       });
+      return true;
     },
     [bumpReaderLocal, canReadOnline, inpxServer, snackbar],
   );
 
   const handleUpdateReaderAnnotation = React.useCallback(
     async (bookId: string, annId: number, patch: { note?: string; color?: string }) => {
-      if (!updateOfflineReaderAnnotation(bookId, annId, patch)) return;
-      bumpReaderLocal();
+      const updatedLocal = updateOfflineReaderAnnotation(bookId, annId, patch);
+      if (updatedLocal) bumpReaderLocal();
       if (canReadOnline) {
         try {
           await inpxServer.patchAnnotation(bookId, annId, patch);
+          return true;
         } catch {
-          /* local saved */
+          /* local saved below if available; otherwise report failure so the UI does not lie */
+          return updatedLocal;
         }
       }
+      return updatedLocal;
     },
     [bumpReaderLocal, canReadOnline, inpxServer],
   );

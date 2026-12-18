@@ -68,7 +68,10 @@ export function useAndroidLaunch({
   onRequestTtsAutostart,
 }: UseAndroidLaunchOptions) {
   const snackbar = useSnackbar();
-  const handledRef = React.useRef(new Set<string>());
+  /** VIEW intents currently being handled (in-flight only — a repeat later must reopen the book). */
+  const viewInFlightRef = React.useRef(new Set<string>());
+  /** Recently imported book by URI, before React has delivered downloadedBooks to this hook. */
+  const recentlyImportedRef = React.useRef(new Map<string, { book: Book; at: number }>());
   const lastContinueAtRef = React.useRef(0);
 
   // Keep volatile data in refs so the launch listener effect does not remount
@@ -98,6 +101,16 @@ export function useAndroidLaunch({
   onOpenBookDetailsRef.current = onOpenBookDetails;
   onRequestTtsAutostartRef.current = onRequestTtsAutostart;
   snackbarRef.current = snackbar;
+
+  // Once the imported book is visible in downloadedBooks, lookups no longer need the memo.
+  React.useEffect(() => {
+    const pending = recentlyImportedRef.current;
+    if (!pending.size) return;
+    const ids = new Set(downloadedBooks.map((book) => book.id));
+    for (const [uri, entry] of pending) {
+      if (ids.has(entry.book.id)) pending.delete(uri);
+    }
+  }, [downloadedBooks]);
 
   const dispatch = React.useCallback(
     (payload: LaunchIntentPayload, opts?: { isCancelled?: () => boolean }) => {
@@ -164,39 +177,47 @@ export function useAndroidLaunch({
         return;
       }
 
-      const key = JSON.stringify(payload);
-      if (handledRef.current.has(key)) return;
-
       if (payload.action === 'view') {
+        const viewKey = payload.uri;
+        if (viewInFlightRef.current.has(viewKey)) return;
+        const recentImport = recentlyImportedRef.current.get(viewKey);
+        if (recentImport && Date.now() - recentImport.at < 30_000) {
+          onOpenBookRef.current(recentImport.book);
+          return;
+        }
+        viewInFlightRef.current.add(viewKey);
         void (async () => {
-          if (isCancelled()) return;
-          const books = downloadedBooksRef.current;
-          const existing =
-            findBookByLaunchUri(payload.uri, books) ??
-            findImportedBookByUri(books, payload.uri);
-          if (existing) {
-            handledRef.current.add(key);
-            onOpenBookRef.current(existing);
-            return;
-          }
-          const dir = storageDirectoryRef.current;
-          if (!dir?.uri) {
-            if (isCancelled()) return;
-            // Don't mark handled — user may pick a folder and re-launch the same URI.
-            snackbarRef.current.show(t('androidLaunch.chooseAStorageFolderIn'));
-            onTabChangeRef.current('profile');
-            return;
-          }
           try {
-            const imported = await importExternalBookFromUri(dir, payload.uri);
-            // Import finished — deliver even if the effect rebind cancelled the old listener.
-            handledRef.current.add(key);
-            onRegisterImportedBookRef.current(imported);
-            onOpenBookRef.current(imported);
-          } catch {
             if (isCancelled()) return;
-            snackbarRef.current.show(t('androidLaunch.couldNotImportTheFile'));
-            onTabChangeRef.current('library');
+            const books = downloadedBooksRef.current;
+            const existing =
+              findBookByLaunchUri(payload.uri, books) ??
+              findImportedBookByUri(books, payload.uri);
+            if (existing) {
+              onOpenBookRef.current(existing);
+              return;
+            }
+            const dir = storageDirectoryRef.current;
+            if (!dir?.uri) {
+              if (isCancelled()) return;
+              // Don't remember the attempt — user may pick a folder and re-launch the same URI.
+              snackbarRef.current.show(t('androidLaunch.chooseAStorageFolderIn'));
+              onTabChangeRef.current('profile');
+              return;
+            }
+            try {
+              const imported = await importExternalBookFromUri(dir, payload.uri);
+              recentlyImportedRef.current.set(payload.uri, { book: imported, at: Date.now() });
+              // Import finished — deliver even if the effect rebind cancelled the old listener.
+              onRegisterImportedBookRef.current(imported);
+              onOpenBookRef.current(imported);
+            } catch {
+              if (isCancelled()) return;
+              snackbarRef.current.show(t('androidLaunch.couldNotImportTheFile'));
+              onTabChangeRef.current('library');
+            }
+          } finally {
+            viewInFlightRef.current.delete(viewKey);
           }
         })();
       }

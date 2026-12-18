@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   candidateServerUrls,
+  clearedServerSwitchFields,
   firstReachableUrl,
+  isConfiguredServerUrl,
   isLocalServerUrl,
   looksLikeHomeLanUrl,
   normalizeSsid,
@@ -69,6 +71,30 @@ describe('firstReachableUrl', () => {
 describe('normalizeSsid', () => {
   it('strips Android quoted SSIDs', () => {
     expect(normalizeSsid('"inWlan"')).toBe('inWlan');
+  });
+});
+
+describe('isConfiguredServerUrl', () => {
+  it('accepts the active, local and alternate addresses of the same server', () => {
+    expect(isConfiguredServerUrl(base, base.url)).toBe(true);
+    expect(isConfiguredServerUrl(base, base.localUrl || '')).toBe(true);
+    expect(isConfiguredServerUrl(base, 'https://immich.tailscale.ts.net/')).toBe(true);
+  });
+
+  it('rejects an address of another server', () => {
+    expect(isConfiguredServerUrl(base, 'https://other.example.com')).toBe(false);
+    expect(isConfiguredServerUrl(base, '')).toBe(false);
+  });
+});
+
+describe('clearedServerSwitchFields', () => {
+  it('resets all server-scoped auto-switch fields', () => {
+    expect(clearedServerSwitchFields()).toEqual({
+      autoSwitch: false,
+      localSsid: '',
+      localUrl: '',
+      alternateUrls: [],
+    });
   });
 });
 

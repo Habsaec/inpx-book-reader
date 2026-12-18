@@ -33,6 +33,7 @@ import {
   setHideDefaultInLocal,
 } from '../lib/libraryFolders';
 import { insecureHttpWarning, serverHostLabel } from '../lib/serverUrl';
+import { clearedServerSwitchFields } from '../lib/serverUrlSwitch';
 import { clearServerCredentials } from '../lib/secureServerConfig';
 import { parsePairingQrPayload, redeemPairingCode, saveUserPreferences } from '../lib/inpxClient';
 import {
@@ -242,6 +243,7 @@ export default function SyncSettingsTab({
     // Wipe React state first so the 250ms persist effect cannot re-save credentials
     // after clearServerCredentials finishes.
     onChangeServerConfig({
+      ...clearedServerSwitchFields(),
       url: '',
       username: '',
       password: '',

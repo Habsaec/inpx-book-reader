@@ -104,10 +104,10 @@ interface MyBooksTabProps {
   localReaderAnnotations?: LocalReaderAnnotationItem[];
   localReaderBookmarks?: LocalReaderBookmarkItem[];
   onOpenBookAtPosition?: (bookId: string, position: string, fallbackBook?: Book) => void;
-  onRemoveReaderAnnotation?: (bookId: string, annId: number) => void | Promise<void>;
-  onUpdateReaderAnnotation?: (bookId: string, annId: number, patch: { note?: string; color?: string }) => void | Promise<void>;
-  onRemoveReaderBookmark?: (bookId: string, bmId: number) => void | Promise<void>;
-  onUpdateReaderBookmark?: (bookId: string, bmId: number, title: string) => void | Promise<void>;
+  onRemoveReaderAnnotation?: (bookId: string, annId: number) => void | boolean | Promise<void | boolean>;
+  onUpdateReaderAnnotation?: (bookId: string, annId: number, patch: { note?: string; color?: string }) => void | boolean | Promise<void | boolean>;
+  onRemoveReaderBookmark?: (bookId: string, bmId: number) => void | boolean | Promise<void | boolean>;
+  onUpdateReaderBookmark?: (bookId: string, bmId: number, title: string) => void | boolean | Promise<void | boolean>;
   onGoCatalog?: () => void;
   onGoProfile?: () => void;
   /** Back destination when a collection is opened from profile statistics. */
@@ -590,10 +590,11 @@ export default function MyBooksTab({
         onRemoveBookmark={
           onRemoveReaderBookmark
             ? async (bookId, bmId) => {
+                const ok = await onRemoveReaderBookmark(bookId, bmId);
+                if (ok === false) return;
                 setServerBookmarks((prev) =>
                   prev?.filter((b) => !(b.bookId === bookId && b.id === bmId)) ?? null,
                 );
-                await onRemoveReaderBookmark(bookId, bmId);
               }
             : undefined
         }
@@ -638,14 +639,25 @@ export default function MyBooksTab({
         onRemoveAnnotation={
           onRemoveReaderAnnotation
             ? async (bookId, annId) => {
+                const ok = await onRemoveReaderAnnotation(bookId, annId);
+                if (ok === false) return;
                 setServerAnnotations((prev) =>
                   prev?.filter((a) => !(a.bookId === bookId && a.id === annId)) ?? null,
                 );
-                await onRemoveReaderAnnotation(bookId, annId);
               }
             : undefined
         }
-        onUpdateAnnotation={onUpdateReaderAnnotation}
+        onUpdateAnnotation={
+          onUpdateReaderAnnotation
+            ? async (bookId, annId, patch) => {
+                const ok = await onUpdateReaderAnnotation(bookId, annId, patch);
+                if (ok === false) return;
+                setServerAnnotations((prev) =>
+                  prev?.map((a) => (a.bookId === bookId && a.id === annId ? { ...a, ...patch } : a)) ?? null,
+                );
+              }
+            : undefined
+        }
       />
     );
 

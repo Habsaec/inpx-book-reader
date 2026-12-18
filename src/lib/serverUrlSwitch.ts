@@ -6,6 +6,25 @@ export function normalizeSsid(value = ''): string {
   return String(value || '').trim().replace(/^"|"$/g, '');
 }
 
+/** Server-scoped auto-switch settings; never carry them over to another server. */
+export function clearedServerSwitchFields(): Pick<
+  ServerConfig,
+  'autoSwitch' | 'localSsid' | 'localUrl' | 'alternateUrls'
+> {
+  return { autoSwitch: false, localSsid: '', localUrl: '', alternateUrls: [] };
+}
+
+/** True when `url` is one of the addresses already configured for this server. */
+export function isConfiguredServerUrl(
+  config: Pick<ServerConfig, 'url' | 'localUrl' | 'alternateUrls'>,
+  url: string,
+): boolean {
+  const next = normalizeBaseUrl(url);
+  if (!next) return false;
+  return [config.url, config.localUrl, ...(config.alternateUrls || [])]
+    .some((candidate) => normalizeBaseUrl(candidate || '') === next);
+}
+
 /** Home Wi-Fi LAN (192.168/10/172.16–31). Tailscale 100.x is not home LAN. */
 export function looksLikeHomeLanUrl(raw: string): boolean {
   const url = normalizeBaseUrl(raw);

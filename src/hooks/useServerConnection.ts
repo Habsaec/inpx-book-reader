@@ -14,7 +14,13 @@ import {
   probeServerHealth,
   normalizeBaseUrl,
 } from '../lib/inpxClient';
-import { candidateServerUrls, firstReachableUrl, normalizeSsid } from '../lib/serverUrlSwitch';
+import {
+  candidateServerUrls,
+  clearedServerSwitchFields,
+  firstReachableUrl,
+  isConfiguredServerUrl,
+  normalizeSsid,
+} from '../lib/serverUrlSwitch';
 import { getNetworkStatus, subscribeNetworkChanges } from '../lib/networkInfo';
 import type { ServerConfig } from '../types';
 import { t } from '../i18n';
@@ -28,6 +34,9 @@ export function useServerConnection() {
   const reconnectAttemptRef = React.useRef(0);
   const serverConfigRef = React.useRef(serverConfig);
   serverConfigRef.current = serverConfig;
+  /** Committed server identity URLs (url/local/alternate); typing a new draft does not change it. */
+  const knownServerUrlsRef = React.useRef<string[]>([]);
+  const pendingServerSwitchRef = React.useRef(false);
 
   const applyActiveUrl = React.useCallback((url: string) => {
     const next = normalizeBaseUrl(url);
@@ -181,6 +190,10 @@ export function useServerConnection() {
           return;
         }
         setConnectionError(result.ok ? null : result.error || t('common.couldNotConnect'));
+        if (result.ok && pendingServerSwitchRef.current) {
+          knownServerUrlsRef.current = [normalizeBaseUrl(configSnapshot.url)].filter(Boolean);
+          pendingServerSwitchRef.current = false;
+        }
         if (result.ok && isAndroid() && working.username?.trim() && working.password) {
           try {
             const exchanged = await exchangeDeviceToken(working);
@@ -229,7 +242,21 @@ export function useServerConnection() {
     serverConfigReady,
   ]);
 
+  React.useEffect(() => {
+    if (!serverConfigReady || knownServerUrlsRef.current.length) return;
+    knownServerUrlsRef.current = [serverConfig.url, serverConfig.localUrl, ...(serverConfig.alternateUrls || [])]
+      .map((value) => normalizeBaseUrl(value || ''))
+      .filter(Boolean);
+  }, [serverConfigReady]);
+
   const handleServerConfigChange = React.useCallback((updatedFields: Partial<ServerConfig>) => {
+    if (updatedFields.url !== undefined) {
+      const nextUrl = normalizeBaseUrl(updatedFields.url);
+      const known = knownServerUrlsRef.current;
+      // Track a draft switch without clearing fields on every keystroke; handleTestConnection
+      // commits the switch (and clears the old server's LAN/SSID/alternate setup).
+      pendingServerSwitchRef.current = Boolean(nextUrl) && known.length > 0 && !known.includes(nextUrl);
+    }
     setServerConfig((prev) => {
       const next = { ...prev, ...updatedFields };
       if (
@@ -259,8 +286,17 @@ export function useServerConnection() {
       return;
     }
     setConnectionError(null);
+    // Committing a test against an address that is not configured for this server means a
+    // server switch: drop the old LAN/SSID/alternate setup before the probe can pick it.
+    const targetUrl = normalizeBaseUrl(prev.url) || fallback;
+    const known = knownServerUrlsRef.current;
+    const switchingServer = known.length
+      ? (pendingServerSwitchRef.current || !known.includes(targetUrl))
+      : !isConfiguredServerUrl(prev, targetUrl);
+    if (switchingServer) pendingServerSwitchRef.current = true;
     setServerConfig((cur) => ({
       ...cur,
+      ...(switchingServer ? clearedServerSwitchFields() : {}),
       url: normalizeBaseUrl(cur.url) || fallback,
       connectionStatus: 'testing',
     }));
@@ -382,8 +418,16 @@ export function useServerConnection() {
     deviceTokenId: string;
   }) => {
     setConnectionError(null);
+    const keepSwitchFields = isConfiguredServerUrl(serverConfigRef.current, result.url);
+    if (!keepSwitchFields) {
+      knownServerUrlsRef.current = [normalizeBaseUrl(result.url)].filter(Boolean);
+      pendingServerSwitchRef.current = false;
+    }
     setServerConfig((prev) => ({
       ...prev,
+      // QR sign-in to another server starts with no LAN/alternate addresses; a re-pair
+      // with the same server keeps its auto-switch setup.
+      ...(keepSwitchFields ? {} : clearedServerSwitchFields()),
       url: result.url,
       username: result.username,
       password: '',
