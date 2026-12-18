@@ -582,3 +582,6 @@ Round-80 review notes: known-server set is now the identity of the last successf
 
 
 Round-81 review notes: known-set pruning keeps a URL still present in the other slot and never removes primary; edits update known while the URL field is blank (sign-out flow); `isKnownServerTarget` treats a target as same-server when its hostname matches any known URL, so a fresh URL-less config with preconfigured LAN/alternate accepts its canonical URL/QR without clearing fields, while another host is still an explicit switch.
+
+
+Round-82 review notes: `isKnownServerTarget` compares URL origin (scheme+host+port), not hostname, so same host other port is an explicit switch. A sign-out update clearing URL/local/alternate/autoSwitch together resets known URLs, primary and explicit state, so blank-URL setup for the next server does not inherit old identities.

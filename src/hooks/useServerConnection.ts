@@ -280,9 +280,9 @@ export function useServerConnection() {
     const known = knownServerUrlsRef.current;
     if (known.has(target)) return true;
     try {
-      const host = new URL(target).hostname;
+      const origin = new URL(target).origin;
       for (const candidate of known) {
-        try { if (new URL(candidate).hostname === host) return true; } catch { /* ignore */ }
+        try { if (new URL(candidate).origin === origin) return true; } catch { /* ignore */ }
       }
     } catch { /* ignore */ }
     return false;
@@ -292,9 +292,19 @@ export function useServerConnection() {
     const known = knownServerUrlsRef.current;
     const previous = serverConfigRef.current;
     const activeUrl = normalizeBaseUrl(previous.url);
-    // Edits while the URL is still the known server (or the URL field is blank after sign-out)
-    // can update its identity set. During a draft switch to an unknown host, newly typed
-    // local/alternate values belong to the new server and stay out of the old set.
+    // Signing out clears URL + local/alternate + autoSwitch together in one update: start a fresh
+    // identity so the next server's blank-URL setup cannot inherit the old server's known URLs.
+    const signingOut = updatedFields.url === '' && updatedFields.localUrl === ''
+      && Array.isArray(updatedFields.alternateUrls) && updatedFields.alternateUrls.length === 0
+      && updatedFields.autoSwitch === false;
+    if (signingOut) {
+      known.clear();
+      primaryServerUrlRef.current = '';
+      explicitServerSwitchRef.current = false;
+    }
+    // Edits while the URL is still the known server (or the URL field is blank, e.g. after
+    // sign-out) can update its identity set. During a draft switch to an unknown origin,
+    // newly typed local/alternate values belong to the new server and stay out of the old set.
     const canEditKnown = !activeUrl || known.has(activeUrl);
     const oldLocal = normalizeBaseUrl(previous.localUrl || '');
     const oldAlternates = (previous.alternateUrls || []).map((url) => normalizeBaseUrl(url || '')).filter(Boolean);
