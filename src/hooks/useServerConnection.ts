@@ -200,11 +200,17 @@ export function useServerConnection() {
             knownServerUrlsRef.current = new Set(connectedUrl ? [connectedUrl] : []);
             explicitServerSwitchRef.current = false;
           } else {
-            if (!primaryServerUrlRef.current) primaryServerUrlRef.current = connectedUrl;
+            const live = serverConfigRef.current;
+            const freshIdentity = primaryServerUrlRef.current === '';
+            if (!primaryServerUrlRef.current) {
+              primaryServerUrlRef.current = normalizeBaseUrl(configSnapshot.url) || connectedUrl;
+            }
             knownServerUrlsRef.current = new Set([
               primaryServerUrlRef.current, connectedUrl,
-              normalizeBaseUrl(configSnapshot.localUrl || ''),
-              ...(configSnapshot.alternateUrls || []).map((url) => normalizeBaseUrl(url || '')),
+              normalizeBaseUrl(live.url || ''),
+              normalizeBaseUrl(live.localUrl || ''),
+              ...(live.alternateUrls || []).map((url) => normalizeBaseUrl(url || '')),
+              ...(freshIdentity ? [normalizeBaseUrl(configSnapshot.url || '')] : []),
             ].filter(Boolean));
           }
         }
@@ -272,25 +278,29 @@ export function useServerConnection() {
     const known = knownServerUrlsRef.current;
     const previous = serverConfigRef.current;
     const activeUrl = normalizeBaseUrl(previous.url);
-    const oldLocal = normalizeBaseUrl(previous.localUrl || '');
-    const oldAlternates = (previous.alternateUrls || []).map((url) => normalizeBaseUrl(url || '')).filter(Boolean);
-    if (updatedFields.localUrl !== undefined) {
+    // Only edits made while the URL is still the known server can update its identity set.
+    // During a draft switch (unknown URL) newly typed local/alternate values belong to the new
+    // server and must not be mixed into the old server's known set.
+    const canEditKnown = Boolean(activeUrl) && known.has(activeUrl);
+    if (canEditKnown && updatedFields.localUrl !== undefined) {
+      const oldLocal = normalizeBaseUrl(previous.localUrl || '');
       const local = normalizeBaseUrl(updatedFields.localUrl || '');
-      if (oldLocal && oldLocal !== local && oldLocal !== activeUrl && !oldAlternates.includes(oldLocal)) known.delete(oldLocal);
+      if (oldLocal && oldLocal !== local && oldLocal !== activeUrl && oldLocal !== primaryServerUrlRef.current) known.delete(oldLocal);
       if (local) known.add(local);
     }
-    if (updatedFields.alternateUrls !== undefined) {
+    if (canEditKnown && updatedFields.alternateUrls !== undefined) {
+      const oldAlternates = (previous.alternateUrls || []).map((url) => normalizeBaseUrl(url || '')).filter(Boolean);
       const nextAlternates = updatedFields.alternateUrls.map((url) => normalizeBaseUrl(url || '')).filter(Boolean);
       for (const old of oldAlternates) {
-        if (!nextAlternates.includes(old) && old !== activeUrl && old !== normalizeBaseUrl(previous.localUrl || '')) known.delete(old);
+        if (!nextAlternates.includes(old) && old !== activeUrl && old !== primaryServerUrlRef.current) known.delete(old);
       }
       for (const alternate of nextAlternates) known.add(alternate);
     }
     if (updatedFields.url !== undefined) {
       const nextUrl = normalizeBaseUrl(updatedFields.url);
       explicitServerSwitchRef.current = Boolean(nextUrl) && known.size > 0 && !known.has(nextUrl);
-    } else if (updatedFields.localUrl !== undefined || updatedFields.alternateUrls !== undefined) {
-      if (activeUrl && known.has(activeUrl)) explicitServerSwitchRef.current = false;
+    } else if (canEditKnown && (updatedFields.localUrl !== undefined || updatedFields.alternateUrls !== undefined)) {
+      explicitServerSwitchRef.current = false;
     }
     setServerConfig((prev) => {
       const next = { ...prev, ...updatedFields };
@@ -324,10 +334,6 @@ export function useServerConnection() {
     // A test of an address that belongs to another server must probe that address directly
     // (not the old LAN/alternate candidates); clear the old setup only after it succeeds.
     const targetUrl = normalizeBaseUrl(prev.url) || fallback;
-    if (!primaryServerUrlRef.current && targetUrl) {
-      primaryServerUrlRef.current = targetUrl;
-      knownServerUrlsRef.current.add(targetUrl);
-    }
     explicitServerSwitchRef.current = knownServerUrlsRef.current.size > 0 && !knownServerUrlsRef.current.has(targetUrl);
     setServerConfig((cur) => ({
       ...cur,
@@ -455,10 +461,6 @@ export function useServerConnection() {
     deviceTokenId: string;
   }) => {
     setConnectionError(null);
-    if (!primaryServerUrlRef.current && normalizeBaseUrl(result.url)) {
-      primaryServerUrlRef.current = normalizeBaseUrl(result.url);
-      knownServerUrlsRef.current.add(primaryServerUrlRef.current);
-    }
     explicitServerSwitchRef.current = knownServerUrlsRef.current.size > 0
       && !knownServerUrlsRef.current.has(normalizeBaseUrl(result.url));
     setServerConfig((prev) => ({

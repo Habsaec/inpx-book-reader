@@ -576,3 +576,6 @@ Round-78 review notes (supersedes the Round-77 URL/VIEW description): `useServer
 
 
 Round-79 review notes: `useServerConnection` also tracks `primaryServerUrlRef` (adopted at Connect/QR commit on a fresh install, updated on explicit successful switch, preserved through auto-switch). Known URLs are pruned when a localUrl/alternate is edited away (unless it is the active URL), fresh empty-known first Connect keeps preconfigured fields, and `maybeSwitchServerUrl` clearing `explicitServerSwitchRef` when it picks an old-server candidate prevents a draft/failed switch from wiping auto-switch after foreground/network reconnect. VIEW in-flight retention was confirmed clean.
+
+
+Round-80 review notes: known-server set is now the identity of the last successful connection only; local/alternate edits update it only while the current URL is still known (not during a draft switch to an unknown URL). After a successful non-explicit Connect the set is rebuilt from the live config (so URLs added while verification was in flight survive), and a fresh empty identity records the typed/snapshot URL as primary. Primary URLs are never pruned from known. `maybeSwitchServerUrl` clears explicitSwitch only when it picked an old identity URL. Earlier round-79 note about accumulating/pruning known URLs is superseded.
