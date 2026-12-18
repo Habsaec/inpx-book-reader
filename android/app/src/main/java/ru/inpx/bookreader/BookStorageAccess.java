@@ -1638,7 +1638,17 @@ public final class BookStorageAccess {
             || lower.endsWith(".fbz")
             || lower.endsWith(".zip")
             || lower.endsWith(".pdf")
-            || lower.endsWith(".txt");
+            || lower.endsWith(".txt")
+            || lower.endsWith(".mobi")
+            || lower.endsWith(".azw")
+            || lower.endsWith(".azw3")
+            || lower.endsWith(".kf8")
+            || lower.endsWith(".cbz")
+            || lower.endsWith(".djvu")
+            || lower.endsWith(".djv")
+            || lower.endsWith(".cbr")
+            || lower.endsWith(".rtf")
+            || lower.endsWith(".docx");
     }
 
     private static boolean isDirectoryMime(String mime) {
@@ -1984,7 +1994,7 @@ public final class BookStorageAccess {
         }
     }
 
-    /** fb2/epub/fbz already in the library folder (other readers, old downloads). Depth and count are capped. */
+    /** Books the app supports already in the library folder (other readers, old downloads). Depth and count are capped. */
     public static ArrayList<String> listBookRelPaths(Context context, String treeUri) throws Exception {
         requireStorageAccess(context, treeUri);
         ArrayList<String> out = new ArrayList<>();
@@ -2036,7 +2046,17 @@ public final class BookStorageAccess {
         throws Exception {
         Uri uri = Uri.parse(contentUri);
         ContentResolver resolver = context.getContentResolver();
-        String displayName = "imported-book.fb2";
+        // file:// VIEW intents have no OpenableColumns row: start from the last path segment
+        // (Uri.getLastPathSegment() is already decoded; decoding it again would corrupt literal
+        // «%» names). DISPLAY_NAME wins for content:// providers; the generic fallback is only
+        // for opaque URIs with neither.
+        String displayName = "";
+        try {
+            String lastPathSegment = uri.getLastPathSegment();
+            if (lastPathSegment != null) displayName = lastPathSegment;
+        } catch (Exception ignored) {
+            displayName = "";
+        }
         try (Cursor cursor = resolver.query(uri, null, null, null, null)) {
             if (cursor != null && cursor.moveToFirst()) {
                 int idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
@@ -2046,6 +2066,7 @@ public final class BookStorageAccess {
                 }
             }
         }
+        if (displayName.isEmpty()) displayName = "imported-book.fb2";
         displayName = displayName.replaceAll("[\\\\/:*?\"<>|]", "_");
         String nameOnly = displayName;
         String ext = "";

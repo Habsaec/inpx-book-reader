@@ -37,6 +37,7 @@ function hasPendingPosition(bookId: string): boolean {
 
 function hasPendingBookmarks(bookId: string): boolean {
   const data = readOfflineReaderData(bookId);
+  if (data.bookmarksDirty) return true;
   if (data.deletedBookmarkPositions?.length) return true;
   if (!data.bookmarksChangedAt) return false;
   if (!data.serverBookmarksRev) {
@@ -55,6 +56,7 @@ function hasPendingBookmarks(bookId: string): boolean {
 
 function hasPendingAnnotations(bookId: string): boolean {
   const data = readOfflineReaderData(bookId);
+  if (data.annotationsDirty) return true;
   if (data.deletedAnnotationCfis?.length) return true;
   if (!data.annotationsChangedAt) return false;
   if (!data.serverAnnotationsRev) {

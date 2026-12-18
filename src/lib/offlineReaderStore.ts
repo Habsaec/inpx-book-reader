@@ -80,6 +80,10 @@ export interface OfflineReaderData {
   bookmarksChangedAt?: string | null;
   /** ISO — last local annotation mutation. */
   annotationsChangedAt?: string | null;
+  /** An in-flight bookmark edit was kept by sync; next sync must push it even if server rev is newer. */
+  bookmarksDirty?: boolean;
+  /** Same for an in-flight annotation edit. */
+  annotationsDirty?: boolean;
   /** ISO — last local reading-position mutation. */
   positionChangedAt?: string | null;
   /** Hide from local «недавно читали» without wiping resume coordinates. */
@@ -189,6 +193,8 @@ function normalizeOfflineReaderData(data: Partial<OfflineReaderData>): OfflineRe
     deletedAnnotationCfis: Array.isArray(data.deletedAnnotationCfis) ? data.deletedAnnotationCfis : [],
     bookmarksChangedAt: data.bookmarksChangedAt ?? null,
     annotationsChangedAt: data.annotationsChangedAt ?? null,
+    bookmarksDirty: Boolean(data.bookmarksDirty),
+    annotationsDirty: Boolean(data.annotationsDirty),
     positionChangedAt: data.positionChangedAt ?? null,
     recentHiddenAt: typeof data.recentHiddenAt === 'string' ? data.recentHiddenAt : null,
     serverBookmarksRev: data.serverBookmarksRev ?? null,

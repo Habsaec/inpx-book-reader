@@ -511,6 +511,105 @@ async function pushLocalAnnotations(
   };
 }
 
+type SyncedCollectionState = Pick<
+  OfflineReaderData,
+  | 'bookmarks'
+  | 'annotations'
+  | 'deletedBookmarkPositions'
+  | 'deletedAnnotationCfis'
+  | 'bookmarksChangedAt'
+  | 'annotationsChangedAt'
+  | 'bookmarksDirty'
+  | 'annotationsDirty'
+>;
+
+function sameStringSet(
+  left: string[] | null | undefined,
+  right: string[] | null | undefined,
+): boolean {
+  const a = left || [];
+  const b = right || [];
+  if (a.length !== b.length) return false;
+  const set = new Set(a);
+  if (set.size !== b.length) return false;
+  return b.every((item) => set.has(item));
+}
+
+/**
+ * The user can edit bookmarks / notes in My Books or the reader while a background sync is
+ * awaiting the network. Keep such an in-flight local edit instead of overwriting it with the
+ * snapshot taken at the start of sync. Same rule for skipPosition and full sync writes.
+ *
+ * Tombstones are copied only when the in-flight edit actually changed them: a title/note edit
+ * leaves the old tombstone list in `fresh`, while this sync may already have cleared a tombstone
+ * after applying the server's delete. Re-installing that stale tombstone would make the next
+ * sync delete another device's re-added bookmark.
+ *
+ * A kept edit was not part of this sync's push, so mark the collection dirty. The next sync
+ * then pushes/patches it even when the refreshed server revision is newer than its edit stamp.
+ */
+function keepInFlightCollectionEdits(
+  local: OfflineReaderData,
+  fresh: OfflineReaderData,
+  synced: SyncedCollectionState,
+  pushFailed: { bookmarks: boolean; annotations: boolean },
+): SyncedCollectionState {
+  const keepFreshBookmarks =
+    parseSyncTs(fresh.bookmarksChangedAt) > parseSyncTs(local.bookmarksChangedAt);
+  const keepFreshAnnotations =
+    parseSyncTs(fresh.annotationsChangedAt) > parseSyncTs(local.annotationsChangedAt);
+  const freshDeletedBookmarkPositions = fresh.deletedBookmarkPositions || [];
+  const freshDeletedAnnotationCfis = fresh.deletedAnnotationCfis || [];
+  const keepFreshBookmarkTombstones =
+    keepFreshBookmarks
+    && !sameStringSet(freshDeletedBookmarkPositions, local.deletedBookmarkPositions);
+  const keepFreshAnnotationTombstones =
+    keepFreshAnnotations
+    && !sameStringSet(freshDeletedAnnotationCfis, local.deletedAnnotationCfis);
+  return {
+    bookmarks: keepFreshBookmarks ? fresh.bookmarks : synced.bookmarks,
+    annotations: keepFreshAnnotations ? fresh.annotations : synced.annotations,
+    deletedBookmarkPositions: keepFreshBookmarkTombstones
+      ? freshDeletedBookmarkPositions
+      : synced.deletedBookmarkPositions,
+    deletedAnnotationCfis: keepFreshAnnotationTombstones
+      ? freshDeletedAnnotationCfis
+      : synced.deletedAnnotationCfis,
+    bookmarksChangedAt: keepFreshBookmarks ? fresh.bookmarksChangedAt : synced.bookmarksChangedAt,
+    annotationsChangedAt: keepFreshAnnotations ? fresh.annotationsChangedAt : synced.annotationsChangedAt,
+    bookmarksDirty: keepFreshBookmarks
+      || (Boolean(local.bookmarksDirty) && pushFailed.bookmarks),
+    annotationsDirty: keepFreshAnnotations
+      || (Boolean(local.annotationsDirty) && pushFailed.annotations),
+  };
+}
+
+/**
+ * Fields of a deferred cross-device prompt snapshot written by
+ * writeServerSnapshotForDeferredPrompt. Applied as a whole so the prompt never mixes the old
+ * serverPosition / serverFb2Href with fields from a newer server revision.
+ */
+function deferredPromptSnapshotFields(snapshot: OfflineReaderData): Partial<OfflineReaderData> {
+  return {
+    pendingCrossDevicePrompt: true,
+    crossDeviceResolvedAt: snapshot.crossDeviceResolvedAt,
+    serverSessionId: snapshot.serverSessionId,
+    serverPosition: snapshot.serverPosition,
+    serverPositionUpdatedAt: snapshot.serverPositionUpdatedAt,
+    serverPositionProgress: snapshot.serverPositionProgress,
+    serverPositionFraction: snapshot.serverPositionFraction,
+    serverFb2Href: snapshot.serverFb2Href,
+    serverSectionIndex: snapshot.serverSectionIndex,
+    serverTextOffset: snapshot.serverTextOffset,
+    serverTextQuote: snapshot.serverTextQuote,
+    serverTextSectionLength: snapshot.serverTextSectionLength,
+    serverSectionPageFraction: snapshot.serverSectionPageFraction,
+    serverPaginatorPage: snapshot.serverPaginatorPage,
+    serverPaginatorPages: snapshot.serverPaginatorPages,
+    serverLayoutMode: snapshot.serverLayoutMode,
+  };
+}
+
 export async function syncOfflineReaderForBook(
   config: ServerConfig,
   bookId: string,
@@ -605,22 +704,34 @@ export async function syncOfflineReaderForBook(
 
   if (serverBookmarksNewer) {
     const serverPositions = new Set(serverBookmarks.map((bm) => bm.position));
-    const localOnly = bookmarks.filter((bm) => bm.position && !serverPositions.has(bm.position));
+    // A collection marked dirty by the previous sync still has an unpushed in-flight edit
+    // even though that sync's push advanced the server rev. Push the whole local list
+    // (including patches for entries that exist on the server), then merge it over the
+    // server list so entries only another device has are preserved.
+    const localPending = local.bookmarksDirty
+      ? bookmarks
+      : bookmarks.filter((bm) => bm.position && !serverPositions.has(bm.position));
     const pushed = await pushLocalBookmarks(
       config,
       bookId,
-      localOnly,
+      localPending,
       deletedBmPositions,
       serverBookmarks,
     );
+    const pushedByPosition = local.bookmarksDirty
+      ? new Map(pushed.bookmarks.filter((bm) => bm.position).map((bm) => [bm.position, bm]))
+      : null;
     const kept = serverBookmarks
       .filter((bm) => !deletedBmPositions.has(bm.position))
-      .map((bm) => ({
-        id: bm.id,
-        position: bm.position,
-        title: bm.title,
-        createdAt: bm.createdAt,
-      }));
+      .map((bm) => {
+        const localBm = pushedByPosition?.get(bm.position);
+        return {
+          id: localBm?.id ?? bm.id,
+          position: bm.position,
+          title: localBm ? localBm.title : bm.title,
+          createdAt: localBm?.createdAt ?? bm.createdAt,
+        };
+      });
     const extras = pushed.bookmarks.filter((bm) => (
       bm.position
       && !deletedBmPositions.has(bm.position)
@@ -644,24 +755,32 @@ export async function syncOfflineReaderForBook(
 
   if (serverAnnotationsNewer) {
     const serverCfis = new Set(serverAnnotations.map((ann) => ann.cfi));
-    const localOnly = annotations.filter((ann) => ann.cfi && !serverCfis.has(ann.cfi));
+    const localPending = local.annotationsDirty
+      ? annotations
+      : annotations.filter((ann) => ann.cfi && !serverCfis.has(ann.cfi));
     const pushed = await pushLocalAnnotations(
       config,
       bookId,
-      localOnly,
+      localPending,
       deletedAnnCfis,
       serverAnnotations,
     );
+    const pushedByCfi = local.annotationsDirty
+      ? new Map(pushed.annotations.filter((ann) => ann.cfi).map((ann) => [ann.cfi, ann]))
+      : null;
     const kept = serverAnnotations
       .filter((ann) => !deletedAnnCfis.has(ann.cfi))
-      .map((ann) => ({
-        id: ann.id,
-        cfi: ann.cfi,
-        text: ann.text,
-        note: ann.note,
-        color: ann.color,
-        createdAt: ann.createdAt,
-      }));
+      .map((ann) => {
+        const localAnn = pushedByCfi?.get(ann.cfi);
+        return {
+          id: localAnn?.id ?? ann.id,
+          cfi: ann.cfi,
+          text: localAnn?.text ?? ann.text,
+          note: localAnn ? localAnn.note : ann.note,
+          color: localAnn ? localAnn.color : ann.color,
+          createdAt: localAnn?.createdAt ?? ann.createdAt,
+        };
+      });
     const extras = pushed.annotations.filter((ann) => (
       ann.cfi
       && !deletedAnnCfis.has(ann.cfi)
@@ -726,31 +845,47 @@ export async function syncOfflineReaderForBook(
   const serverFrac = serverPos.fraction != null && Number.isFinite(Number(serverPos.fraction))
     ? normalizeReadingFraction(Number(serverPos.fraction))
     : progressToFraction(serverProgress);
+  // A deferred-prompt snapshot keeps the same updatedAt fallback as the normal position
+  // path: older servers may omit updatedAt from the position payload but have it in sync meta.
+  const serverPosForSnapshot = serverPos.updatedAt
+    ? serverPos
+    : { ...serverPos, updatedAt: serverPosUpdatedAt };
 
   if (options?.skipPosition || !positionFetchOk) {
     const fresh = readOfflineReaderData(bookId);
-    const baseBmAt = parseSyncTs(local.bookmarksChangedAt);
-    const baseAnnAt = parseSyncTs(local.annotationsChangedAt);
-    const keepFreshBm = parseSyncTs(fresh.bookmarksChangedAt) > baseBmAt;
-    const keepFreshAnn = parseSyncTs(fresh.annotationsChangedAt) > baseAnnAt;
+    const collections = keepInFlightCollectionEdits(local, fresh, {
+      bookmarks,
+      annotations,
+      deletedBookmarkPositions,
+      deletedAnnotationCfis,
+      bookmarksChangedAt: bookmarksRevStored,
+      annotationsChangedAt: annotationsRevStored,
+    }, {
+      bookmarks: bookmarksPushFailed,
+      annotations: annotationsPushFailed,
+    });
+    const pendingPromptSnapshot =
+      positionFetchOk
+      && Boolean(fresh.pendingCrossDevicePrompt)
+      && !isDismissedServerSnapshot(fresh, serverPos)
+      && (serverPos.revision ?? 0) !== (fresh.serverRevision ?? 0)
+        ? writeServerSnapshotForDeferredPrompt(fresh, serverPosForSnapshot)
+        : null;
     writeOfflineReaderData(bookId, {
       ...fresh,
-      bookmarks: keepFreshBm ? fresh.bookmarks : bookmarks,
-      annotations: keepFreshAnn ? fresh.annotations : annotations,
-      deletedBookmarkPositions: keepFreshBm
-        ? (fresh.deletedBookmarkPositions || [])
-        : deletedBookmarkPositions,
-      deletedAnnotationCfis: keepFreshAnn
-        ? (fresh.deletedAnnotationCfis || [])
-        : deletedAnnotationCfis,
-      bookmarksChangedAt: keepFreshBm ? fresh.bookmarksChangedAt : bookmarksRevStored,
-      annotationsChangedAt: keepFreshAnn ? fresh.annotationsChangedAt : annotationsRevStored,
+      ...collections,
+      ...(pendingPromptSnapshot
+        ? {
+            ...deferredPromptSnapshotFields(pendingPromptSnapshot),
+            serverRevision: serverPos.revision ?? 0,
+          }
+        : {}),
       // Always stamp real server rev — do not mark unsynced in-flight edits as synced.
       serverBookmarksRev: bookmarksRevStored,
       serverAnnotationsRev: annotationsRevStored,
       serverBookmarkCount: bookmarkCountStored,
       serverAnnotationCount: annotationCountStored,
-      ...(positionFetchOk
+      ...(positionFetchOk && !pendingPromptSnapshot
         ? {
             serverPositionUpdatedAt: serverPosUpdatedAt,
             serverPositionProgress: serverProgress,
@@ -812,7 +947,7 @@ export async function syncOfflineReaderForBook(
   let dismissedServerRevisionStored = local.dismissedServerRevision ?? null;
   let conflictSnapshot: OfflineReaderData | null =
     revisionConflict && !dismissedSnapshot
-      ? writeServerSnapshotForDeferredPrompt(local, serverPos)
+      ? writeServerSnapshotForDeferredPrompt(local, serverPosForSnapshot)
       : null;
 
   if (useServerPosition) {
@@ -894,6 +1029,25 @@ export async function syncOfflineReaderForBook(
     }
   }
 
+  const fresh = readOfflineReaderData(bookId);
+  const collections = keepInFlightCollectionEdits(local, fresh, {
+    bookmarks,
+    annotations,
+    deletedBookmarkPositions,
+    deletedAnnotationCfis,
+    bookmarksChangedAt: bookmarksRevStored,
+    annotationsChangedAt: annotationsRevStored,
+  }, {
+    bookmarks: bookmarksPushFailed,
+    annotations: annotationsPushFailed,
+  });
+  const deferredPromptSnapshot = conflictSnapshot
+    ?? (
+      waitingForPrompt && serverRevision !== (local.serverRevision ?? 0)
+        ? writeServerSnapshotForDeferredPrompt(local, serverPosForSnapshot)
+        : null
+    );
+
   writeOfflineReaderData(
     bookId,
     applyNewerLocalPositionIfNeeded(bookId, {
@@ -910,12 +1064,7 @@ export async function syncOfflineReaderForBook(
       paginatorPage,
       paginatorPages,
       layoutMode: layoutModeStored,
-      bookmarks,
-      annotations,
-      deletedBookmarkPositions,
-      deletedAnnotationCfis,
-      bookmarksChangedAt: bookmarksRevStored,
-      annotationsChangedAt: annotationsRevStored,
+      ...collections,
       positionChangedAt: useServerPosition
         ? serverPosUpdatedAtStored || local.positionChangedAt
         : local.positionChangedAt,
@@ -936,25 +1085,10 @@ export async function syncOfflineReaderForBook(
       positionDirty: positionDirtyStored,
       dismissedServerRevision: dismissedServerRevisionStored,
       dismissedServerSessionId: dismissedServerRevisionStored === null ? null : (local.dismissedServerSessionId ?? null),
-      pendingCrossDevicePrompt: conflictSnapshot
+      pendingCrossDevicePrompt: deferredPromptSnapshot
         ? true
         : (dismissedSnapshot ? false : Boolean(local.pendingCrossDevicePrompt)),
-      ...(conflictSnapshot ? {
-        pendingCrossDevicePrompt: true,
-        serverPosition: conflictSnapshot.serverPosition,
-        serverPositionUpdatedAt: conflictSnapshot.serverPositionUpdatedAt,
-        serverPositionProgress: conflictSnapshot.serverPositionProgress,
-        serverPositionFraction: conflictSnapshot.serverPositionFraction,
-        serverFb2Href: conflictSnapshot.serverFb2Href,
-        serverSectionIndex: conflictSnapshot.serverSectionIndex,
-        serverTextOffset: conflictSnapshot.serverTextOffset,
-        serverTextQuote: conflictSnapshot.serverTextQuote,
-        serverTextSectionLength: conflictSnapshot.serverTextSectionLength,
-        serverSectionPageFraction: conflictSnapshot.serverSectionPageFraction,
-        serverPaginatorPage: conflictSnapshot.serverPaginatorPage,
-        serverPaginatorPages: conflictSnapshot.serverPaginatorPages,
-        serverLayoutMode: conflictSnapshot.serverLayoutMode,
-      } : {}),
+      ...(deferredPromptSnapshot ? deferredPromptSnapshotFields(deferredPromptSnapshot) : {}),
     }, local),
   );
 }
