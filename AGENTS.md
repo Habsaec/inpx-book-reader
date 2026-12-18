@@ -585,3 +585,6 @@ Round-81 review notes: known-set pruning keeps a URL still present in the other 
 
 
 Round-82 review notes: `isKnownServerTarget` compares URL origin (scheme+host+port), not hostname, so same host other port is an explicit switch. A sign-out update clearing URL/local/alternate/autoSwitch together resets known URLs, primary and explicit state, so blank-URL setup for the next server does not inherit old identities.
+
+
+Round-83 contract note: server identity is URL origin (scheme+host+port); a same-host different port/scheme is deliberately an explicit switch (test: origin identity). Sign-out reset of known/primary is deliberate so next-server blank-URL setup starts clean; re-entering auto-switch fields then the canonical URL/QR for the same server is explicit unless the canonical origin matches one of those fields. Round-81 hostname matching and round-82 URL-less cross-port retention are superseded by this origin contract.

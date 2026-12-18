@@ -237,4 +237,14 @@ describe('server-scoped auto-switch settings on sign-in to another server', () =
     expect(spy.probed).toContain(A_LOCAL);
     expect(spy.tested[0]).toBe(A_LOCAL);
   });
+  it('treats the same hostname on another port as a different server (origin identity)', async () => {
+    const { result } = await renderReady();
+    act(() => { result.current.handleServerConfigChange({ url: 'http://192.168.1.10:8080', username: 'b', password: 'b' }); });
+    act(() => { result.current.handleTestConnection(); });
+    await waitFor(() => expect(spy.tested.length).toBeGreaterThan(0));
+    await waitFor(() => expect(result.current.serverConfig.connectionStatus).not.toBe('testing'));
+    expect(spy.tested[0]).toBe('http://192.168.1.10:8080');
+    expect(spy.probed).toEqual([]);
+    expect(result.current.serverConfig).toMatchObject({ url: 'http://192.168.1.10:8080', ...CLEARED_SWITCH_FIELDS });
+  });
 });
