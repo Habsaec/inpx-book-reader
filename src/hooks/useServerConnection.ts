@@ -33,9 +33,9 @@ export function useServerConnection() {
   const reconnectAttemptRef = React.useRef(0);
   const serverConfigRef = React.useRef(serverConfig);
   serverConfigRef.current = serverConfig;
-  /** Primary URL of the last committed server; auto-switch may change config.url to local/alternate. */
-  const lastPrimaryServerUrlRef = React.useRef('');
-  /** Set by handleTestConnection/applyPairingLogin when the target is another server; consumed by the test effect. */
+  /** URLs known to belong to the configured server (primary/local/alternate; accumulated across edits). */
+  const knownServerUrlsRef = React.useRef<Set<string>>(new Set());
+  /** True while Connect/QR targets another server; stays set through failures/reconnects until a known URL or success. */
   const explicitServerSwitchRef = React.useRef(false);
 
   const applyActiveUrl = React.useCallback((url: string) => {
@@ -151,7 +151,6 @@ export function useServerConnection() {
     if (!serverConfigReady || serverConfig.connectionStatus !== 'testing') return;
 
     const explicitSwitch = explicitServerSwitchRef.current;
-    explicitServerSwitchRef.current = false;
     const configSnapshot: ServerConfig = {
       url: serverConfig.url,
       username: serverConfig.username,
@@ -192,8 +191,14 @@ export function useServerConnection() {
           return;
         }
         setConnectionError(result.ok ? null : result.error || t('common.couldNotConnect'));
-        if (result.ok && explicitSwitch) {
-          lastPrimaryServerUrlRef.current = normalizeBaseUrl(configSnapshot.url) || lastPrimaryServerUrlRef.current;
+        if (result.ok) {
+          const connected = [normalizeBaseUrl(working.url), normalizeBaseUrl(configSnapshot.url)].filter(Boolean);
+          if (explicitSwitch) {
+            knownServerUrlsRef.current = new Set(connected);
+            explicitServerSwitchRef.current = false;
+          } else {
+            for (const url of connected) knownServerUrlsRef.current.add(url);
+          }
         }
         const clearSwitchFields = result.ok && explicitSwitch;
         if (result.ok && isAndroid() && working.username?.trim() && working.password) {
@@ -247,18 +252,27 @@ export function useServerConnection() {
   ]);
 
   React.useEffect(() => {
-    if (!serverConfigReady || lastPrimaryServerUrlRef.current) return;
-    lastPrimaryServerUrlRef.current = normalizeBaseUrl(serverConfig.url) || '';
-  }, [serverConfigReady]);
-
-  const knownServerUrls = React.useCallback((config: ServerConfig): string[] => {
-    const primary = lastPrimaryServerUrlRef.current || (serverConfigReady ? normalizeBaseUrl(config.url) : '');
-    return [...new Set([primary, config.localUrl, ...(config.alternateUrls || [])]
-      .map((value) => normalizeBaseUrl(value || ''))
-      .filter(Boolean))];
+    if (!serverConfigReady) return;
+    for (const value of [serverConfig.url, serverConfig.localUrl, ...(serverConfig.alternateUrls || [])]) {
+      const url = normalizeBaseUrl(value || '');
+      if (url) knownServerUrlsRef.current.add(url);
+    }
   }, [serverConfigReady]);
 
   const handleServerConfigChange = React.useCallback((updatedFields: Partial<ServerConfig>) => {
+    const known = knownServerUrlsRef.current;
+    if (updatedFields.url !== undefined) {
+      const nextUrl = normalizeBaseUrl(updatedFields.url);
+      explicitServerSwitchRef.current = nextUrl ? !known.has(nextUrl) : false;
+    }
+    if (updatedFields.localUrl !== undefined) {
+      const local = normalizeBaseUrl(updatedFields.localUrl || '');
+      if (local) known.add(local);
+    }
+    for (const value of updatedFields.alternateUrls || []) {
+      const alternate = normalizeBaseUrl(value || '');
+      if (alternate) known.add(alternate);
+    }
     setServerConfig((prev) => {
       const next = { ...prev, ...updatedFields };
       if (
@@ -291,14 +305,13 @@ export function useServerConnection() {
     // A test of an address that belongs to another server must probe that address directly
     // (not the old LAN/alternate candidates); clear the old setup only after it succeeds.
     const targetUrl = normalizeBaseUrl(prev.url) || fallback;
-    const known = knownServerUrls(prev);
-    explicitServerSwitchRef.current = known.length > 0 && !known.includes(targetUrl);
+    explicitServerSwitchRef.current = !knownServerUrlsRef.current.has(targetUrl);
     setServerConfig((cur) => ({
       ...cur,
       url: normalizeBaseUrl(cur.url) || fallback,
       connectionStatus: 'testing',
     }));
-  }, [knownServerUrls]);
+  }, []);
 
   const tryAutoReconnect = React.useCallback(() => {
     const prev = serverConfigRef.current;
@@ -416,8 +429,7 @@ export function useServerConnection() {
     deviceTokenId: string;
   }) => {
     setConnectionError(null);
-    const keepSwitchFields = knownServerUrls(serverConfigRef.current).includes(normalizeBaseUrl(result.url));
-    explicitServerSwitchRef.current = !keepSwitchFields;
+    explicitServerSwitchRef.current = !knownServerUrlsRef.current.has(normalizeBaseUrl(result.url));
     setServerConfig((prev) => ({
       ...prev,
       url: result.url,

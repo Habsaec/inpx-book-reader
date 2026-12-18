@@ -71,7 +71,8 @@ export function useAndroidLaunch({
   /** VIEW intents currently being handled (in-flight only; token lets rebind release old entries). */
   const viewInFlightRef = React.useRef(new Map<string, symbol>());
   /** Recently imported book by URI, before React has delivered downloadedBooks to this hook. */
-  const recentlyImportedRef = React.useRef(new Map<string, { book: Book; at: number }>());
+  const recentlyImportedRef = React.useRef(new Map<string, { book: Book; at: number; wasPresent?: boolean }>());
+  const mountedRef = React.useRef(true);
   const lastContinueAtRef = React.useRef(0);
 
   // Keep volatile data in refs so the launch listener effect does not remount
@@ -102,9 +103,31 @@ export function useAndroidLaunch({
   onRequestTtsAutostartRef.current = onRequestTtsAutostart;
   snackbarRef.current = snackbar;
 
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
+  // Keep the memo only while the imported book is still downloadable. An opaque content URI
+  // cannot be re-found by name; a deleted book or one whose localFileName was cleared must
+  // expire the memo so the next VIEW re-imports instead of reopening a stale path.
+  React.useEffect(() => {
+    const pending = recentlyImportedRef.current;
+    if (!pending.size) return;
+    for (const [uri, entry] of [...pending]) {
+      const current = downloadedBooks.find((book) => book.id === entry.book.id);
+      if (current) {
+        entry.wasPresent = true;
+        if (!current.localFileName?.trim()) { pending.delete(uri); continue; }
+        entry.book = current;
+      } else if (entry.wasPresent) {
+        pending.delete(uri);
+      }
+    }
+  }, [downloadedBooks]);
+
   const dispatch = React.useCallback(
-    (payload: LaunchIntentPayload, opts?: { isCancelled?: () => boolean }) => {
-      const isCancelled = opts?.isCancelled ?? (() => false);
+    (payload: LaunchIntentPayload) => {
 
       if (payload.action === 'continue') {
         // Constant JSON key — debounce only; never permanent handled, or widget taps die after first use.
@@ -172,9 +195,12 @@ export function useAndroidLaunch({
         if (viewInFlightRef.current.has(viewKey)) return;
         const recentImport = recentlyImportedRef.current.get(viewKey);
         if (recentImport) {
-          const stillDownloaded = downloadedBooksRef.current.some((book) => book.id === recentImport.book.id);
-          if (stillDownloaded || Date.now() - recentImport.at < 30_000) {
-            onOpenBookRef.current(recentImport.book);
+          const current = downloadedBooksRef.current.find((book) => book.id === recentImport.book.id);
+          const valid = current?.localFileName?.trim()
+            ? current
+            : (!current && !recentImport.wasPresent && Date.now() - recentImport.at < 30_000 ? recentImport.book : null);
+          if (valid) {
+            onOpenBookRef.current(valid);
             return;
           }
           recentlyImportedRef.current.delete(viewKey);
@@ -183,7 +209,6 @@ export function useAndroidLaunch({
         viewInFlightRef.current.set(viewKey, token);
         void (async () => {
           try {
-            if (isCancelled()) return;
             const books = downloadedBooksRef.current;
             const existing =
               findBookByLaunchUri(payload.uri, books) ??
@@ -194,7 +219,7 @@ export function useAndroidLaunch({
             }
             const dir = storageDirectoryRef.current;
             if (!dir?.uri) {
-              if (isCancelled()) return;
+              if (!mountedRef.current) return;
               // Don't remember the attempt — user may pick a folder and re-launch the same URI.
               snackbarRef.current.show(t('androidLaunch.chooseAStorageFolderIn'));
               onTabChangeRef.current('profile');
@@ -203,12 +228,15 @@ export function useAndroidLaunch({
             try {
               const imported = await importExternalBookFromUri(dir, payload.uri);
               recentlyImportedRef.current.set(payload.uri, { book: imported, at: Date.now() });
-              // Import finished — deliver even if the effect rebind cancelled the old listener.
-              onRegisterImportedBookRef.current(imported);
-              onOpenBookRef.current(imported);
+              // Deliver through the latest refs even if the listener was rebound mid-import.
+              if (mountedRef.current) {
+                onRegisterImportedBookRef.current(imported);
+                onOpenBookRef.current(imported);
+              }
             } catch {
-              // Even a cancelled older listener must surface the failure: a rebind may have
-              // swallowed the replacement VIEW while this import was in flight.
+              // A rebound listener dedupes its repeated VIEW on this entry, so report the one
+              // failure; callbacks after unmount must stay silent.
+              if (!mountedRef.current) return;
               snackbarRef.current.show(t('androidLaunch.couldNotImportTheFile'));
               onTabChangeRef.current('library');
             }
@@ -225,14 +253,13 @@ export function useAndroidLaunch({
     if (!isNativeApp() || !ready) return;
 
     let cancelled = false;
-    const isCancelled = () => cancelled;
     const listenerPromise = (async () => {
       try {
         const pending = await LaunchIntent.consumePending();
-        if (!cancelled && isLaunchPayload(pending)) dispatch(pending, { isCancelled });
+        if (!cancelled && isLaunchPayload(pending)) dispatch(pending);
 
         return await LaunchIntent.addListener('launchIntent', (payload) => {
-          if (isLaunchPayload(payload)) dispatch(payload, { isCancelled });
+          if (isLaunchPayload(payload)) dispatch(payload);
         });
       } catch (err: unknown) {
         console.warn('LaunchIntent unavailable:', err);
@@ -244,15 +271,15 @@ export function useAndroidLaunch({
       if (!isActive) return;
       void LaunchIntent.consumePending()
         .then((pending) => {
-          if (!cancelled && isLaunchPayload(pending)) dispatch(pending, { isCancelled });
+        if (!cancelled && isLaunchPayload(pending)) dispatch(pending);
         })
         .catch(() => {});
     });
 
     return () => {
       cancelled = true;
-      // Let a rebound listener handle a repeated VIEW instead of blocking it on a cancelled import.
-      viewInFlightRef.current.clear();
+      // Keep in-flight VIEW entries so a rebound listener dedupes on them instead of starting
+      // a duplicate import; the original import still delivers through the latest refs.
       void listenerPromise.then((handle) => handle?.remove()).catch(() => {});
       void resume.then((h) => h.remove()).catch(() => {});
     };
