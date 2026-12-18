@@ -68,6 +68,7 @@ vi.mock('../../lib/inpxClient', async (importOriginal) => {
 });
 
 import { useServerConnection } from '../useServerConnection';
+import { testConnection } from '../../lib/inpxClient';
 
 const A_SWITCH_FIELDS = {
   autoSwitch: true,
@@ -113,13 +114,13 @@ describe('server-scoped auto-switch settings on sign-in to another server', () =
     act(() => {
       result.current.handleTestConnection();
     });
+    await waitFor(() => expect(spy.tested.length).toBeGreaterThan(0));
+    await waitFor(() => expect(result.current.serverConfig.connectionStatus).not.toBe('testing'));
     expect(result.current.serverConfig).toMatchObject({
       url: B_URL,
       username: 'b',
       ...CLEARED_SWITCH_FIELDS,
     });
-    await waitFor(() => expect(spy.tested.length).toBeGreaterThan(0));
-    await waitFor(() => expect(result.current.serverConfig.connectionStatus).not.toBe('testing'));
 
     // The new server is verified directly; the old server's LAN/Tailscale URLs are never probed.
     expect(spy.tested[0]).toBe(B_URL);
@@ -133,6 +134,38 @@ describe('server-scoped auto-switch settings on sign-in to another server', () =
     expect(result.current.serverConfig).toMatchObject(A_SWITCH_FIELDS);
     act(() => { result.current.handleServerConfigChange({ url: A_URL }); });
     expect(result.current.serverConfig).toMatchObject({ url: A_URL, ...A_SWITCH_FIELDS });
+  });
+
+  it('keeps auto-switch setup when testing another server fails', async () => {
+    const { result } = await renderReady();
+    vi.mocked(testConnection).mockImplementationOnce(async (cfg: { url: string }) => {
+      spy.tested.push(cfg.url);
+      return { ok: false, error: 'unreachable' } as never;
+    });
+    act(() => { result.current.handleServerConfigChange({ url: B_URL, username: 'b', password: 'b' }); });
+    act(() => { result.current.handleTestConnection(); });
+    await waitFor(() => expect(spy.tested.length).toBeGreaterThan(0));
+    await waitFor(() => expect(result.current.serverConfig.connectionStatus).not.toBe('testing'));
+    expect(result.current.serverConfig).toMatchObject({ url: B_URL, ...A_SWITCH_FIELDS });
+  });
+
+  it('keeps auto-switch after choosing a newly configured local URL and connecting again', async () => {
+    const { result } = await renderReady();
+    act(() => { result.current.handleServerConfigChange({ url: B_URL, username: 'b', password: 'b' }); });
+    act(() => { result.current.handleTestConnection(); });
+    await waitFor(() => expect(result.current.serverConfig.url).toBe(B_URL));
+    await waitFor(() => expect(result.current.serverConfig.connectionStatus).not.toBe('testing'));
+
+    act(() => { result.current.handleServerConfigChange({ autoSwitch: true, localSsid: 'HomeWifi', localUrl: A_URL, alternateUrls: [] }); });
+    act(() => { result.current.handleTestConnection(); });
+    await waitFor(() => expect(result.current.serverConfig.url).toBe(A_URL));
+    await waitFor(() => expect(result.current.serverConfig.connectionStatus).not.toBe('testing'));
+    expect(result.current.serverConfig).toMatchObject({ autoSwitch: true, localUrl: A_URL });
+
+    // A second Connect with the auto-selected address must not treat it as another server.
+    act(() => { result.current.handleTestConnection(); });
+    await waitFor(() => expect(result.current.serverConfig.connectionStatus).not.toBe('testing'));
+    expect(result.current.serverConfig).toMatchObject({ autoSwitch: true, localUrl: A_URL, url: A_URL });
   });
 
   it('keeps auto-switch settings when only credentials change for the same server', async () => {
@@ -176,13 +209,12 @@ describe('server-scoped auto-switch settings on sign-in to another server', () =
       });
     });
 
+    expect(result.current.serverConfig).toMatchObject({ url: B_URL, connectionStatus: 'testing' });
+    await waitFor(() => expect(result.current.serverConfig.connectionStatus).not.toBe('testing'));
     expect(result.current.serverConfig).toMatchObject({
       url: B_URL,
-      connectionStatus: 'testing',
       ...CLEARED_SWITCH_FIELDS,
     });
-
-    await waitFor(() => expect(result.current.serverConfig.connectionStatus).not.toBe('testing'));
     expect(spy.tested[0]).toBe(B_URL);
     expect(spy.probed).toEqual([]);
   });

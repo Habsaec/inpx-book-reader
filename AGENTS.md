@@ -567,3 +567,6 @@ Round-76 reader notes: My Books bookmark/annotation deletes and annotation edits
 
 
 Round-76 review refinements: auto-switch fields survive per-keystroke URL drafts and are cleared only when `handleTestConnection` commits an address outside the known server URL set (or QR sign-in/sign-out); `useBookActions` bookmark/annotation handlers return a success boolean and MyBooksTab applies optimistic delete/edit only when it is not `false`; repeated ACTION_VIEW immediately after import opens a synchronous recently-imported memo until `downloadedBooks` contains the book, preventing a second import before rerender.
+
+
+Round-77 review notes: `useServerConnection` tracks `lastPrimaryServerUrlRef` separately from the draft URL; auto-switch fields are cleared only after a successful Connect/QR against another server (`explicitServerSwitchRef` skips old LAN probes for that test), so failed tests/keystrokes keep the setup and auto-selected local/alternate URLs remain known. VIEW dedupe uses a token map cleared on listener rebind (with failure snackbar delivered) and the recent-import memo stays valid while the imported book is present, covering opaque content URIs whose filename lookup fails.

@@ -68,8 +68,8 @@ export function useAndroidLaunch({
   onRequestTtsAutostart,
 }: UseAndroidLaunchOptions) {
   const snackbar = useSnackbar();
-  /** VIEW intents currently being handled (in-flight only — a repeat later must reopen the book). */
-  const viewInFlightRef = React.useRef(new Set<string>());
+  /** VIEW intents currently being handled (in-flight only; token lets rebind release old entries). */
+  const viewInFlightRef = React.useRef(new Map<string, symbol>());
   /** Recently imported book by URI, before React has delivered downloadedBooks to this hook. */
   const recentlyImportedRef = React.useRef(new Map<string, { book: Book; at: number }>());
   const lastContinueAtRef = React.useRef(0);
@@ -101,16 +101,6 @@ export function useAndroidLaunch({
   onOpenBookDetailsRef.current = onOpenBookDetails;
   onRequestTtsAutostartRef.current = onRequestTtsAutostart;
   snackbarRef.current = snackbar;
-
-  // Once the imported book is visible in downloadedBooks, lookups no longer need the memo.
-  React.useEffect(() => {
-    const pending = recentlyImportedRef.current;
-    if (!pending.size) return;
-    const ids = new Set(downloadedBooks.map((book) => book.id));
-    for (const [uri, entry] of pending) {
-      if (ids.has(entry.book.id)) pending.delete(uri);
-    }
-  }, [downloadedBooks]);
 
   const dispatch = React.useCallback(
     (payload: LaunchIntentPayload, opts?: { isCancelled?: () => boolean }) => {
@@ -181,11 +171,16 @@ export function useAndroidLaunch({
         const viewKey = payload.uri;
         if (viewInFlightRef.current.has(viewKey)) return;
         const recentImport = recentlyImportedRef.current.get(viewKey);
-        if (recentImport && Date.now() - recentImport.at < 30_000) {
-          onOpenBookRef.current(recentImport.book);
-          return;
+        if (recentImport) {
+          const stillDownloaded = downloadedBooksRef.current.some((book) => book.id === recentImport.book.id);
+          if (stillDownloaded || Date.now() - recentImport.at < 30_000) {
+            onOpenBookRef.current(recentImport.book);
+            return;
+          }
+          recentlyImportedRef.current.delete(viewKey);
         }
-        viewInFlightRef.current.add(viewKey);
+        const token = Symbol(viewKey);
+        viewInFlightRef.current.set(viewKey, token);
         void (async () => {
           try {
             if (isCancelled()) return;
@@ -212,12 +207,13 @@ export function useAndroidLaunch({
               onRegisterImportedBookRef.current(imported);
               onOpenBookRef.current(imported);
             } catch {
-              if (isCancelled()) return;
+              // Even a cancelled older listener must surface the failure: a rebind may have
+              // swallowed the replacement VIEW while this import was in flight.
               snackbarRef.current.show(t('androidLaunch.couldNotImportTheFile'));
               onTabChangeRef.current('library');
             }
           } finally {
-            viewInFlightRef.current.delete(viewKey);
+            if (viewInFlightRef.current.get(viewKey) === token) viewInFlightRef.current.delete(viewKey);
           }
         })();
       }
@@ -255,6 +251,8 @@ export function useAndroidLaunch({
 
     return () => {
       cancelled = true;
+      // Let a rebound listener handle a repeated VIEW instead of blocking it on a cancelled import.
+      viewInFlightRef.current.clear();
       void listenerPromise.then((handle) => handle?.remove()).catch(() => {});
       void resume.then((h) => h.remove()).catch(() => {});
     };

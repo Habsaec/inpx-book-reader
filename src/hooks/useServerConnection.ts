@@ -18,7 +18,6 @@ import {
   candidateServerUrls,
   clearedServerSwitchFields,
   firstReachableUrl,
-  isConfiguredServerUrl,
   normalizeSsid,
 } from '../lib/serverUrlSwitch';
 import { getNetworkStatus, subscribeNetworkChanges } from '../lib/networkInfo';
@@ -34,9 +33,10 @@ export function useServerConnection() {
   const reconnectAttemptRef = React.useRef(0);
   const serverConfigRef = React.useRef(serverConfig);
   serverConfigRef.current = serverConfig;
-  /** Committed server identity URLs (url/local/alternate); typing a new draft does not change it. */
-  const knownServerUrlsRef = React.useRef<string[]>([]);
-  const pendingServerSwitchRef = React.useRef(false);
+  /** Primary URL of the last committed server; auto-switch may change config.url to local/alternate. */
+  const lastPrimaryServerUrlRef = React.useRef('');
+  /** Set by handleTestConnection/applyPairingLogin when the target is another server; consumed by the test effect. */
+  const explicitServerSwitchRef = React.useRef(false);
 
   const applyActiveUrl = React.useCallback((url: string) => {
     const next = normalizeBaseUrl(url);
@@ -150,6 +150,8 @@ export function useServerConnection() {
   React.useEffect(() => {
     if (!serverConfigReady || serverConfig.connectionStatus !== 'testing') return;
 
+    const explicitSwitch = explicitServerSwitchRef.current;
+    explicitServerSwitchRef.current = false;
     const configSnapshot: ServerConfig = {
       url: serverConfig.url,
       username: serverConfig.username,
@@ -173,7 +175,7 @@ export function useServerConnection() {
     void (async () => {
       try {
         let working = configSnapshot;
-        if (configSnapshot.autoSwitch && isNativeApp()) {
+        if (configSnapshot.autoSwitch && isNativeApp() && !explicitSwitch) {
           const net = await getNetworkStatus();
           if (connectionVerifyIdRef.current !== verifyId) return;
           const picked = await pickReachableUrl(configSnapshot, net.ssid, net.transport);
@@ -190,16 +192,17 @@ export function useServerConnection() {
           return;
         }
         setConnectionError(result.ok ? null : result.error || t('common.couldNotConnect'));
-        if (result.ok && pendingServerSwitchRef.current) {
-          knownServerUrlsRef.current = [normalizeBaseUrl(configSnapshot.url)].filter(Boolean);
-          pendingServerSwitchRef.current = false;
+        if (result.ok && explicitSwitch) {
+          lastPrimaryServerUrlRef.current = normalizeBaseUrl(configSnapshot.url) || lastPrimaryServerUrlRef.current;
         }
+        const clearSwitchFields = result.ok && explicitSwitch;
         if (result.ok && isAndroid() && working.username?.trim() && working.password) {
           try {
             const exchanged = await exchangeDeviceToken(working);
             if (connectionVerifyIdRef.current !== verifyId) return;
             setServerConfig((prev) => ({
               ...prev,
+              ...(clearSwitchFields ? clearedServerSwitchFields() : {}),
               connectionStatus: 'connected',
               deviceToken: exchanged.deviceToken,
               deviceTokenId: exchanged.deviceTokenId,
@@ -213,6 +216,7 @@ export function useServerConnection() {
         if (result.ok) reconnectAttemptRef.current = 0;
         setServerConfig((prev) => ({
           ...prev,
+          ...(clearSwitchFields ? clearedServerSwitchFields() : {}),
           connectionStatus: result.ok ? 'connected' : 'disconnected',
         }));
       } catch {
@@ -243,20 +247,18 @@ export function useServerConnection() {
   ]);
 
   React.useEffect(() => {
-    if (!serverConfigReady || knownServerUrlsRef.current.length) return;
-    knownServerUrlsRef.current = [serverConfig.url, serverConfig.localUrl, ...(serverConfig.alternateUrls || [])]
+    if (!serverConfigReady || lastPrimaryServerUrlRef.current) return;
+    lastPrimaryServerUrlRef.current = normalizeBaseUrl(serverConfig.url) || '';
+  }, [serverConfigReady]);
+
+  const knownServerUrls = React.useCallback((config: ServerConfig): string[] => {
+    const primary = lastPrimaryServerUrlRef.current || (serverConfigReady ? normalizeBaseUrl(config.url) : '');
+    return [...new Set([primary, config.localUrl, ...(config.alternateUrls || [])]
       .map((value) => normalizeBaseUrl(value || ''))
-      .filter(Boolean);
+      .filter(Boolean))];
   }, [serverConfigReady]);
 
   const handleServerConfigChange = React.useCallback((updatedFields: Partial<ServerConfig>) => {
-    if (updatedFields.url !== undefined) {
-      const nextUrl = normalizeBaseUrl(updatedFields.url);
-      const known = knownServerUrlsRef.current;
-      // Track a draft switch without clearing fields on every keystroke; handleTestConnection
-      // commits the switch (and clears the old server's LAN/SSID/alternate setup).
-      pendingServerSwitchRef.current = Boolean(nextUrl) && known.length > 0 && !known.includes(nextUrl);
-    }
     setServerConfig((prev) => {
       const next = { ...prev, ...updatedFields };
       if (
@@ -286,21 +288,17 @@ export function useServerConnection() {
       return;
     }
     setConnectionError(null);
-    // Committing a test against an address that is not configured for this server means a
-    // server switch: drop the old LAN/SSID/alternate setup before the probe can pick it.
+    // A test of an address that belongs to another server must probe that address directly
+    // (not the old LAN/alternate candidates); clear the old setup only after it succeeds.
     const targetUrl = normalizeBaseUrl(prev.url) || fallback;
-    const known = knownServerUrlsRef.current;
-    const switchingServer = known.length
-      ? (pendingServerSwitchRef.current || !known.includes(targetUrl))
-      : !isConfiguredServerUrl(prev, targetUrl);
-    if (switchingServer) pendingServerSwitchRef.current = true;
+    const known = knownServerUrls(prev);
+    explicitServerSwitchRef.current = known.length > 0 && !known.includes(targetUrl);
     setServerConfig((cur) => ({
       ...cur,
-      ...(switchingServer ? clearedServerSwitchFields() : {}),
       url: normalizeBaseUrl(cur.url) || fallback,
       connectionStatus: 'testing',
     }));
-  }, []);
+  }, [knownServerUrls]);
 
   const tryAutoReconnect = React.useCallback(() => {
     const prev = serverConfigRef.current;
@@ -418,16 +416,10 @@ export function useServerConnection() {
     deviceTokenId: string;
   }) => {
     setConnectionError(null);
-    const keepSwitchFields = isConfiguredServerUrl(serverConfigRef.current, result.url);
-    if (!keepSwitchFields) {
-      knownServerUrlsRef.current = [normalizeBaseUrl(result.url)].filter(Boolean);
-      pendingServerSwitchRef.current = false;
-    }
+    const keepSwitchFields = knownServerUrls(serverConfigRef.current).includes(normalizeBaseUrl(result.url));
+    explicitServerSwitchRef.current = !keepSwitchFields;
     setServerConfig((prev) => ({
       ...prev,
-      // QR sign-in to another server starts with no LAN/alternate addresses; a re-pair
-      // with the same server keeps its auto-switch setup.
-      ...(keepSwitchFields ? {} : clearedServerSwitchFields()),
       url: result.url,
       username: result.username,
       password: '',
