@@ -171,6 +171,103 @@ describe('localDb migration', () => {
     expect(restored.deletedBookmarkPositions).toContain('epubcfi(/6/2)');
   });
 
+
+  it('keeps a newer iframe localStorage snapshot when the DB row has older changes', async () => {
+    const bookId = 'fresh-ls-book';
+    const key = 'inpx_offline_reader_' + bookId;
+    const first = await import('../localDb');
+    await first.initLocalDb();
+    await first.upsertReaderData(bookId, JSON.stringify({
+      positionVersion: 4, serverRevision: 7, baseRevision: 7, positionDirty: false,
+      position: 'epubcfi(/6/4)', progress: 20, fraction: 0.2,
+      positionChangedAt: '2026-12-13T12:00:00.000Z',
+      bookmarks: [], annotations: [], deletedBookmarkPositions: [], deletedAnnotationCfis: [],
+    }));
+    localStorage.setItem(key, JSON.stringify({
+      positionVersion: 4, serverRevision: 7, baseRevision: 7, positionDirty: true,
+      position: 'epubcfi(/6/9)', progress: 55, fraction: 0.55,
+      positionChangedAt: '2026-12-13T12:05:00.000Z',
+      bookmarks: [], annotations: [], deletedBookmarkPositions: [], deletedAnnotationCfis: [],
+    }));
+    vi.resetModules();
+    const second = await import('../localDb');
+    const store = await import('../offlineReaderStore');
+    await second.initLocalDb();
+    await store.hydrateOfflineReaderStore();
+    const restored = store.readOfflineReaderData(bookId);
+    expect(restored.fraction).toBe(0.55);
+    expect(restored.position).toBe('epubcfi(/6/9)');
+    expect(restored.positionDirty).toBe(true);
+    expect(localStorage.getItem(key)).toBeNull();
+  });
+
+  it('merges newer bookmark tombstones from localStorage even when the position clock is not newer', async () => {
+    const bookId = 'newer-bookmark-ls-book';
+    const first = await import('../localDb');
+    await first.initLocalDb();
+    await first.upsertReaderData(bookId, JSON.stringify({
+      positionVersion: 4, serverRevision: 7, baseRevision: 7, positionDirty: false,
+      position: 'epubcfi(/6/4)', progress: 20, fraction: 0.2,
+      positionChangedAt: '2026-12-13T12:00:00.000Z',
+      bookmarks: [{ id: 5, position: 'epubcfi(/6/4)', title: 'Old bookmark' }],
+      annotations: [], deletedBookmarkPositions: [], deletedAnnotationCfis: [],
+      bookmarksChangedAt: '2026-12-13T12:00:00.000Z',
+    }));
+    localStorage.setItem('inpx_offline_reader_' + bookId, JSON.stringify({
+      positionVersion: 4, serverRevision: 7, baseRevision: 7, positionDirty: false,
+      position: 'epubcfi(/6/4)', progress: 20, fraction: 0.2,
+      positionChangedAt: '2026-12-13T12:00:00.000Z',
+      bookmarks: [], annotations: [], deletedBookmarkPositions: ['epubcfi(/6/4)'], deletedAnnotationCfis: [],
+      bookmarksChangedAt: '2026-12-13T12:05:00.000Z',
+    }));
+    vi.resetModules();
+    const second = await import('../localDb');
+    const store = await import('../offlineReaderStore');
+    await second.initLocalDb();
+    await store.hydrateOfflineReaderStore();
+    const restored = store.readOfflineReaderData(bookId);
+    expect(restored.bookmarks).toEqual([]);
+    expect(restored.deletedBookmarkPositions).toContain('epubcfi(/6/4)');
+  });
+
+  it('removes stale zero-change iframe localStorage snapshots for an existing reader_data row', async () => {
+    const bookId = 'stale-zero-ls-book';
+    const key = 'inpx_offline_reader_' + bookId;
+    const first = await import('../localDb');
+    await first.initLocalDb();
+    await first.upsertReaderData(bookId, JSON.stringify({
+      positionVersion: 4, position: 'epubcfi(/6/4)', progress: 20, fraction: 0.2,
+      positionChangedAt: '2026-12-13T12:00:00.000Z', bookmarks: [], annotations: [],
+    }));
+    localStorage.setItem(key, JSON.stringify({ position: null, progress: 0, bookmarks: [], annotations: [] }));
+    vi.resetModules();
+    const second = await import('../localDb');
+    const store = await import('../offlineReaderStore');
+    await second.initLocalDb();
+    await store.hydrateOfflineReaderStore();
+    expect(store.readOfflineReaderData(bookId).fraction).toBe(0.2);
+    expect(localStorage.getItem(key)).toBeNull();
+  });
+
+  it('recovers a valid legacy snapshot over a corrupt reader_data row and removes the LS key', async () => {
+    const bookId = 'corrupt-db-ls-book';
+    const key = 'inpx_offline_reader_' + bookId;
+    const first = await import('../localDb');
+    await first.initLocalDb();
+    await first.upsertReaderData(bookId, '{not-json');
+    localStorage.setItem(key, JSON.stringify({
+      positionVersion: 4, position: 'epubcfi(/6/8)', progress: 40, fraction: 0.4,
+      positionChangedAt: '2026-12-13T12:10:00.000Z', bookmarks: [], annotations: [],
+    }));
+    vi.resetModules();
+    const second = await import('../localDb');
+    const store = await import('../offlineReaderStore');
+    await second.initLocalDb();
+    await store.hydrateOfflineReaderStore();
+    expect(store.readOfflineReaderData(bookId).fraction).toBe(0.4);
+    expect(localStorage.getItem(key)).toBeNull();
+  });
+
   it('persistLibrarySnapshot deletes books removed from the snapshot', async () => {
     const { initLocalDb, persistLibrarySnapshot, getAllBooks, upsertBook } = await import('../localDb');
     await initLocalDb();

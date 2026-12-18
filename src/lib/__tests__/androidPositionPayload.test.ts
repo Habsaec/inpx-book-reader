@@ -98,7 +98,8 @@ describe('Android reader position payload', () => {
     expect(start).toBeGreaterThanOrEqual(0);
     expect(end).toBeGreaterThan(start);
     expect(payloadSource).toContain('dismissedServerSessionId');
-    expect(payloadSource).toMatch(/dismissedServerSessionId: store\.dismissedServerRevision != null/);
+    expect(payloadSource).toMatch(/\.\.\.\(store\.dismissedServerRevision != null/);
+    expect(payloadSource).not.toMatch(/dismissedServerSessionId:\s*store\.dismissedServerRevision != null[\s\S]*\?[\s\S]*: undefined/);
   });
 
   it('forces every iframe store write to positionVersion 4', () => {

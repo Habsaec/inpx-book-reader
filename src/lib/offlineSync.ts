@@ -935,6 +935,7 @@ export async function syncOfflineReaderForBook(
       baseRevision: baseRevisionStored,
       positionDirty: positionDirtyStored,
       dismissedServerRevision: dismissedServerRevisionStored,
+      dismissedServerSessionId: dismissedServerRevisionStored === null ? null : (local.dismissedServerSessionId ?? null),
       pendingCrossDevicePrompt: conflictSnapshot
         ? true
         : (dismissedSnapshot ? false : Boolean(local.pendingCrossDevicePrompt)),

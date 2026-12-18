@@ -407,6 +407,46 @@ export function hasOfflineReaderChanges(data: OfflineReaderData): boolean {
   return false;
 }
 
+/** Field-wise timestamp merge of a lingering iframe localStorage snapshot into the DB row. */
+function mergeLegacyReaderData(base: OfflineReaderData, legacy: OfflineReaderData | null): OfflineReaderData {
+  if (!legacy || !hasOfflineReaderChanges(legacy)) return base;
+  if (!hasOfflineReaderChanges(base)) return normalizeOfflineReaderData({ ...base, ...legacy });
+  const newer = (legacyTs: string | null | undefined, baseTs: string | null | undefined): boolean => {
+    const l = parseSyncTs(legacyTs);
+    const b = parseSyncTs(baseTs);
+    return Number.isFinite(l) && (!Number.isFinite(b) || l > b);
+  };
+  let merged = base;
+  let changed = false;
+  if (newer(legacy.positionChangedAt, base.positionChangedAt)) {
+    merged = { ...merged, ...positionFieldsFrom(legacy), positionDirty: true };
+    changed = true;
+  }
+  if (newer(legacy.bookmarksChangedAt, base.bookmarksChangedAt)) {
+    merged = {
+      ...merged,
+      bookmarks: legacy.bookmarks,
+      deletedBookmarkPositions: legacy.deletedBookmarkPositions ?? [],
+      bookmarksChangedAt: legacy.bookmarksChangedAt,
+    };
+    changed = true;
+  }
+  if (newer(legacy.annotationsChangedAt, base.annotationsChangedAt)) {
+    merged = {
+      ...merged,
+      annotations: legacy.annotations,
+      deletedAnnotationCfis: legacy.deletedAnnotationCfis ?? [],
+      annotationsChangedAt: legacy.annotationsChangedAt,
+    };
+    changed = true;
+  }
+  return changed ? normalizeOfflineReaderData(merged) : base;
+}
+
+function removeLegacyLocalStorage(bookId: string): void {
+  try { localStorage.removeItem(offlineReaderStorageKey(bookId)); } catch { /* ignore */ }
+}
+
 /** Слить данные из iframe-читалки в SQLite-кэш родителя. */
 export function applyIframeReaderStore(
   bookId: string,
@@ -644,18 +684,27 @@ export async function hydrateOfflineReaderStore(): Promise<void> {
     hydratePromise = (async () => {
       await initLocalDb();
       const entries = await getAllReaderDataEntries();
+      const handled = new Set<string>();
+      const persistBeforeRemovingLegacy = async (bookId: string, data: OfflineReaderData): Promise<void> => {
+        await enqueueUpsert(bookId, JSON.stringify({ ...data, updatedAt: new Date().toISOString() }));
+        removeLegacyLocalStorage(bookId);
+      };
       for (const { bookId, json } of entries) {
         try {
           const fromDb = normalizeOfflineReaderData(JSON.parse(json) as OfflineReaderData);
           const legacy = readLegacyLocalStorage(bookId);
-          if (legacy && hasOfflineReaderChanges(legacy) && !hasOfflineReaderChanges(fromDb)) {
-            cache.set(bookId, normalizeOfflineReaderData({ ...fromDb, ...legacy }));
-            schedulePersist(bookId, cache.get(bookId)!);
-          } else {
-            cache.set(bookId, fromDb);
+          const merged = mergeLegacyReaderData(fromDb, legacy);
+          cache.set(bookId, merged);
+          if (legacy) {
+            if (merged !== fromDb) {
+              try { await persistBeforeRemovingLegacy(bookId, merged); } catch { /* keep LS for retry */ }
+            } else {
+              removeLegacyLocalStorage(bookId);
+            }
           }
+          handled.add(bookId);
         } catch {
-          /* skip corrupt */
+          /* skip corrupt; the legacy key (if any) is recovered below */
         }
       }
       if (typeof localStorage !== 'undefined') {
@@ -666,26 +715,15 @@ export async function hydrateOfflineReaderStore(): Promise<void> {
         }
         for (const key of legacyKeys) {
           const bookId = key.slice('inpx_offline_reader_'.length);
-          if (cache.has(bookId)) {
-            const cached = cache.get(bookId)!;
-            const legacy = readLegacyLocalStorage(bookId);
-            if (legacy && hasOfflineReaderChanges(legacy) && !hasOfflineReaderChanges(cached)) {
-              const merged = normalizeOfflineReaderData({ ...cached, ...legacy });
-              cache.set(bookId, merged);
-              schedulePersist(bookId, merged);
-            } else if (legacy && hasOfflineReaderChanges(legacy)) {
-              try {
-                localStorage.removeItem(offlineReaderStorageKey(bookId));
-              } catch {
-                /* drop stale iframe snapshot */
-              }
-            }
-            continue;
-          }
+          if (!bookId || handled.has(bookId)) continue;
           const legacy = readLegacyLocalStorage(bookId);
           if (legacy && hasOfflineReaderChanges(legacy)) {
-            cache.set(bookId, normalizeOfflineReaderData({ ...legacy }));
-            schedulePersist(bookId, cache.get(bookId)!);
+            cache.set(bookId, legacy);
+            try {
+              await persistBeforeRemovingLegacy(bookId, legacy);
+            } catch { /* keep LS for retry */ }
+          } else {
+            removeLegacyLocalStorage(bookId);
           }
         }
       }
@@ -707,31 +745,8 @@ export function readOfflineReaderData(bookId: string): OfflineReaderData {
     const cached = cache.get(bookId)!;
     const legacy = readLegacyLocalStorage(bookId);
     if (legacy && hasOfflineReaderChanges(legacy)) {
-      if (!hasOfflineReaderChanges(cached)) {
-        const merged = normalizeOfflineReaderData({ ...cached, ...legacy });
-        cache.set(bookId, merged);
-        schedulePersist(bookId, merged);
-        return merged;
-      }
-      // Both have progress — prefer the newer position clock (iframe LS vs parent cache).
-      const legacyTs = parseSyncTs(legacy.positionChangedAt);
-      const cachedTs = parseSyncTs(cached.positionChangedAt);
-      if (legacyTs > cachedTs) {
-        const merged = normalizeOfflineReaderData({
-          ...cached,
-          ...positionFieldsFrom(legacy),
-          positionDirty: true,
-          bookmarks: legacy.bookmarksChangedAt ? legacy.bookmarks : cached.bookmarks,
-          annotations: legacy.annotationsChangedAt ? legacy.annotations : cached.annotations,
-          deletedBookmarkPositions: Array.isArray(legacy.deletedBookmarkPositions)
-            ? legacy.deletedBookmarkPositions
-            : cached.deletedBookmarkPositions,
-          deletedAnnotationCfis: Array.isArray(legacy.deletedAnnotationCfis)
-            ? legacy.deletedAnnotationCfis
-            : cached.deletedAnnotationCfis,
-          bookmarksChangedAt: legacy.bookmarksChangedAt ?? cached.bookmarksChangedAt,
-          annotationsChangedAt: legacy.annotationsChangedAt ?? cached.annotationsChangedAt,
-        });
+      const merged = mergeLegacyReaderData(cached, legacy);
+      if (merged !== cached) {
         cache.set(bookId, merged);
         schedulePersist(bookId, merged);
         return merged;

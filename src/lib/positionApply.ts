@@ -42,6 +42,7 @@ export function applyServerPositionToLocal(
     baseRevision: serverPos.revision,
     positionDirty: false,
     dismissedServerRevision: null,
+    dismissedServerSessionId: null,
     pendingCrossDevicePrompt: false,
     serverPositionUpdatedAt: serverPos.updatedAt || null,
     serverPositionProgress: progress,
