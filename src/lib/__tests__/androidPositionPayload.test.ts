@@ -86,6 +86,21 @@ describe('Android reader position payload', () => {
     expect(promptSource).toContain('pagehide');
   });
 
+
+  it('forwards the declined live-holder sessionId to the host so the same holder does not re-prompt', () => {
+    const bootstrapPath = fileURLToPath(
+      new URL('../../../public/inpx-reader/bootstrap.js', import.meta.url),
+    );
+    const source = readFileSync(bootstrapPath, 'utf8');
+    const start = source.indexOf('function notifyParentReaderSync');
+    const end = source.indexOf('let openSyncDone', start);
+    const payloadSource = source.slice(start, end);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
+    expect(payloadSource).toContain('dismissedServerSessionId');
+    expect(payloadSource).toMatch(/dismissedServerSessionId: store\.dismissedServerRevision != null/);
+  });
+
   it('forces every iframe store write to positionVersion 4', () => {
     const bootstrapPath = fileURLToPath(
       new URL('../../../public/inpx-reader/bootstrap.js', import.meta.url),

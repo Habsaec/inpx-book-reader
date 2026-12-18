@@ -57,6 +57,19 @@ const PERSONAL_LS_KEYS = [
   'inpx_home_layout',
 ];
 
+const LEGACY_READER_LS_PREFIX = 'inpx_offline_reader_';
+
+/** Transient iframe snapshots must not leak across accounts (reader_data itself is in the DB snapshot). */
+export function clearLegacyReaderLocalStorageSnapshots(): void {
+  if (typeof localStorage === 'undefined') return;
+  const keys: string[] = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key?.startsWith(LEGACY_READER_LS_PREFIX)) keys.push(key);
+  }
+  for (const key of keys) localStorage.removeItem(key);
+}
+
 interface StoredSnapshot extends PersonalDataSnapshot {
   localStorage?: Record<string, string>;
 }
@@ -185,6 +198,7 @@ async function swapPersonalData(fromOwner: string, toOwner: string): Promise<{ r
   // localStorage last and synchronously right before the reload: no timer of the old state runs in between.
   return {
     restoreLocalStorage: () => {
+      clearLegacyReaderLocalStorageSnapshots();
       for (const key of PERSONAL_LS_KEYS) localStorage.removeItem(key);
       for (const [key, value] of Object.entries(target?.localStorage ?? {})) {
         if (PERSONAL_LS_KEYS.includes(key)) localStorage.setItem(key, value);

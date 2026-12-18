@@ -359,6 +359,12 @@ function debugLog(hypothesisId, location, message, data) {
           dismissedServerRevision: Number.isInteger(Number(store.dismissedServerRevision))
             ? Number(store.dismissedServerRevision)
             : null,
+          /* The host binds a live cross-device decline to the holder session; without it the
+             same holder prompts again on its next revision. Only forward while the decline is
+             current, so an accepted push that clears it is not re-dismissed by a stale packet. */
+          dismissedServerSessionId: store.dismissedServerRevision != null
+            ? (typeof store.dismissedServerSessionId === 'string' ? store.dismissedServerSessionId : null)
+            : undefined,
         },
       }, '*');
     } catch {

@@ -258,10 +258,13 @@ async function migrateReaderDataFromLocalStorage(): Promise<void> {
   for (const key of keys) {
     const bookId = key.slice(READER_LS_PREFIX.length);
     const raw = localStorage.getItem(key);
-    if (bookId && raw) {
-      await upsertReaderData(bookId, raw);
-      localStorage.removeItem(key);
-    }
+    if (!bookId || !raw) continue;
+    /* An existing reader_data row may be newer (host bookmarks/annotations sync, position push,
+       delete panel writes) than a leftover iframe snapshot. Keep both sources for hydrate's
+       timestamp-aware merge instead of overwriting the DB row with the stale LS snapshot. */
+    if ((await getReaderDataJson(bookId)) != null) continue;
+    await upsertReaderData(bookId, raw);
+    localStorage.removeItem(key);
   }
 }
 

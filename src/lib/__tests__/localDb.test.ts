@@ -133,6 +133,44 @@ describe('localDb migration', () => {
     expect(restored.position).toBe('epubcfi(/6/8!)');
   });
 
+
+  it('keeps an existing newer reader_data row instead of overwriting it with a stale iframe localStorage snapshot', async () => {
+    const fresh = JSON.stringify({
+      position: 'epubcfi(/6/4)', progress: 20, fraction: 0.2, positionVersion: 4,
+      positionChangedAt: '2026-12-12T10:00:00.000Z',
+      bookmarks: [], annotations: [], deletedBookmarkPositions: ['epubcfi(/6/2)'], deletedAnnotationCfis: [],
+      bookmarksChangedAt: '2026-12-12T10:00:00.000Z', annotationsChangedAt: null,
+      serverBookmarkCount: 0, serverBookmarksRev: '2026-12-12T10:00:00.000Z',
+      serverRevision: 7, baseRevision: 7,
+    });
+    const stale = JSON.stringify({
+      position: 'epubcfi(/6/2)', progress: 10, fraction: 0.1, positionVersion: 4,
+      positionChangedAt: '2026-12-11T10:00:00.000Z',
+      bookmarks: [{ id: 5, position: 'epubcfi(/6/2)', title: 'Old bookmark' }], annotations: [],
+      deletedBookmarkPositions: [], deletedAnnotationCfis: [],
+      bookmarksChangedAt: '2026-12-11T10:00:00.000Z', annotationsChangedAt: null,
+      serverBookmarkCount: 1, serverBookmarksRev: '2026-12-11T10:00:00.000Z',
+      serverRevision: 6, baseRevision: 6,
+    });
+    const first = await import('../localDb');
+    await first.initLocalDb();
+    await first.upsertReaderData('book-1', fresh);
+    localStorage.setItem('inpx_offline_reader_book-1', stale);
+
+    // Simulate an app relaunch: module state resets, IndexedDB fallback data remains.
+    vi.resetModules();
+    const second = await import('../localDb');
+    await second.initLocalDb();
+    expect(await second.getReaderDataJson('book-1')).toBe(fresh);
+
+    const { __resetOfflineReaderCacheForTests, hydrateOfflineReaderStore, readOfflineReaderData } = await import('../offlineReaderStore');
+    __resetOfflineReaderCacheForTests();
+    await hydrateOfflineReaderStore();
+    const restored = readOfflineReaderData('book-1');
+    expect(restored.bookmarks).toEqual([]);
+    expect(restored.deletedBookmarkPositions).toContain('epubcfi(/6/2)');
+  });
+
   it('persistLibrarySnapshot deletes books removed from the snapshot', async () => {
     const { initLocalDb, persistLibrarySnapshot, getAllBooks, upsertBook } = await import('../localDb');
     await initLocalDb();
