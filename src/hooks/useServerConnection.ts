@@ -274,31 +274,45 @@ export function useServerConnection() {
     }
   }, [serverConfigReady]);
 
+  const isKnownServerTarget = React.useCallback((url: string): boolean => {
+    const target = normalizeBaseUrl(url);
+    if (!target) return false;
+    const known = knownServerUrlsRef.current;
+    if (known.has(target)) return true;
+    try {
+      const host = new URL(target).hostname;
+      for (const candidate of known) {
+        try { if (new URL(candidate).hostname === host) return true; } catch { /* ignore */ }
+      }
+    } catch { /* ignore */ }
+    return false;
+  }, []);
+
   const handleServerConfigChange = React.useCallback((updatedFields: Partial<ServerConfig>) => {
     const known = knownServerUrlsRef.current;
     const previous = serverConfigRef.current;
     const activeUrl = normalizeBaseUrl(previous.url);
-    // Only edits made while the URL is still the known server can update its identity set.
-    // During a draft switch (unknown URL) newly typed local/alternate values belong to the new
-    // server and must not be mixed into the old server's known set.
-    const canEditKnown = Boolean(activeUrl) && known.has(activeUrl);
+    // Edits while the URL is still the known server (or the URL field is blank after sign-out)
+    // can update its identity set. During a draft switch to an unknown host, newly typed
+    // local/alternate values belong to the new server and stay out of the old set.
+    const canEditKnown = !activeUrl || known.has(activeUrl);
+    const oldLocal = normalizeBaseUrl(previous.localUrl || '');
+    const oldAlternates = (previous.alternateUrls || []).map((url) => normalizeBaseUrl(url || '')).filter(Boolean);
     if (canEditKnown && updatedFields.localUrl !== undefined) {
-      const oldLocal = normalizeBaseUrl(previous.localUrl || '');
       const local = normalizeBaseUrl(updatedFields.localUrl || '');
-      if (oldLocal && oldLocal !== local && oldLocal !== activeUrl && oldLocal !== primaryServerUrlRef.current) known.delete(oldLocal);
+      if (oldLocal && oldLocal !== local && oldLocal !== activeUrl && oldLocal !== primaryServerUrlRef.current && !oldAlternates.includes(oldLocal)) known.delete(oldLocal);
       if (local) known.add(local);
     }
     if (canEditKnown && updatedFields.alternateUrls !== undefined) {
-      const oldAlternates = (previous.alternateUrls || []).map((url) => normalizeBaseUrl(url || '')).filter(Boolean);
       const nextAlternates = updatedFields.alternateUrls.map((url) => normalizeBaseUrl(url || '')).filter(Boolean);
       for (const old of oldAlternates) {
-        if (!nextAlternates.includes(old) && old !== activeUrl && old !== primaryServerUrlRef.current) known.delete(old);
+        if (!nextAlternates.includes(old) && old !== activeUrl && old !== primaryServerUrlRef.current && old !== oldLocal) known.delete(old);
       }
       for (const alternate of nextAlternates) known.add(alternate);
     }
     if (updatedFields.url !== undefined) {
       const nextUrl = normalizeBaseUrl(updatedFields.url);
-      explicitServerSwitchRef.current = Boolean(nextUrl) && known.size > 0 && !known.has(nextUrl);
+      explicitServerSwitchRef.current = Boolean(nextUrl) && known.size > 0 && !isKnownServerTarget(nextUrl);
     } else if (canEditKnown && (updatedFields.localUrl !== undefined || updatedFields.alternateUrls !== undefined)) {
       explicitServerSwitchRef.current = false;
     }
@@ -309,7 +323,6 @@ export function useServerConnection() {
         updatedFields.username !== undefined ||
         updatedFields.password !== undefined
       ) {
-        // Смена учётных данных → старый device token больше недействителен для логина.
         next.deviceToken = '';
         next.deviceTokenId = '';
         next.connectionStatus = 'disconnected';
@@ -317,7 +330,7 @@ export function useServerConnection() {
       }
       return next;
     });
-  }, []);
+  }, [isKnownServerTarget]);
 
   const handleTestConnection = React.useCallback(() => {
     const prev = serverConfigRef.current;
@@ -334,13 +347,13 @@ export function useServerConnection() {
     // A test of an address that belongs to another server must probe that address directly
     // (not the old LAN/alternate candidates); clear the old setup only after it succeeds.
     const targetUrl = normalizeBaseUrl(prev.url) || fallback;
-    explicitServerSwitchRef.current = knownServerUrlsRef.current.size > 0 && !knownServerUrlsRef.current.has(targetUrl);
+    explicitServerSwitchRef.current = knownServerUrlsRef.current.size > 0 && !isKnownServerTarget(targetUrl);
     setServerConfig((cur) => ({
       ...cur,
       url: normalizeBaseUrl(cur.url) || fallback,
       connectionStatus: 'testing',
     }));
-  }, []);
+  }, [isKnownServerTarget]);
 
   const tryAutoReconnect = React.useCallback(() => {
     const prev = serverConfigRef.current;
@@ -462,7 +475,7 @@ export function useServerConnection() {
   }) => {
     setConnectionError(null);
     explicitServerSwitchRef.current = knownServerUrlsRef.current.size > 0
-      && !knownServerUrlsRef.current.has(normalizeBaseUrl(result.url));
+      && !isKnownServerTarget(result.url);
     setServerConfig((prev) => ({
       ...prev,
       url: result.url,
@@ -472,7 +485,7 @@ export function useServerConnection() {
       deviceTokenId: result.deviceTokenId,
       connectionStatus: 'testing',
     }));
-  }, []);
+  }, [isKnownServerTarget]);
 
   const isVerifyingConnection = serverConfig.connectionStatus === 'testing';
 

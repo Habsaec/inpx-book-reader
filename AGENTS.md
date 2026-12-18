@@ -579,3 +579,6 @@ Round-79 review notes: `useServerConnection` also tracks `primaryServerUrlRef` (
 
 
 Round-80 review notes: known-server set is now the identity of the last successful connection only; local/alternate edits update it only while the current URL is still known (not during a draft switch to an unknown URL). After a successful non-explicit Connect the set is rebuilt from the live config (so URLs added while verification was in flight survive), and a fresh empty identity records the typed/snapshot URL as primary. Primary URLs are never pruned from known. `maybeSwitchServerUrl` clears explicitSwitch only when it picked an old identity URL. Earlier round-79 note about accumulating/pruning known URLs is superseded.
+
+
+Round-81 review notes: known-set pruning keeps a URL still present in the other slot and never removes primary; edits update known while the URL field is blank (sign-out flow); `isKnownServerTarget` treats a target as same-server when its hostname matches any known URL, so a fresh URL-less config with preconfigured LAN/alternate accepts its canonical URL/QR without clearing fields, while another host is still an explicit switch.
