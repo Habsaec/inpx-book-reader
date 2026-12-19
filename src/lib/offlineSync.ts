@@ -603,10 +603,8 @@ function keepInFlightCollectionEdits(
       : synced.deletedAnnotationCfis,
     bookmarksChangedAt: keepFreshBookmarks ? fresh.bookmarksChangedAt : synced.bookmarksChangedAt,
     annotationsChangedAt: keepFreshAnnotations ? fresh.annotationsChangedAt : synced.annotationsChangedAt,
-    bookmarksDirty: keepFreshBookmarks
-      || (Boolean(local.bookmarksDirty) && pushFailed.bookmarks),
-    annotationsDirty: keepFreshAnnotations
-      || (Boolean(local.annotationsDirty) && pushFailed.annotations),
+    bookmarksDirty: keepFreshBookmarks || pushFailed.bookmarks,
+    annotationsDirty: keepFreshAnnotations || pushFailed.annotations,
   };
 }
 
@@ -1069,7 +1067,17 @@ export async function syncOfflineReaderForBook(
   });
   const promptStateChangedInFlight =
     Boolean(local.pendingCrossDevicePrompt) !== Boolean(fresh.pendingCrossDevicePrompt)
-    || (local.crossDeviceResolvedAt ?? null) !== (fresh.crossDeviceResolvedAt ?? null);
+    || (local.crossDeviceResolvedAt ?? null) !== (fresh.crossDeviceResolvedAt ?? null)
+    || (
+      Boolean(local.pendingCrossDevicePrompt)
+      && Boolean(fresh.pendingCrossDevicePrompt)
+      && (
+        (local.serverRevision ?? 0) !== (fresh.serverRevision ?? 0)
+        || (local.serverPosition ?? null) !== (fresh.serverPosition ?? null)
+        || (local.serverPositionUpdatedAt ?? null) !== (fresh.serverPositionUpdatedAt ?? null)
+        || (local.serverSessionId ?? null) !== (fresh.serverSessionId ?? null)
+      )
+    );
   if (promptStateChangedInFlight) {
     /* The user accepted/declined the live prompt (or a new prompt arrived) after this sync
        captured `local`. That in-reader resolution is newer than the deferred snapshot we

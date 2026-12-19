@@ -231,6 +231,35 @@ describe('backgroundSync', () => {
     expect(r2.ok).toBe(true);
   });
 
+  it('coalesces rapid debounced requests into one rerun without re-queueing an already consumed request', async () => {
+    const { fetchReaderSyncIndex } = await import('../inpxClient');
+    let t = 1_000_000;
+    resetBackgroundSyncForTests({ now: () => t, minGapMs: 40 });
+    const first = await requestBackgroundSync({
+      reason: 'online',
+      bookIds: [],
+      serverConfig: config,
+    });
+    expect(first.ok).toBe(true);
+    expect(fetchReaderSyncIndex).toHaveBeenCalledTimes(1);
+
+    t += 10;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    vi.mocked(fetchReaderSyncIndex).mockImplementationOnce(async () => {
+      await gate;
+      return { activity: null, books: [] };
+    });
+    const p2 = requestBackgroundSync({ reason: 'resume', bookIds: [], serverConfig: config });
+    t += 1;
+    const p3 = requestBackgroundSync({ reason: 'resume', bookIds: [], serverConfig: config });
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(getBackgroundSyncStatus().running).toBe(true);
+    release();
+    await Promise.all([p2, p3]);
+    expect(fetchReaderSyncIndex).toHaveBeenCalledTimes(2);
+  });
+
   it('maps ids the server does not know and re-reads the index for them', async () => {
     const { fetchReaderSyncIndex } = await import('../inpxClient');
     const { resolveUnknownServerBooks } = await import('../serverBookAliases');
@@ -264,4 +293,3 @@ describe('backgroundSync', () => {
     expect(getBackgroundSyncStatus().backoffUntil).toBeGreaterThan(0);
   });
 });
-

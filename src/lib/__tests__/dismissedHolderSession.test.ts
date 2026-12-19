@@ -9,7 +9,10 @@ import {
 } from '../offlineReaderStore';
 import { applyServerPositionToLocal } from '../positionApply';
 import { shouldPromptLiveCrossDevice } from '../../../public/inpx-reader/reader-shared/position-revision.js';
-import { acceptPendingPositionRevision } from '../../../public/inpx-reader/reader-shared/pending-position-revision.js';
+import {
+  acceptPendingPositionRevision,
+  declinePendingPositionRevision,
+} from '../../../public/inpx-reader/reader-shared/pending-position-revision.js';
 
 const lsStore = new Map<string, string>();
 const lsKeys: string[] = [];
@@ -142,5 +145,45 @@ describe('dismissed live holder session', () => {
       fraction: 0.85,
       updatedAt: '2026-12-19T11:00:00.000Z',
     })).toBe(true);
+  });
+
+  it('declining a pending live prompt keeps its dismissed holder/revision and does not count as an accepted pull', () => {
+    const bookId = 'holder-session-decline-q';
+    writeOfflineReaderData(bookId, {
+      ...baseLocal as OfflineReaderData,
+      serverRevision: 7,
+      baseRevision: 5,
+      positionDirty: false,
+      pendingCrossDevicePrompt: true,
+      serverSessionId: 'phone-Q',
+      serverPosition: 'epubcfi(/6/20)',
+      serverPositionUpdatedAt: '2026-12-19T10:00:00.000Z',
+      serverPositionProgress: 70,
+      serverPositionFraction: 0.7,
+      dismissedServerRevision: null,
+      dismissedServerSessionId: null,
+      position: 'epubcfi(/6/4)',
+      progress: 20,
+      fraction: 0.2,
+    });
+    const declined = declinePendingPositionRevision({
+      ...readOfflineReaderData(bookId),
+      pendingCrossDevicePrompt: false,
+      crossDeviceResolvedAt: '2026-12-19T10:00:00.000Z',
+    }) as OfflineReaderData;
+    applyIframeReaderStore(bookId, declined);
+
+    const after = readOfflineReaderData(bookId);
+    expect(after.pendingCrossDevicePrompt).toBe(false);
+    expect(after.dismissedServerRevision).toBe(7);
+    expect(after.dismissedServerSessionId).toBe('phone-Q');
+    expect(shouldPromptLiveCrossDevice('tablet-session', after, {
+      revision: 8,
+      sessionId: 'phone-Q',
+      position: 'epubcfi(/6/30)',
+      progress: 85,
+      fraction: 0.85,
+      updatedAt: '2026-12-19T11:00:00.000Z',
+    })).toBe(false);
   });
 });

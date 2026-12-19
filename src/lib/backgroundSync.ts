@@ -386,8 +386,9 @@ export async function requestBackgroundSync(
     const wait = minGapMs - (now - lastStartedAt);
     await new Promise((r) => setTimeout(r, Math.max(0, wait)));
     if (running) {
-      // Keep this waiter in the coalesce bag — another cycle may have started during the gap.
-      pendingRerun = pendingRerun ? mergeRequests(pendingRerun, req) : req;
+      // Our request was already merged into pendingRerun before the wait; the cycle that
+      // started during the gap consumed that whole bag. Re-adding it here would run a
+      // duplicate full cycle after the current one finishes.
       return {
         ok: true,
         skipped: true,

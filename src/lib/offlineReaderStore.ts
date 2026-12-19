@@ -346,10 +346,21 @@ function isAcceptedCrossDevicePull(
   prev: OfflineReaderData,
   payload: Partial<OfflineReaderData>,
 ): boolean {
+  const dismissedRevision = payload.dismissedServerRevision == null
+    ? null
+    : Number(payload.dismissedServerRevision);
+  const dismissedHolder = payload.dismissedServerSessionId == null
+    ? ''
+    : String(payload.dismissedServerSessionId);
+  /* A decline also clears pendingCrossDevicePrompt and positionDirty and sets resolvedAt;
+     it is distinguished by the non-zero dismissed revision / holder it records. */
+  const explicitlyDismissed = (dismissedRevision != null && Number.isFinite(dismissedRevision) && dismissedRevision > 0)
+    || Boolean(dismissedHolder);
   return Boolean(prev.pendingCrossDevicePrompt)
     && payload.pendingCrossDevicePrompt === false
     && Boolean(payload.crossDeviceResolvedAt)
-    && payload.positionDirty === false;
+    && payload.positionDirty === false
+    && !explicitlyDismissed;
 }
 
 function pickBestPositionFields(

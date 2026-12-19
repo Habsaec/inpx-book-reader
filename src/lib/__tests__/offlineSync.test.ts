@@ -43,7 +43,7 @@ import {
   saveReadingPosition,
 } from '../inpxClient';
 import type { ReaderBookSyncMeta, ServerReadingPosition } from '../inpxClient';
-import { syncOfflineReaderForBook } from '../offlineSync';
+import { syncOfflineReaderForBook, writeServerSnapshotForDeferredPrompt } from '../offlineSync';
 import { applyServerPositionToLocal } from '../positionApply';
 import { bookHasPendingSync } from '../syncStats';
 import type { ServerConfig } from '../../types';
@@ -840,5 +840,125 @@ describe('offline reader review regressions', () => {
     expect(after.baseRevision).toBe(7);
     expect(after.serverRevision).toBe(7);
     expect(after.dismissedServerRevision).toBeNull();
+  });
+
+  it('marks a failed bookmark title patch dirty so the next full sync retries it', async () => {
+    const bookId = 'failed-bookmark-title-retry';
+    const changedAt = '2026-12-19T01:00:00.000Z';
+    const serverRev = '2026-12-19T00:00:00.000Z';
+    writeOfflineReaderData(bookId, localBase({
+      bookmarks: [{ id: 5, position: 'epubcfi(/6/2)', title: 'Local Rename' }],
+      bookmarksChangedAt: changedAt,
+      serverBookmarksRev: serverRev,
+      serverBookmarkCount: 1,
+    }));
+    vi.mocked(fetchReaderBookSyncMeta).mockResolvedValue(syncedMeta({
+      bookmarksRev: serverRev,
+      bookmarkCount: 1,
+    }));
+    vi.mocked(fetchReaderBookmarks).mockResolvedValue([
+      { id: 5, position: 'epubcfi(/6/2)', title: 'Old server title' },
+    ]);
+    vi.mocked(patchReaderBookmarkApi).mockRejectedValueOnce(new Error('HTTP 500')).mockResolvedValue(undefined);
+
+    await syncOfflineReaderForBook(config, bookId);
+    const afterFailure = readOfflineReaderData(bookId);
+    expect(afterFailure.bookmarks[0]?.title).toBe('Local Rename');
+    expect(afterFailure.bookmarksDirty).toBe(true);
+    expect(bookHasPendingSync(bookId)).toBe(true);
+
+    await syncOfflineReaderForBook(config, bookId);
+    expect(patchReaderBookmarkApi).toHaveBeenCalledTimes(2);
+    expect(readOfflineReaderData(bookId).bookmarksDirty).toBe(false);
+  });
+
+  it('marks a failed annotation note/color patch dirty so the next full sync retries it', async () => {
+    const bookId = 'failed-annotation-note-retry';
+    const changedAt = '2026-12-19T01:00:00.000Z';
+    const serverRev = '2026-12-19T00:00:00.000Z';
+    writeOfflineReaderData(bookId, localBase({
+      bookmarks: [],
+      annotations: [{ id: 8, cfi: 'epubcfi(/6/3)', text: 'Quote', note: 'Local note', color: 'yellow' }],
+      annotationsChangedAt: changedAt,
+      serverAnnotationsRev: serverRev,
+      serverAnnotationCount: 1,
+    }));
+    vi.mocked(fetchReaderBookSyncMeta).mockResolvedValue(syncedMeta({
+      bookmarksRev: '1970-01-01T00:00:00.000Z',
+      bookmarkCount: 0,
+      annotationsRev: serverRev,
+      annotationCount: 1,
+    }));
+    vi.mocked(fetchReaderAnnotations).mockResolvedValue([
+      { id: 8, cfi: 'epubcfi(/6/3)', text: 'Quote', note: 'Old server note', color: 'yellow' },
+    ]);
+    vi.mocked(patchReaderAnnotationApi).mockRejectedValueOnce(new Error('HTTP 500')).mockResolvedValue(undefined);
+
+    await syncOfflineReaderForBook(config, bookId);
+    const afterFailure = readOfflineReaderData(bookId);
+    expect(afterFailure.annotations[0]?.note).toBe('Local note');
+    expect(afterFailure.annotationsDirty).toBe(true);
+    expect(bookHasPendingSync(bookId)).toBe(true);
+
+    await syncOfflineReaderForBook(config, bookId);
+    expect(patchReaderAnnotationApi).toHaveBeenCalledTimes(2);
+    expect(readOfflineReaderData(bookId).annotationsDirty).toBe(false);
+  });
+
+  it('does not overwrite a newer pending prompt snapshot with the older one fetched by an in-flight sync', async () => {
+    const bookId = 'prompt-snapshot-refresh-race';
+    const p3 = serverPos({
+      revision: 3, position: 'epubcfi(/6/6)', progress: 30, fraction: 0.3,
+      updatedAt: '2026-12-19T00:30:00.000Z', sessionId: 'phone-3',
+    });
+    const p4 = serverPos({
+      revision: 4, position: 'epubcfi(/6/8)', progress: 40, fraction: 0.4,
+      updatedAt: '2026-12-19T00:40:00.000Z', sessionId: 'phone-4',
+    });
+    const p5 = serverPos({
+      revision: 5, position: 'epubcfi(/6/10)', progress: 50, fraction: 0.5,
+      updatedAt: '2026-12-19T00:50:00.000Z', sessionId: 'phone-5',
+    });
+    writeOfflineReaderData(bookId, localBase({
+      serverRevision: 3,
+      baseRevision: 2,
+      positionDirty: false,
+      pendingCrossDevicePrompt: true,
+      serverPosition: p3.position,
+      serverPositionUpdatedAt: p3.updatedAt,
+      serverPositionProgress: p3.progress,
+      serverPositionFraction: p3.fraction,
+      serverSessionId: p3.sessionId,
+      bookmarks: [],
+      bookmarksChangedAt: null,
+      serverBookmarksRev: '1970-01-01T00:00:00.000Z',
+      serverBookmarkCount: 0,
+    }));
+    vi.mocked(fetchReaderBookSyncMeta).mockResolvedValue(syncedMeta({
+      bookmarksRev: '1970-01-01T00:00:00.000Z',
+      annotationsRev: '1970-01-01T00:00:00.000Z',
+      bookmarkCount: 0,
+      annotationCount: 0,
+      positionUpdatedAt: p4.updatedAt,
+      positionRevision: 4,
+    }));
+    vi.mocked(fetchReadingPosition).mockResolvedValue(p4);
+    vi.mocked(fetchReaderAnnotations).mockResolvedValue([]);
+    let first = true;
+    vi.mocked(fetchReaderBookmarks).mockImplementation(async () => {
+      if (first) {
+        first = false;
+        const current = readOfflineReaderData(bookId);
+        // Opening the reader while the sync awaits collections observes and stores revision 5.
+        writeOfflineReaderData(bookId, writeServerSnapshotForDeferredPrompt(current, p5));
+      }
+      return [];
+    });
+
+    await syncOfflineReaderForBook(config, bookId);
+    const after = readOfflineReaderData(bookId);
+    expect(after.serverRevision).toBe(5);
+    expect(after.serverPosition).toBe(p5.position);
+    expect(after.serverPositionUpdatedAt).toBe(p5.updatedAt);
   });
 });
