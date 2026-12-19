@@ -157,6 +157,7 @@ export const ru = {
   'app.couldNotChangeTheCollection': 'Не удалось изменить подборку на сервере',
   'app.addedToTheShelf': 'Добавлено на полку',
   'app.couldNotOpenTheNext': 'Не удалось открыть следующую книгу серии',
+  'app.openingNextBook': 'Открытие следующей книги…',
   'app.versionVIsAvailable': 'Доступна версия v{{latestVersion}}',
   'app.update': 'Обновить',
 
@@ -360,6 +361,13 @@ export const ru = {
 
   'catalogPagination.previousPage': 'Предыдущая страница',
   'catalogPagination.nextPage': 'Следующая страница',
+  'catalogPagination.count.one': '{{n}} страница',
+  'catalogPagination.count.few': '{{n}} страницы',
+  'catalogPagination.count.many': '{{n}} страниц',
+  'catalogPagination.jump': 'Перейти к странице',
+  'catalogPagination.first': 'Первая страница',
+  'catalogPagination.last': 'Последняя страница',
+  'catalogPagination.page': 'Введите номер страницы от 1 до {{total}}',
 
   'catalogSearchHeader.searchSection': 'Раздел поиска',
   'catalogSearchHeader.byCount': 'По количеству',

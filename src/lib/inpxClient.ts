@@ -892,6 +892,22 @@ export async function reportReadingTimeApi(
   }
 }
 
+/** Per-book reading time in seconds (`GET /api/books/:id/reading-time`; returns `null` on 404/error). */
+export async function fetchBookReadingTimeApi(
+  config: ServerConfig,
+  bookId: string,
+): Promise<number | null> {
+  if (!config?.url || !bookId) return null;
+  try {
+    const data = await apiJson<{ totalSeconds?: number }>(config, apiBookPath(bookId, 'reading-time'));
+    const sec = Math.floor(Number(data?.totalSeconds) || 0);
+    return sec >= 0 ? sec : null;
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return null;
+    return null;
+  }
+}
+
 /** Personal rating 1–5, 0 = none; `null` when the server has no rating API yet. */
 export async function fetchBookRating(config: ServerConfig, bookId: string): Promise<number | null> {
   try {

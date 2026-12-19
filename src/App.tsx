@@ -8,6 +8,7 @@
  */
 
 import React from 'react';
+import { Loader2 } from 'lucide-react';
 import MobileFrame from './components/MobileFrame';
 import ProfileScreen from './components/ProfileScreen';
 import HomeTab from './components/HomeTab';
@@ -1243,11 +1244,22 @@ export default function App() {
     }
   }, [closeReader, downloadedBooksWithFile, inpxServer.readIds, isOnline, requestSyncAfterClose, serverConfig, setClosingBookId]);
 
+  const [openingNextBook, setOpeningNextBook] = React.useState<{ title: string } | null>(null);
+
   const handleNextSeriesContinue = React.useCallback(
     (book: Book) => {
-      void handleContinueBook(book);
+      void (async () => {
+        setOpeningNextBook({ title: book.title || '' });
+        try {
+          await handleContinueBook(book);
+        } catch {
+          snackbar.show(t('app.couldNotOpenTheNext'), undefined, 'error');
+        } finally {
+          setOpeningNextBook(null);
+        }
+      })();
     },
-    [handleContinueBook],
+    [handleContinueBook, snackbar],
   );
 
   React.useEffect(() => {
@@ -1585,6 +1597,7 @@ export default function App() {
       const next = readerNextBookRef.current;
       if (!next || next.id !== bookId) return;
       void (async () => {
+        setOpeningNextBook({ title: next.title || '' });
         try {
           const closingId = activeReaderRef.current?.bookId;
           // Cancel close-path NextInSeriesSheet — we already know the target volume.
@@ -1595,10 +1608,12 @@ export default function App() {
           await handleContinueBook(next);
         } catch {
           snackbar.show(t('app.couldNotOpenTheNext'), undefined, 'error');
+        } finally {
+          setOpeningNextBook(null);
         }
       })();
     },
-    [handleCloseReader, handleContinueBook],
+    [handleCloseReader, handleContinueBook, snackbar],
   );
 
   const completeOnboarding = React.useCallback(() => {
@@ -1964,6 +1979,20 @@ export default function App() {
           />
         </AppShell>
         </div>
+
+        {openingNextBook && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={`fixed inset-0 z-[250] flex flex-col items-center justify-center gap-3 px-6 text-center ${theme.bg} ${theme.text}`}
+          >
+            <Loader2 className={`w-8 h-8 animate-spin ${theme.accentText}`} aria-hidden />
+            <p className="text-sm font-medium opacity-80">{t('app.openingNextBook')}</p>
+            {openingNextBook.title && (
+              <p className="text-base font-semibold max-w-xs line-clamp-2">{openingNextBook.title}</p>
+            )}
+          </div>
+        )}
 
         {activeReader && resolvedReaderFile ? (
           <div className="fixed inset-0 z-[200] flex flex-col min-h-0">

@@ -2326,6 +2326,19 @@ html[data-eink="1"] body.chrome-hidden .reader-chrome{display:none}
   border:1px solid var(--r-border,rgba(128,128,128,.2));
   background:rgba(128,128,128,.06);
 }
+.finish-stats{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(84px,1fr));gap:8px;
+  margin-bottom:14px;
+}
+.finish-stats[hidden]{display:none}
+.finish-stat-item{
+  padding:8px 10px;border-radius:10px;text-align:center;
+  border:1px solid var(--r-border,rgba(128,128,128,.18));
+  background:rgba(128,128,128,.06);
+}
+.finish-stat-val{font-size:15px;font-weight:700;line-height:1.25}
+.finish-stat-label{font-size:11px;color:var(--r-muted,#6e7781);margin-top:2px;line-height:1.2}
+html[data-eink="1"] .finish-stat-item{background:transparent;border:1px solid var(--r-fg,#000)}
 .finish-rate-label{font-size:12px;font-weight:600;color:var(--r-muted,#6e7781);margin-bottom:8px;text-align:center}
 .finish-stars{display:flex;align-items:center;justify-content:center;gap:6px}
 .finish-star{
@@ -2356,6 +2369,28 @@ html[data-eink="1"] .finish-backdrop{background:transparent}
 html[data-eink="1"] .finish-card{box-shadow:none;border:2px solid var(--r-fg,#000)}
 html[data-eink="1"] .finish-star.is-active{color:var(--r-fg,#000)}
 html[data-eink="1"] .finish-btn-primary{background:var(--r-fg,#000);color:var(--r-bg,#fff)}
+
+/* End-of-book affordance pill on the last page */
+.finish-hint{
+  position:fixed;left:50%;transform:translateX(-50%);
+  bottom:calc(env(safe-area-inset-bottom,0px) + 16px);
+  z-index:45;
+  display:inline-flex;align-items:center;gap:6px;
+  max-width:min(calc(100vw - 32px),360px);
+  padding:8px 14px;border-radius:999px;
+  font:600 13px/1.25 system-ui,-apple-system,sans-serif;
+  color:var(--r-fg,#1f2328);
+  background:var(--r-chrome,var(--r-bg,#fff));
+  border:1px solid var(--r-border,rgba(128,128,128,.28));
+  box-shadow:0 4px 16px rgba(0,0,0,.14);
+  cursor:pointer;touch-action:manipulation;
+}
+.finish-hint[hidden]{display:none}
+body:not(.chrome-hidden) .finish-hint{display:none}
+html.status-strip-on .finish-hint{bottom:calc(env(safe-area-inset-bottom,0px) + 34px)}
+.finish-hint-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.finish-hint-arrow{flex-shrink:0;font-size:14px;line-height:1}
+html[data-eink="1"] .finish-hint{box-shadow:none;border:2px solid var(--r-fg,#000)}
 
 /* Word lookup and spoiler-safe previous mentions, shared with Android. */
 .reader-lookup{box-sizing:border-box;width:min(520px,calc(100vw - 32px));max-height:80dvh;padding:20px;border:1px solid var(--r-border);border-radius:12px;background:var(--r-bg);color:var(--r-fg);font:16px/1.5 system-ui,sans-serif;overflow:auto}

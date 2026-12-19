@@ -1185,6 +1185,8 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     syncStatusStrip();
   }
 
+  let lastBookTotalPages = 0;
+
   function updateBookPageDisplay(loc) {
     if (!bookPagesEl || !bookPageLeft || !bookPageRight) return;
     if (!view || view.isFixedLayout) {
@@ -1276,6 +1278,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     bookPagesEl.classList.remove('is-hidden');
     const rtl = view.language?.direction === 'rtl';
     const dual = layoutMode() === 'dual';
+    lastBookTotalPages = dual ? Math.max(1, totalScreens * 2) : totalScreens;
 
     let leftText;
     let rightText;
@@ -1363,6 +1366,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     applyShellBackground();
     // The finish page copies effective colors inline: keep an open overlay in sync with the theme.
     if (isFinishPageOpen()) applyFinishPageTheme();
+    applyFinishHintTheme();
     saveSettings();
     if (view?.renderer) {
       if (typeof view.renderer.rememberSectionFrac === 'function') {
@@ -5469,6 +5473,64 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
   function closeFinishPage() {
     const overlay = $('finish-overlay');
     if (overlay) overlay.hidden = true;
+    syncFinishHint();
+  }
+
+  function ensureFinishHint() {
+    let hint = $('finish-hint');
+    if (hint) return hint;
+    hint = document.createElement('button');
+    hint.type = 'button';
+    hint.id = 'finish-hint';
+    hint.className = 'finish-hint';
+    hint.hidden = true;
+    const textSpan = document.createElement('span');
+    textSpan.className = 'finish-hint-text';
+    const arrowSpan = document.createElement('span');
+    arrowSpan.className = 'finish-hint-arrow';
+    arrowSpan.setAttribute('aria-hidden', 'true');
+    hint.append(textSpan, arrowSpan);
+    hint.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openFinishPage();
+    });
+    document.body.appendChild(hint);
+    return hint;
+  }
+
+  function applyFinishHintTheme() {
+    const hint = $('finish-hint');
+    if (!hint) return;
+    const bg = getEffectiveBgColor();
+    const fg = getEffectiveTextColor();
+    const hasImg = Boolean(getEffectiveBgImage());
+    hint.style.background = hasImg ? hexToRgba(bg, 0.92) : bg;
+    hint.style.color = fg;
+    hint.style.borderColor = isAppEinkMode() || S.theme === 'eink' ? '' : hexToRgba(fg, 0.24);
+  }
+
+  function syncFinishHint() {
+    const show = Boolean(view?.renderer?.atEnd) && !isFinishPageOpen();
+    const existing = $('finish-hint');
+    if (!show) {
+      if (existing) existing.hidden = true;
+      return;
+    }
+    const hint = existing || ensureFinishHint();
+    const meta = window.__READER_NEXT_SERIES;
+    const label = meta?.bookId
+      ? (meta.title ? rt('app.nextInSeriesPrefix') + meta.title : rt('app.nextInSeries'))
+      : rt('app.finishHint');
+    const rtl = view?.book?.dir === 'rtl';
+    hint.dir = rtl ? 'rtl' : 'ltr';
+    hint.setAttribute('aria-label', meta?.bookId ? label : rt('app.finishHintAria'));
+    const textEl = hint.querySelector('.finish-hint-text');
+    const arrowEl = hint.querySelector('.finish-hint-arrow');
+    if (textEl) textEl.textContent = label;
+    if (arrowEl) arrowEl.textContent = rtl ? '←' : '→';
+    applyFinishHintTheme();
+    hint.hidden = false;
   }
 
   function renderFinishStars(rating) {
@@ -5574,6 +5636,59 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     }
   }
 
+  function formatFinishReadingTime(totalSec) {
+    const sec = Math.floor(Number(totalSec) || 0);
+    if (sec < 60) return '';
+    const totalMin = Math.round(sec / 60);
+    const h = Math.floor(totalMin / 60);
+    const m = totalMin % 60;
+    const hr = rt('app.finishStatHourShort');
+    const min = rt('app.finishStatMinShort');
+    if (h > 0 && m > 0) return `${h} ${hr} ${m} ${min}`;
+    if (h > 0) return `${h} ${hr}`;
+    return `${m} ${min}`;
+  }
+
+  function renderFinishStats(readingSeconds) {
+    const card = $('finish-overlay')?.querySelector('.finish-card');
+    if (!card) return;
+    let statsEl = $('finish-stats');
+    if (!statsEl) {
+      statsEl = document.createElement('div');
+      statsEl.id = 'finish-stats';
+      statsEl.className = 'finish-stats';
+      const rateSec = $('finish-rate-section');
+      if (rateSec && rateSec.parentNode === card) card.insertBefore(statsEl, rateSec);
+      else card.appendChild(statsEl);
+    }
+    const items = [];
+    const timeStr = formatFinishReadingTime(readingSeconds);
+    if (timeStr) items.push({ val: timeStr, label: rt('app.finishStatTime') });
+    if (lastBookTotalPages > 0) items.push({ val: String(lastBookTotalPages), label: rt('app.finishStatPages') });
+    if (tocData.length > 0) items.push({ val: String(tocData.length), label: rt('app.finishStatChapters') });
+    if (bookmarksData.length > 0) items.push({ val: String(bookmarksData.length), label: rt('app.finishStatBookmarks') });
+    if (annotationsData.length > 0) items.push({ val: String(annotationsData.length), label: rt('app.finishStatNotes') });
+    if (!items.length) {
+      statsEl.hidden = true;
+      statsEl.textContent = '';
+      return;
+    }
+    statsEl.textContent = '';
+    for (const item of items) {
+      const box = document.createElement('div');
+      box.className = 'finish-stat-item';
+      const valEl = document.createElement('div');
+      valEl.className = 'finish-stat-val';
+      valEl.textContent = item.val;
+      const lblEl = document.createElement('div');
+      lblEl.className = 'finish-stat-label';
+      lblEl.textContent = item.label;
+      box.append(valEl, lblEl);
+      statsEl.appendChild(box);
+    }
+    statsEl.hidden = false;
+  }
+
   function openFinishPage() {
     const overlay = $('finish-overlay');
     if (!overlay) return;
@@ -5581,9 +5696,12 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     applyFinishPageTheme();
     const titleEl = $('finish-dialog-title');
     if (titleEl) titleEl.textContent = bootTitle || view?.book?.metadata?.title || '';
+    renderFinishStats(0);
     syncFinishNextBlock();
     overlay.hidden = false;
+    syncFinishHint();
     try { window.parent?.postMessage({ type: 'inpx-reader-rating-get' }, '*'); } catch { /* ignore */ }
+    try { window.parent?.postMessage({ type: 'inpx-reader-finish-stats-get' }, '*'); } catch { /* ignore */ }
   }
 
   function goNextPage() {
@@ -5625,6 +5743,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
       ? { bookId: String(meta.bookId), title: String(meta.title || '') }
       : null;
     syncFinishNextBlock();
+    syncFinishHint();
     const nextBtn = $('btn-next-series');
     if (!nextBtn) return;
     if (window.__READER_NEXT_SERIES?.bookId) {
@@ -5657,6 +5776,10 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     }
     if (e.data?.type === 'inpx-reader-rating-state') {
       applyFinishRatingState(e.data.rating, Boolean(e.data.saved));
+      return;
+    }
+    if (e.data?.type === 'inpx-reader-finish-stats-state') {
+      renderFinishStats(e.data.readingSeconds);
       return;
     }
     if (e.data?.type === 'reader-volume-key') {
@@ -8135,6 +8258,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
           setProgressFromFraction(payload.fraction, loc.tocItem ?? detail.tocItem);
         }
         updateBookPageDisplay(loc);
+        syncFinishHint();
         if (document.documentElement.dataset.inpxApp === '1') {
           const tocItem = loc.tocItem ?? detail.tocItem;
           let chapterTitle = '';

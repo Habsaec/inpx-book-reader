@@ -163,6 +163,7 @@ export const en: Record<EnKey, string> = {
   'app.couldNotChangeTheCollection': 'Could not change the collection on the server',
   'app.addedToTheShelf': 'Added to the shelf',
   'app.couldNotOpenTheNext': 'Could not open the next book of the series',
+  'app.openingNextBook': 'Opening next book…',
   'app.versionVIsAvailable': 'Version v{{latestVersion}} is available',
   'app.update': 'Update',
 
@@ -366,6 +367,12 @@ export const en: Record<EnKey, string> = {
 
   'catalogPagination.previousPage': 'Previous page',
   'catalogPagination.nextPage': 'Next page',
+  'catalogPagination.count.one': '{{n}} page',
+  'catalogPagination.count.other': '{{n}} pages',
+  'catalogPagination.jump': 'Go to page',
+  'catalogPagination.first': 'First page',
+  'catalogPagination.last': 'Last page',
+  'catalogPagination.page': 'Enter a page number from 1 to {{total}}',
 
   'catalogSearchHeader.searchSection': 'Search section',
   'catalogSearchHeader.byCount': 'By count',

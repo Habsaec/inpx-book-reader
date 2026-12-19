@@ -39,7 +39,7 @@ import {
 } from '../lib/openBookPositionSync';
 import { useDialog } from '../ui/Dialog';
 import { App as CapApp } from '@capacitor/app';
-import { fetchBookRating, fetchReaderDictionary, isUnreachableServerError, reportReadingTimeApi, setBookRatingApi } from '../lib/inpxClient';
+import { fetchBookRating, fetchBookReadingTimeApi, fetchReaderDictionary, isUnreachableServerError, reportReadingTimeApi, setBookRatingApi } from '../lib/inpxClient';
 import type { ReaderFontFamily } from './reader/readerTypes';
 import type { ServerConfig } from '../types';
 import { t, getLocale } from '../i18n';
@@ -148,19 +148,24 @@ export default function FoliateReader({
   const iframeRef = React.useRef<HTMLIFrameElement>(null);
   const positionSessionIdRef = React.useRef(createPositionSessionId());
   const positionPromptRef = React.useRef<string | null>(null);
+  const sessionReadingSecondsRef = React.useRef(0);
 
   // Active reading time heartbeat (60s intervals while visible; flushes >= 15s on pause/close).
+  // Tracks session seconds even when offline so the finish-card summary has a local fallback.
   React.useEffect(() => {
-    if (offline || !serverConfig?.url || !bookId) return;
+    if (!bookId) return;
+    sessionReadingSecondsRef.current = 0;
     let pendingSec = 0;
     let lastActivity = Date.now();
     let appActive = true;
+    const canReport = !offline && Boolean(serverConfig?.url);
     const onActivity = (event: MessageEvent) => {
       if (event.source === iframeRef.current?.contentWindow && event.data?.type === 'inpx-reader-activity') {
         lastActivity = Date.now();
       }
     };
     const flush = (minSec: number) => {
+      if (!canReport || !serverConfig) return;
       if (pendingSec < minSec) return;
       const sec = Math.min(1800, Math.floor(pendingSec));
       pendingSec = 0;
@@ -168,8 +173,11 @@ export default function FoliateReader({
     };
     const timer = window.setInterval(() => {
       if (!appActive || document.visibilityState !== 'visible' || Date.now() - lastActivity >= 120_000) return;
-      pendingSec += 15;
-      if (pendingSec >= 60) flush(60);
+      sessionReadingSecondsRef.current += 15;
+      if (canReport) {
+        pendingSec += 15;
+        if (pendingSec >= 60) flush(60);
+      }
     }, 15_000);
     const onVis = () => {
       if (document.visibilityState === 'hidden') flush(15);
@@ -1004,6 +1012,34 @@ export default function FoliateReader({
         } else {
           reply({ error: 'UNAVAILABLE' });
         }
+        return;
+      }
+
+      if (
+        event.data?.type === 'inpx-reader-finish-stats-get'
+        && isTrustedReaderMessage(event)
+      ) {
+        const win = iframeRef.current?.contentWindow;
+        if (!win) return;
+        const localSec = sessionReadingSecondsRef.current;
+        if (offline || !serverConfig?.url || !bookId) {
+          win.postMessage({ type: 'inpx-reader-finish-stats-state', readingSeconds: localSec }, '*');
+          return;
+        }
+        void fetchBookReadingTimeApi(serverConfig, bookId)
+          .then((serverSec) => {
+            const total = Math.max(serverSec ?? 0, sessionReadingSecondsRef.current);
+            iframeRef.current?.contentWindow?.postMessage(
+              { type: 'inpx-reader-finish-stats-state', readingSeconds: total },
+              '*',
+            );
+          })
+          .catch(() => {
+            iframeRef.current?.contentWindow?.postMessage(
+              { type: 'inpx-reader-finish-stats-state', readingSeconds: sessionReadingSecondsRef.current },
+              '*',
+            );
+          });
         return;
       }
 
