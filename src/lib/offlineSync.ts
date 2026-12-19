@@ -1067,6 +1067,24 @@ export async function syncOfflineReaderForBook(
     bookmarks: bookmarksPushFailed,
     annotations: annotationsPushFailed,
   });
+  const promptStateChangedInFlight =
+    Boolean(local.pendingCrossDevicePrompt) !== Boolean(fresh.pendingCrossDevicePrompt)
+    || (local.crossDeviceResolvedAt ?? null) !== (fresh.crossDeviceResolvedAt ?? null);
+  if (promptStateChangedInFlight) {
+    /* The user accepted/declined the live prompt (or a new prompt arrived) after this sync
+       captured `local`. That in-reader resolution is newer than the deferred snapshot we
+       computed from `local`; keep its coordinates, CAS revisions and dismissal fields. */
+    writeOfflineReaderData(bookId, {
+      ...fresh,
+      ...collections,
+      serverBookmarksRev: bookmarksRevStored,
+      serverAnnotationsRev: annotationsRevStored,
+      serverBookmarkCount: bookmarkCountStored,
+      serverAnnotationCount: annotationCountStored,
+      positionVersion: 4,
+    });
+    return;
+  }
   const deferredPromptSnapshot = conflictSnapshot
     ?? (
       waitingForPrompt && serverRevision !== (local.serverRevision ?? 0)

@@ -44,6 +44,7 @@ import {
 } from '../inpxClient';
 import type { ReaderBookSyncMeta, ServerReadingPosition } from '../inpxClient';
 import { syncOfflineReaderForBook } from '../offlineSync';
+import { applyServerPositionToLocal } from '../positionApply';
 import { bookHasPendingSync } from '../syncStats';
 import type { ServerConfig } from '../../types';
 
@@ -782,5 +783,62 @@ describe('offline reader review regressions', () => {
 
     await syncOfflineReaderForBook(config, bookId);
     expect(readOfflineReaderData(bookId).recentHiddenAt).toBe(hiddenAt);
+  });
+
+  it('keeps a live prompt acceptance made while a full sync awaits collections', async () => {
+    const bookId = 'in-flight-live-prompt-accept';
+    const remote = serverPos({
+      revision: 7,
+      position: 'epubcfi(/6/20)',
+      progress: 70,
+      fraction: 0.7,
+      updatedAt: '2026-12-19T10:00:00.000Z',
+      sessionId: 'phone-Q',
+    });
+    writeOfflineReaderData(bookId, localBase({
+      serverRevision: 7,
+      baseRevision: 5,
+      positionDirty: false,
+      position: 'epubcfi(/6/4)',
+      progress: 20,
+      fraction: 0.2,
+      positionChangedAt: '2026-12-19T09:00:00.000Z',
+      pendingCrossDevicePrompt: true,
+      serverPosition: remote.position,
+      serverPositionUpdatedAt: remote.updatedAt,
+      serverPositionProgress: remote.progress,
+      serverPositionFraction: remote.fraction,
+      serverSessionId: 'phone-Q',
+      bookmarks: [],
+      bookmarksChangedAt: null,
+      serverBookmarksRev: '1970-01-01T00:00:00.000Z',
+      serverBookmarkCount: 0,
+    }));
+    vi.mocked(fetchReadingPosition).mockResolvedValue(remote);
+    vi.mocked(fetchReaderBookSyncMeta).mockResolvedValue(syncedMeta({
+      bookmarksRev: '1970-01-01T00:00:00.000Z',
+      bookmarkCount: 0,
+    }));
+    vi.mocked(fetchReaderBookmarks).mockImplementation(async () => {
+      const current = readOfflineReaderData(bookId);
+      // The user presses «Go» in the live prompt while the background sync is awaiting
+      // the server collections. This is the write made by bootstrap after restoring the position.
+      writeOfflineReaderData(bookId, {
+        ...applyServerPositionToLocal(current, remote),
+        pendingCrossDevicePrompt: false,
+        crossDeviceResolvedAt: '2026-12-19T10:00:00.000Z',
+        positionChangedAt: '2026-12-19T10:00:05.000Z',
+      });
+      return [];
+    });
+
+    await syncOfflineReaderForBook(config, bookId);
+    const after = readOfflineReaderData(bookId);
+    expect(after.position).toBe(remote.position);
+    expect(after.pendingCrossDevicePrompt).toBe(false);
+    expect(after.positionDirty).toBe(false);
+    expect(after.baseRevision).toBe(7);
+    expect(after.serverRevision).toBe(7);
+    expect(after.dismissedServerRevision).toBeNull();
   });
 });
