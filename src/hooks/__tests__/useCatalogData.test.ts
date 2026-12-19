@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderHook, waitFor } from '@testing-library/react';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { ApiError } from '../../lib/inpxClient';
 
 const searchCatalogMock = vi.fn();
@@ -13,7 +13,7 @@ vi.mock('../../lib/inpxClient', async (importOriginal) => {
   };
 });
 
-import { useCatalogData } from '../useCatalogData';
+import { useCatalogData, type UseCatalogDataOptions } from '../useCatalogData';
 
 const serverConfig = {
   url: 'http://192.168.1.10:8080',
@@ -21,6 +21,10 @@ const serverConfig = {
   password: 'pass',
   connectionStatus: 'connected' as const,
 };
+
+afterEach(() => {
+  cleanup();
+});
 
 describe('useCatalogData auth errors', () => {
   beforeEach(() => {
@@ -52,5 +56,67 @@ describe('useCatalogData auth errors', () => {
       expect(onAuthExpired).toHaveBeenCalled();
       expect(result.current.error).toMatch(/устарела/i);
     });
+  });
+});
+
+describe('useCatalogData pause resume', () => {
+  it('does not issue two identical list fetches when leaving the paused landing and starting a search', async () => {
+    const options: UseCatalogDataOptions = {
+      serverConfig,
+      isServerConnected: true,
+      subTab: 'books',
+      debouncedSearch: '',
+      searchInput: '',
+      catalogSort: 'title',
+      entitySort: 'name',
+      selectedAuthor: null,
+      selectedSeries: null,
+      selectedSubgenre: null,
+    };
+    searchCatalogMock.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 24 } as never);
+    const { rerender } = renderHook(
+      (props: UseCatalogDataOptions) => useCatalogData(props),
+      { initialProps: { ...options, pauseListFetch: true } },
+    );
+    await act(async () => { await Promise.resolve(); });
+    searchCatalogMock.mockClear();
+    expect(searchCatalogMock).not.toHaveBeenCalled();
+
+    rerender({
+      ...options,
+      pauseListFetch: false,
+      debouncedSearch: 'abc',
+      searchInput: 'abc',
+    });
+    await waitFor(() => expect(searchCatalogMock).toHaveBeenCalled());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(searchCatalogMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('still runs the skipped list fetch once when returning from a pause', async () => {
+    const options: UseCatalogDataOptions = {
+      serverConfig,
+      isServerConnected: true,
+      subTab: 'books',
+      debouncedSearch: '',
+      searchInput: '',
+      catalogSort: 'title',
+      entitySort: 'name',
+      selectedAuthor: null,
+      selectedSeries: null,
+      selectedSubgenre: null,
+    };
+    searchCatalogMock.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 24 } as never);
+    const { rerender } = renderHook(
+      (props: UseCatalogDataOptions) => useCatalogData(props),
+      { initialProps: { ...options, pauseListFetch: true } },
+    );
+    await act(async () => { await Promise.resolve(); });
+    searchCatalogMock.mockClear();
+
+    rerender({ ...options, pauseListFetch: false });
+    await waitFor(() => expect(searchCatalogMock).toHaveBeenCalledTimes(1));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(searchCatalogMock).toHaveBeenCalledTimes(1);
   });
 });

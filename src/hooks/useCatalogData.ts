@@ -172,8 +172,21 @@ export function useCatalogData({
   const [facetRefreshTick, setFacetRefreshTick] = React.useState(0);
   React.useEffect(() => {
     if (pauseListFetch) return;
-    if (pendingListFetchRef.current) setListResumeTick((n) => n + 1);
-    if (pendingFacetFetchRef.current) setFacetResumeTick((n) => n + 1);
+    /* The list/facet effects below run in this same commit when another dependency changed
+       (e.g. the user starts a search while leaving the landing). They clear the pending flag
+       and fetch once; bumping a resume tick here too would immediately abort and repeat that
+       identical request. Yield once, then resume only a fetch that was still skipped. */
+    const timer = setTimeout(() => {
+      if (pendingListFetchRef.current) {
+        pendingListFetchRef.current = false;
+        setListResumeTick((n) => n + 1);
+      }
+      if (pendingFacetFetchRef.current) {
+        pendingFacetFetchRef.current = false;
+        setFacetResumeTick((n) => n + 1);
+      }
+    }, 0);
+    return () => clearTimeout(timer);
   }, [pauseListFetch]);
 
   const [serverAuthors, setServerAuthors] = React.useState<CatalogAuthorRow[]>([]);
