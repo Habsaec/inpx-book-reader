@@ -252,6 +252,7 @@ function debugLog(hypothesisId, location, message, data) {
   }
 
   function readReaderData() {
+    if (memoryReaderStore) return memoryReaderStore;
     try {
       const raw = localStorage.getItem(readerDataKey());
       if (raw) {

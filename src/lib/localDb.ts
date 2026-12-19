@@ -23,6 +23,7 @@ let useIndexedDb = false;
 let initPromise: Promise<void> | null = null;
 let syncQueueIdSeq = 0;
 let syncConflictIdSeq = 0;
+let favoriteWriteChain: Promise<void> = Promise.resolve();
 
 async function openSqlite(): Promise<SQLiteDBConnection | null> {
   if (!isNativeApp()) return null;
@@ -545,6 +546,15 @@ export async function deleteShelf(id: string): Promise<void> {
 
 // ── Favorites ──
 
+function replaceFavoritesInSqlite(statements: Array<{ statement: string; values: unknown[] }>): Promise<void> {
+  const next = favoriteWriteChain.then(async () => {
+    if (writesFrozen || !sqliteConn) return;
+    await sqliteConn.executeSet(statements, true);
+  });
+  favoriteWriteChain = next.catch(() => undefined);
+  return next;
+}
+
 export async function getFavoriteAuthors(): Promise<string[]> {
   if (sqliteConn) {
     const rows = await querySql<{ name: string }>('SELECT name FROM favorites_authors');
@@ -555,10 +565,13 @@ export async function getFavoriteAuthors(): Promise<string[]> {
 
 export async function setFavoriteAuthors(names: string[]): Promise<void> {
   if (sqliteConn) {
-    await sqliteConn.execute('DELETE FROM favorites_authors');
-    for (const name of names) {
-      await execSql('INSERT OR IGNORE INTO favorites_authors (name) VALUES (?)', [name]);
-    }
+    await replaceFavoritesInSqlite([
+      { statement: 'DELETE FROM favorites_authors', values: [] },
+      ...names.map((name) => ({
+        statement: 'INSERT OR IGNORE INTO favorites_authors (name) VALUES (?)',
+        values: [name],
+      })),
+    ]);
   } else {
     await guardedSet(`${IDB_PREFIX}lists:fav_authors`, names);
   }
@@ -583,10 +596,13 @@ export async function getFavoriteSeries(): Promise<string[]> {
 
 export async function setFavoriteSeries(names: string[]): Promise<void> {
   if (sqliteConn) {
-    await sqliteConn.execute('DELETE FROM favorites_series');
-    for (const name of names) {
-      await execSql('INSERT OR IGNORE INTO favorites_series (name) VALUES (?)', [name]);
-    }
+    await replaceFavoritesInSqlite([
+      { statement: 'DELETE FROM favorites_series', values: [] },
+      ...names.map((name) => ({
+        statement: 'INSERT OR IGNORE INTO favorites_series (name) VALUES (?)',
+        values: [name],
+      })),
+    ]);
   } else {
     await guardedSet(`${IDB_PREFIX}lists:fav_series`, names);
   }
@@ -934,6 +950,7 @@ const metaKeyPlaceholders = PERSONAL_APP_META_KEYS.map(() => '?').join(', ');
 
 export async function exportPersonalData(): Promise<PersonalDataSnapshot> {
   await initLocalDb();
+  await favoriteWriteChain;
   if (sqliteConn) {
     const out: Record<string, Array<Record<string, unknown>>> = {};
     for (const table of PERSONAL_TABLES) {
@@ -1001,6 +1018,7 @@ export async function __resetLocalDbForTests(): Promise<void> {
   sqliteConn = null;
   useIndexedDb = false;
   writesFrozen = false;
+  favoriteWriteChain = Promise.resolve();
   persistedLibrary = null;
   persistLibraryChain = Promise.resolve();
   try {

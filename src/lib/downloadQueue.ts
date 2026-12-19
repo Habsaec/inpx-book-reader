@@ -98,6 +98,8 @@ class DownloadQueueManager {
   private activeCount = 0;
   private cancelledIds = new Set<string>();
   private abortControllers = new Map<string, AbortController>();
+  /** Jobs whose fetch was aborted by pauseDownloadsForOffline, until their catch/finally runs. */
+  private offlineAbortedIds = new Set<string>();
   /** Re-download requested while an abort is still unwinding. */
   private pendingEnqueue = new Map<string, { book: Book; silent?: boolean }>();
   private serverConfig: ServerConfig | null = null;
@@ -283,7 +285,8 @@ class DownloadQueueManager {
   private pauseDownloadsForOffline(): void {
     this.offlinePaused = true;
     this.cancelPrefetches();
-    for (const controller of this.abortControllers.values()) {
+    for (const [bookId, controller] of this.abortControllers) {
+      this.offlineAbortedIds.add(bookId);
       controller.abort();
     }
     for (const job of this.jobs) {
@@ -612,13 +615,24 @@ class DownloadQueueManager {
         // Сбой/отмена нативной загрузки — подчистить частичный файл.
         await removeBookFromDirectory(storageDirectory!, nativeTargetPath).catch(() => {});
       }
+      const offlineAbort = controller.signal.aborted
+        && (this.offlinePaused || this.offlineAbortedIds.has(next.id));
       if (this.cancelledIds.has(next.id)) {
         next.status = 'cancelled';
-      } else if (controller.signal.aborted && this.offlinePaused) {
+      } else if (offlineAbort) {
         // Abort пришёл от pauseDownloadsForOffline — та же семантика, что у
         // queued-задач, чтобы resumeDownloadsAfterReconnect подхватил задачу.
-        next.status = 'error';
-        next.error = DOWNLOAD_OFFLINE_MSG;
+        if (!this.offlinePaused && this.canDownload && this.jobs.some((j) => j.id === next.id)) {
+          // Reconnect happened before the aborted fetch/plugin call rejected. Resume already ran
+          // while this job was still downloading, so requeue it here for the finally's pump.
+          next.status = 'queued';
+          next.error = null;
+          next.progress = 0;
+          next.finishedAt = null;
+        } else {
+          next.status = 'error';
+          next.error = DOWNLOAD_OFFLINE_MSG;
+        }
       } else if (controller.signal.aborted) {
         next.status = 'error';
         next.error = t('downloadQueue.downloadInterruptedNoDataFrom');
@@ -645,6 +659,7 @@ class DownloadQueueManager {
         this.jobs = this.jobs.filter(job => job !== next);
       }
       this.abortControllers.delete(next.id);
+      this.offlineAbortedIds.delete(next.id);
       this.cancelledIds.delete(next.id);
       if (next.status === 'saved' || next.status === 'cancelled') {
         this.scheduleFinishedRemoval(next.id);

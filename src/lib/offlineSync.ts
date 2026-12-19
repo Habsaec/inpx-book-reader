@@ -634,6 +634,21 @@ function deferredPromptSnapshotFields(snapshot: OfflineReaderData): Partial<Offl
   };
 }
 
+function promptStateChangedInFlight(local: OfflineReaderData, fresh: OfflineReaderData): boolean {
+  return Boolean(local.pendingCrossDevicePrompt) !== Boolean(fresh.pendingCrossDevicePrompt)
+    || (local.crossDeviceResolvedAt ?? null) !== (fresh.crossDeviceResolvedAt ?? null)
+    || (
+      Boolean(local.pendingCrossDevicePrompt)
+      && Boolean(fresh.pendingCrossDevicePrompt)
+      && (
+        (local.serverRevision ?? 0) !== (fresh.serverRevision ?? 0)
+        || (local.serverPosition ?? null) !== (fresh.serverPosition ?? null)
+        || (local.serverPositionUpdatedAt ?? null) !== (fresh.serverPositionUpdatedAt ?? null)
+        || (local.serverSessionId ?? null) !== (fresh.serverSessionId ?? null)
+      )
+    );
+}
+
 export async function syncOfflineReaderForBook(
   config: ServerConfig,
   bookId: string,
@@ -888,8 +903,10 @@ export async function syncOfflineReaderForBook(
       bookmarks: bookmarksPushFailed,
       annotations: annotationsPushFailed,
     });
+    const promptChanged = promptStateChangedInFlight(local, fresh);
     const pendingPromptSnapshot =
       positionFetchOk
+      && !promptChanged
       && Boolean(fresh.pendingCrossDevicePrompt)
       && !isDismissedServerSnapshot(fresh, serverPos)
       && (serverPos.revision ?? 0) !== (fresh.serverRevision ?? 0)
@@ -909,7 +926,7 @@ export async function syncOfflineReaderForBook(
       serverAnnotationsRev: annotationsRevStored,
       serverBookmarkCount: bookmarkCountStored,
       serverAnnotationCount: annotationCountStored,
-      ...(positionFetchOk && !pendingPromptSnapshot
+      ...(positionFetchOk && !pendingPromptSnapshot && !promptChanged
         ? {
             serverPositionUpdatedAt: serverPosUpdatedAt,
             serverPositionProgress: serverProgress,
@@ -1065,20 +1082,7 @@ export async function syncOfflineReaderForBook(
     bookmarks: bookmarksPushFailed,
     annotations: annotationsPushFailed,
   });
-  const promptStateChangedInFlight =
-    Boolean(local.pendingCrossDevicePrompt) !== Boolean(fresh.pendingCrossDevicePrompt)
-    || (local.crossDeviceResolvedAt ?? null) !== (fresh.crossDeviceResolvedAt ?? null)
-    || (
-      Boolean(local.pendingCrossDevicePrompt)
-      && Boolean(fresh.pendingCrossDevicePrompt)
-      && (
-        (local.serverRevision ?? 0) !== (fresh.serverRevision ?? 0)
-        || (local.serverPosition ?? null) !== (fresh.serverPosition ?? null)
-        || (local.serverPositionUpdatedAt ?? null) !== (fresh.serverPositionUpdatedAt ?? null)
-        || (local.serverSessionId ?? null) !== (fresh.serverSessionId ?? null)
-      )
-    );
-  if (promptStateChangedInFlight) {
+  if (promptStateChangedInFlight(local, fresh)) {
     /* The user accepted/declined the live prompt (or a new prompt arrived) after this sync
        captured `local`. That in-reader resolution is newer than the deferred snapshot we
        computed from `local`; keep its coordinates, CAS revisions and dismissal fields. */

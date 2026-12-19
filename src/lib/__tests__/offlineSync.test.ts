@@ -961,4 +961,62 @@ describe('offline reader review regressions', () => {
     expect(after.serverPosition).toBe(p5.position);
     expect(after.serverPositionUpdatedAt).toBe(p5.updatedAt);
   });
+
+  it('skipPosition sync does not overwrite a newer pending prompt snapshot observed during collection fetch', async () => {
+    const bookId = 'prompt-snapshot-skip-position-race';
+    const p3 = serverPos({
+      revision: 3, position: 'epubcfi(/6/6)', progress: 30, fraction: 0.3,
+      updatedAt: '2026-12-19T00:30:00.000Z', sessionId: 'phone-3',
+    });
+    const p4 = serverPos({
+      revision: 4, position: 'epubcfi(/6/8)', progress: 40, fraction: 0.4,
+      updatedAt: '2026-12-19T00:40:00.000Z', sessionId: 'phone-4',
+    });
+    const p5 = serverPos({
+      revision: 5, position: 'epubcfi(/6/10)', progress: 50, fraction: 0.5,
+      updatedAt: '2026-12-19T00:50:00.000Z', sessionId: 'phone-5',
+    });
+    writeOfflineReaderData(bookId, localBase({
+      serverRevision: 3,
+      baseRevision: 2,
+      positionDirty: false,
+      pendingCrossDevicePrompt: true,
+      serverPosition: p3.position,
+      serverPositionUpdatedAt: p3.updatedAt,
+      serverPositionProgress: p3.progress,
+      serverPositionFraction: p3.fraction,
+      serverSessionId: p3.sessionId,
+      bookmarks: [],
+      bookmarksChangedAt: null,
+      serverBookmarksRev: '1970-01-01T00:00:00.000Z',
+      serverBookmarkCount: 0,
+    }));
+    vi.mocked(fetchReaderBookSyncMeta).mockResolvedValue(syncedMeta({
+      bookmarksRev: '1970-01-01T00:00:00.000Z',
+      annotationsRev: '1970-01-01T00:00:00.000Z',
+      bookmarkCount: 0,
+      annotationCount: 0,
+      positionUpdatedAt: p4.updatedAt,
+      positionRevision: 4,
+    }));
+    vi.mocked(fetchReadingPosition).mockResolvedValue(p4);
+    vi.mocked(fetchReaderAnnotations).mockResolvedValue([]);
+    let first = true;
+    vi.mocked(fetchReaderBookmarks).mockImplementation(async () => {
+      if (first) {
+        first = false;
+        const current = readOfflineReaderData(bookId);
+        writeOfflineReaderData(bookId, writeServerSnapshotForDeferredPrompt(current, p5));
+      }
+      return [];
+    });
+
+    await syncOfflineReaderForBook(config, bookId, undefined, { skipPosition: true });
+    const after = readOfflineReaderData(bookId);
+    expect(after.serverRevision).toBe(5);
+    expect(after.serverPosition).toBe(p5.position);
+    expect(after.serverSessionId).toBe('phone-5');
+    expect(after.serverPositionUpdatedAt).toBe(p5.updatedAt);
+    expect(after.pendingCrossDevicePrompt).toBe(true);
+  });
 });
