@@ -68,4 +68,5 @@ it('requeues a download when reconnect happens before the offline abort rejectio
   const job = downloadQueue.getJob('offline-race-book');
   expect(['queued', 'downloading']).toContain(job?.status);
   expect(job?.error).toBeNull();
+  expect(job?.finishedAt).toBeNull();
 });

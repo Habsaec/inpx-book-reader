@@ -653,7 +653,7 @@ class DownloadQueueManager {
           }
         }
       }
-      next.finishedAt = Date.now();
+      next.finishedAt = next.status === 'queued' ? null : Date.now();
     } finally {
       if (next.silent && (next.status === 'error' || next.status === 'cancelled')) {
         this.jobs = this.jobs.filter(job => job !== next);
