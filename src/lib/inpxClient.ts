@@ -1309,6 +1309,25 @@ export async function fetchShelfBooks(config: ServerConfig, shelfId: number): Pr
   return apiJson(config, `/api/shelves/${shelfId}/books`);
 }
 
+/**
+ * `GET /api/shelves/:id/export-inpx` вЂ” ZIP `books.zip` + `<shelf>.inpx`.
+ * Older servers answer 404: return null so the UI can hide/ignore the action gracefully.
+ */
+export async function fetchShelfInpxExport(config: ServerConfig, shelfId: number): Promise<Blob | null> {
+  const res = await apiFetch(config, `/api/shelves/${shelfId}/export-inpx`, {
+    headers: { Accept: '*/*' },
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '');
+    throw new ApiError(
+      t('inpxClient.download', { p: messageFromErrorBody(detail, res.status) }),
+      res.status,
+    );
+  }
+  return await res.blob();
+}
+
 /** Полка, закреплённая на главной (`on_home`): обычная, умная или подборка, как на веб-главной. */
 export interface HomeShelf {
   id: number;

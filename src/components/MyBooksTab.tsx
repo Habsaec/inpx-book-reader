@@ -1,10 +1,10 @@
 import React from 'react';
-import { Heart, Folder, CheckCircle2, AlertCircle, BookMarked, Star, BookOpen } from 'lucide-react';
+import { Heart, Folder, CheckCircle2, AlertCircle, BookMarked, Star, BookOpen, Download } from 'lucide-react';
 import { theme } from '../lib/appTheme';
 import { Book, ServerConfig } from '../types';
 import type { StorageDirectory } from '../lib/storageDirectory';
 import type { FavoriteAuthorItem, FavoriteSeriesItem, UiShelf } from '../lib/inpxClient';
-import { mapServerBook, fetchAllReaderBookmarkList, fetchAllReaderAnnotationList, fetchBookmarkedBooks, fetchLibraryView, fetchSmartShelfBooks, isAuthError, shelfKey, type InpxBookItem } from '../lib/inpxClient';
+import { mapServerBook, fetchAllReaderBookmarkList, fetchAllReaderAnnotationList, fetchBookmarkedBooks, fetchLibraryView, fetchSmartShelfBooks, fetchShelfInpxExport, isAuthError, shelfKey, type InpxBookItem } from '../lib/inpxClient';
 import DeviceLibraryTab from './DeviceLibraryTab';
 import CatalogBookList from './catalog/CatalogBookList';
 import CatalogPagination from './catalog/CatalogPagination';
@@ -17,7 +17,7 @@ import { LOCAL_BOOK_SORT_OPTIONS, filterBooksLocal, sortBooksLocal, type LocalBo
 import LocalBookFilter from './mybooks/LocalBookFilter';
 import { BookGridSkeleton, BookListSkeleton } from '../ui/Skeleton';
 import EmptyState from '../ui/EmptyState';
-import { textStyles } from '../ui/tokens';
+import { motion, textStyles } from '../ui/tokens';
 import { usePageTitle } from '../ui/pageTitle';
 import { useOverlayBackHandler } from '../hooks/useBackHandler';
 import { useCatalogViewMode } from '../hooks/useCatalogViewMode';
@@ -42,6 +42,7 @@ import {
 } from '../lib/offlineReaderStore';
 import SortableShelfList from './shelves/SortableShelfList';
 import { t } from '../i18n';
+import { toast } from 'sonner';
 
 /** Collections list beside the content instead of drill-in (keep in sync with `min-[900px]:`). */
 const WIDE_QUERY = '(min-width: 900px)';
@@ -272,6 +273,35 @@ export default function MyBooksTab({
     setNewShelfOpen(false);
     setCollectionOpen(true);
   }, []);
+
+  const handleExportShelfInpx = React.useCallback(
+    async (shelf: UiShelf) => {
+      if (shelf.kind === 'smart' || typeof shelf.id !== 'number') {
+        toast.error(t('shelves.exportInpxUnavailable'));
+        return;
+      }
+      try {
+        const blob = await fetchShelfInpxExport(serverConfig, shelf.id);
+        if (!blob) {
+          toast.error(t('shelves.exportInpxUnavailable'));
+          return;
+        }
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        const safeName = String(shelf.name || 'shelf').replace(/[\\/:*?"<>|]+/g, '_').trim() || 'shelf';
+        link.href = url;
+        link.download = `${safeName}.inpx.zip`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10_000);
+        toast(t('shelves.exportInpxStarted'));
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : t('shelves.exportInpxFailed'));
+      }
+    },
+    [serverConfig],
+  );
 
   const openCollection = React.useCallback(
     (next: LibrarySeg, options: { newShelf?: boolean } = {}) => {
@@ -697,6 +727,7 @@ export default function MyBooksTab({
                   : undefined
               }
               onToggleShelfHome={onToggleShelfHome ? (shelf) => { void onToggleShelfHome(shelf); } : undefined}
+              onExportShelfInpx={handleExportShelfInpx}
               onReorderShelves={onReorderShelves}
               onNewShelf={onAddShelf ? () => openCollection('shelves', { newShelf: true }) : undefined}
             />
@@ -807,6 +838,7 @@ export default function MyBooksTab({
                             onToggleShared={onToggleShelfShared && s.kind !== 'smart' && typeof s.id === 'number' ? () => { void onToggleShelfShared(s); } : undefined}
                             onHome={Boolean(s.onHome)}
                             onToggleHome={onToggleShelfHome && typeof s.id === 'number' ? () => { void onToggleShelfHome(s); } : undefined}
+                            onExportInpx={s.kind !== 'smart' && typeof s.id === 'number' ? () => { void handleExportShelfInpx(s); } : undefined}
                           />
                         )}
                       />
@@ -827,6 +859,7 @@ export default function MyBooksTab({
                           storageDirectory={storageDirectory}
                           previewBookIds={s.previewBookIds}
                           onClick={() => selectShelf(s)}
+                          onExportInpx={s.kind !== 'smart' && typeof s.id === 'number' ? () => { void handleExportShelfInpx(s); } : undefined}
                         />
                       ))}
                     </div>
@@ -839,7 +872,20 @@ export default function MyBooksTab({
                   <BookGridSkeleton count={6} />
                 ) : (
                   <div>
-                    {wide ? <h2 className={`${textStyles.sectionLabel} ${theme.text} mb-3 truncate`}>{activeShelfName ?? '…'}</h2> : null}
+                    <div className="flex items-center gap-2 mb-3">
+                      {wide ? <h2 className={`flex-1 min-w-0 ${textStyles.sectionLabel} ${theme.text} truncate`}>{activeShelfName ?? '…'}</h2> : null}
+                      {activeShelf.kind !== 'smart' && typeof activeShelf.id === 'number' ? (
+                        <button
+                          type="button"
+                          onClick={() => { void handleExportShelfInpx(activeShelf); }}
+                          aria-label={t('shelves.exportInpx')}
+                          className={`shrink-0 inline-flex items-center gap-1.5 px-3 ${theme.touchTarget} ${theme.focusRing} ${theme.textMuted} ${motion.press}`}
+                        >
+                          <Download className="w-5 h-5" aria-hidden />
+                          <span className={textStyles.captionBold}>{t('shelves.exportInpx')}</span>
+                        </button>
+                      ) : null}
+                    </div>
                     {shelfFilterable ? bookFilter(shelfBooks.length) : null}
                     {shelfBooks.length > 0 ? <div className="mb-3">{bookListTools}</div> : null}
                     {noMatches(sortedShelfBooks.length)}

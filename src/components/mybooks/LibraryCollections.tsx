@@ -95,6 +95,7 @@ function ShelfRow({
   onDelete,
   onToggleHome,
   onToggleShared,
+  onExportInpx,
 }: {
   shelf: UiShelf;
   current: boolean;
@@ -102,6 +103,7 @@ function ShelfRow({
   onDelete?: () => void;
   onToggleHome?: () => void;
   onToggleShared?: () => void;
+  onExportInpx?: () => void;
 }) {
   // Delete on long-press, like a shelf card: no red bin on every row.
   const press = useLongPress(onOpen, onDelete);
@@ -136,6 +138,17 @@ function ShelfRow({
         <Users className="w-5 h-5" aria-hidden />
       </button>
     ) : null}
+    {onExportInpx ? (
+      <button
+        type="button"
+        onClick={onExportInpx}
+        aria-label={t('shelves.exportInpx')}
+        title={t('shelves.exportInpx')}
+        className={'shrink-0 px-3 flex items-center justify-center ' + theme.touchTarget + ' ' + theme.focusRing + ' ' + theme.textMuted + ' ' + motion.press}
+      >
+        <Download className="w-5 h-5" aria-hidden />
+      </button>
+    ) : null}
     {onToggleHome ? <ShelfHomeToggle name={shelf.name} onHome={Boolean(shelf.onHome)} onToggle={onToggleHome} /> : null}
     </div>
   );
@@ -168,6 +181,7 @@ export default function LibraryCollections({
   onSelectShelf,
   onRemoveShelf,
   onToggleShelfHome,
+  onExportShelfInpx,
   onReorderShelves,
   onNewShelf,
   onOpenQueue,
@@ -186,6 +200,8 @@ export default function LibraryCollections({
   onRemoveShelf?: (shelf: UiShelf) => void;
   /** Server shelves only (numeric id): pin / unpin on the home page. */
   onToggleShelfHome?: (shelf: UiShelf) => void;
+  /** Export a regular server shelf as INPX+books ZIP (GET /api/shelves/:id/export-inpx). */
+  onExportShelfInpx?: (shelf: UiShelf) => void;
   /** Drag: the new order of one kind (`shelf:<id>` / `smart:<id>` keys). */
   onReorderShelves?: (keys: string[]) => void;
   onNewShelf?: () => void;
@@ -205,6 +221,7 @@ export default function LibraryCollections({
       onToggleShared={onToggleShelfShared && !shelf.owner && shelf.kind !== 'smart' && typeof shelf.id === 'number'
         ? () => { void onToggleShelfShared(shelf); } : undefined}
       onToggleHome={onToggleShelfHome && !shelf.owner && typeof shelf.id === 'number' ? () => onToggleShelfHome(shelf) : undefined}
+      onExportInpx={onExportShelfInpx && shelf.kind !== 'smart' && typeof shelf.id === 'number' ? () => onExportShelfInpx(shelf) : undefined}
     />
   );
   return (

@@ -6,7 +6,7 @@ import type { StorageDirectory } from '../../lib/storageDirectory';
 import ShelfCoverStack from './ShelfCoverStack';
 import { useLongPress } from '../../hooks/useLongPress';
 import ShelfHomeToggle from './ShelfHomeToggle';
-import { Search, Users } from 'lucide-react';
+import { Download, Search, Users } from 'lucide-react';
 import { t, tn } from '../../i18n';
 
 function bookCountLabel(n: number): string {
@@ -27,6 +27,7 @@ export default function ShelfCard({
   onToggleHome,
   isShared = false,
   onToggleShared,
+  onExportInpx,
 }: {
   name: string;
   count?: number;
@@ -41,6 +42,7 @@ export default function ShelfCard({
   onToggleHome?: () => void;
   isShared?: boolean;
   onToggleShared?: () => void;
+  onExportInpx?: () => void;
 }) {
   const ids = (previewBookIds ?? []).map(String).filter(Boolean);
   const empty = count <= 0 && ids.length === 0;
@@ -86,6 +88,17 @@ export default function ShelfCard({
           className={`shrink-0 px-3 flex items-center justify-center ${theme.touchTarget} ${theme.focusRing} ${motion.press} ${isShared ? theme.accentText : theme.textMuted}`}
         >
           <Users className="w-5 h-5" strokeWidth={isShared ? 2.4 : 1.75} aria-hidden />
+        </button>
+      ) : null}
+      {onExportInpx ? (
+        <button
+          type="button"
+          onClick={onExportInpx}
+          aria-label={t('shelves.exportInpx')}
+          title={t('shelves.exportInpx')}
+          className={`shrink-0 px-3 flex items-center justify-center ${theme.touchTarget} ${theme.focusRing} ${theme.textMuted} ${motion.press}`}
+        >
+          <Download className="w-5 h-5" strokeWidth={1.75} aria-hidden />
         </button>
       ) : null}
       {onToggleHome ? <ShelfHomeToggle name={name} onHome={onHome} onToggle={onToggleHome} /> : null}
