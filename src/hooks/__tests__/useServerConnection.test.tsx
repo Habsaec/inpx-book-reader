@@ -247,4 +247,32 @@ describe('server-scoped auto-switch settings on sign-in to another server', () =
     expect(spy.probed).toEqual([]);
     expect(result.current.serverConfig).toMatchObject({ url: 'http://192.168.1.10:8080', ...CLEARED_SWITCH_FIELDS });
   });
+
+  it('allows updating known localUrl when active URL shares the same origin with a different path', async () => {
+    const { result } = await renderReady();
+    const sameOriginSubpath = `${A_URL}/sub`;
+    const newLocal = 'http://192.168.1.99:8080';
+
+    act(() => {
+      result.current.handleServerConfigChange({ url: sameOriginSubpath });
+    });
+    act(() => {
+      result.current.handleServerConfigChange({ localUrl: newLocal });
+    });
+    act(() => {
+      result.current.handleServerConfigChange({ url: newLocal });
+    });
+    act(() => {
+      result.current.handleTestConnection();
+    });
+
+    await waitFor(() => expect(spy.tested.length).toBeGreaterThan(0));
+    await waitFor(() => expect(result.current.serverConfig.connectionStatus).not.toBe('testing'));
+    expect(result.current.serverConfig).toMatchObject({
+      autoSwitch: true,
+      localSsid: 'HomeWifi',
+      localUrl: newLocal,
+      alternateUrls: [A_ALT],
+    });
+  });
 });

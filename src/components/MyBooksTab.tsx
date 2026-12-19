@@ -601,10 +601,11 @@ export default function MyBooksTab({
         onRenameBookmark={
           onUpdateReaderBookmark
             ? async (bookId, bmId, title) => {
+                const ok = await onUpdateReaderBookmark(bookId, bmId, title);
+                if (ok === false) return;
                 setServerBookmarks((prev) =>
                   prev?.map((b) => (b.bookId === bookId && b.id === bmId ? { ...b, label: title } : b)) ?? null,
                 );
-                await onUpdateReaderBookmark(bookId, bmId, title);
               }
             : undefined
         }

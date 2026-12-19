@@ -219,6 +219,7 @@ export function useServerConnection() {
           try {
             const exchanged = await exchangeDeviceToken(working);
             if (connectionVerifyIdRef.current !== verifyId) return;
+            reconnectAttemptRef.current = 0;
             setServerConfig((prev) => ({
               ...prev,
               ...(clearSwitchFields ? clearedServerSwitchFields() : {}),
@@ -305,7 +306,7 @@ export function useServerConnection() {
     // Edits while the URL is still the known server (or the URL field is blank, e.g. after
     // sign-out) can update its identity set. During a draft switch to an unknown origin,
     // newly typed local/alternate values belong to the new server and stay out of the old set.
-    const canEditKnown = !activeUrl || known.has(activeUrl);
+    const canEditKnown = !activeUrl || isKnownServerTarget(activeUrl);
     const oldLocal = normalizeBaseUrl(previous.localUrl || '');
     const oldAlternates = (previous.alternateUrls || []).map((url) => normalizeBaseUrl(url || '')).filter(Boolean);
     if (canEditKnown && updatedFields.localUrl !== undefined) {
@@ -399,14 +400,14 @@ export function useServerConnection() {
     if (!picked || (picked === current && prev.connectionStatus === 'connected')) return;
     // Auto-switch picked a member of the old server: a draft URL or a failed Connect cannot
     // turn that successful connection into an explicit server switch that clears the setup.
-    if (knownServerUrlsRef.current.has(normalizeBaseUrl(picked))) explicitServerSwitchRef.current = false;
+    if (isKnownServerTarget(picked)) explicitServerSwitchRef.current = false;
     setConnectionError(null);
     setServerConfig((cur) => ({
       ...cur,
       url: picked,
       connectionStatus: 'testing',
     }));
-  }, [pickReachableUrl]);
+  }, [isKnownServerTarget, pickReachableUrl]);
 
   // Foreground resume: server may have come back after a failed boot probe.
   React.useEffect(() => {

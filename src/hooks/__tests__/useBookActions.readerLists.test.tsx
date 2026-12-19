@@ -151,13 +151,18 @@ describe('reader bookmark/annotation mutations from the My Books panels', () => 
     const { inpxServer, mocks } = makeServer();
     const offline = renderActions(inpxServer, { canReadOnline: false, isOnline: false });
     expect(await offline.result.current.handleRemoveReaderBookmark(SERVER_ONLY_BOOK, 7)).toBe(false);
+    expect(await offline.result.current.handleUpdateReaderBookmark(SERVER_ONLY_BOOK, 7, 'renamed')).toBe(false);
     expect(await offline.result.current.handleRemoveReaderAnnotation(SERVER_ONLY_BOOK, 9)).toBe(false);
     expect(await offline.result.current.handleUpdateReaderAnnotation(SERVER_ONLY_BOOK, 9, { note: 'x' })).toBe(false);
+    expect(mocks.patchReaderBookmark).not.toHaveBeenCalled();
     expect(mocks.patchAnnotation).not.toHaveBeenCalled();
 
+    mocks.patchReaderBookmark.mockRejectedValueOnce(new Error('network'));
     mocks.patchAnnotation.mockRejectedValueOnce(new Error('network'));
     const online = renderActions(inpxServer, { canReadOnline: true, isOnline: true });
+    expect(await online.result.current.handleUpdateReaderBookmark(SERVER_ONLY_BOOK, 7, 'renamed')).toBe(false);
     expect(await online.result.current.handleUpdateReaderAnnotation(SERVER_ONLY_BOOK, 9, { note: 'x' })).toBe(false);
+    expect(await online.result.current.handleUpdateReaderBookmark(SERVER_ONLY_BOOK, 7, 'renamed')).toBe(true);
   });
 
   it('keeps the local tombstone and undo for a downloaded bookmark', async () => {

@@ -747,4 +747,40 @@ describe('offline reader review regressions', () => {
     expect(afterSecond.annotationsDirty).toBe(false);
     expect(bookHasPendingSync(bookId)).toBe(false);
   });
+
+  it('preserves concurrent non-position fields written during full sync', async () => {
+    const bookId = 'in-flight-recent-hidden';
+    const hiddenAt = '2026-12-19T01:05:00.000Z';
+    writeOfflineReaderData(bookId, {
+      ...readOfflineReaderData(bookId),
+      position: 'epubcfi(/6/2)',
+      progress: 10,
+      fraction: 0.1,
+      baseRevision: 1,
+      serverRevision: 1,
+      positionDirty: false,
+      recentHiddenAt: null,
+    });
+    vi.mocked(fetchReadingPosition).mockImplementation(async () => {
+      // Simulate user hiding the book from recent while sync is awaiting the network.
+      writeOfflineReaderData(bookId, {
+        ...readOfflineReaderData(bookId),
+        recentHiddenAt: hiddenAt,
+      });
+      return {
+        position: 'epubcfi(/6/2)',
+        progress: 10,
+        fraction: 0.1,
+        positionVersion: 4,
+        revision: 1,
+        updatedAt: '2026-12-19T00:50:00.000Z',
+      };
+    });
+    vi.mocked(fetchReaderBookmarks).mockResolvedValue([]);
+    vi.mocked(fetchReaderAnnotations).mockResolvedValue([]);
+    vi.mocked(fetchReaderBookSyncMeta).mockResolvedValue(syncedMeta());
+
+    await syncOfflineReaderForBook(config, bookId);
+    expect(readOfflineReaderData(bookId).recentHiddenAt).toBe(hiddenAt);
+  });
 });

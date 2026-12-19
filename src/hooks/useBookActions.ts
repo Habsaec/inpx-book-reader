@@ -945,15 +945,18 @@ export function useBookActions(opts: {
 
   const handleUpdateReaderBookmark = React.useCallback(
     async (bookId: string, bmId: number, title: string) => {
-      updateOfflineReaderBookmarkTitle(bookId, bmId, title);
-      bumpReaderLocal();
+      const updatedLocal = updateOfflineReaderBookmarkTitle(bookId, bmId, title);
+      if (updatedLocal) bumpReaderLocal();
       if (canReadOnline) {
         try {
           await inpxServer.patchReaderBookmark(bookId, bmId, title);
+          return true;
         } catch {
-          /* local saved */
+          /* local saved below if available; otherwise report failure so the UI does not lie */
+          return updatedLocal;
         }
       }
+      return updatedLocal;
     },
     [bumpReaderLocal, canReadOnline, inpxServer],
   );

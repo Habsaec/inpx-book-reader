@@ -1077,7 +1077,7 @@ export async function syncOfflineReaderForBook(
   writeOfflineReaderData(
     bookId,
     applyNewerLocalPositionIfNeeded(bookId, {
-      ...local,
+      ...fresh,
       position,
       progress,
       fraction,
