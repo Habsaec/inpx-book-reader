@@ -356,7 +356,10 @@ function debugLog(hypothesisId, location, message, data) {
           serverRevision: Number.isInteger(Number(store.serverRevision)) ? Number(store.serverRevision) : 0,
           baseRevision: Number.isInteger(Number(store.baseRevision)) ? Number(store.baseRevision) : 0,
           positionDirty: Boolean(store.positionDirty),
-          dismissedServerRevision: Number.isInteger(Number(store.dismissedServerRevision))
+          dismissedServerRevision: store.dismissedServerRevision != null
+            && String(store.dismissedServerRevision) !== ''
+            && Number.isInteger(Number(store.dismissedServerRevision))
+            && Number(store.dismissedServerRevision) >= 0
             ? Number(store.dismissedServerRevision)
             : null,
           /* The host binds a live cross-device decline to the holder session. Omit the key when

@@ -597,3 +597,5 @@ Round-84 review follow-up: fresh tombstone lists are copied only when the in-fli
 
 
 Round-85 review note: in-flight bookmark/annotation edits merge over the sync result by position/CFI (fresh edits override, server-only entries added during sync are preserved), and tombstones merge by delta (new in-flight additions minus in-flight undos) — a tombstone this sync already cleared is never re-installed by an unrelated in-flight delete.
+
+Round-86 review note: accepting a pending live cross-device prompt in the iframe (`acceptedPull`: previous prompt pending, now `pendingCrossDevicePrompt=false`, resolved stamp set, `positionDirty=false`) clears both `dismissedServerRevision` and `dismissedServerSessionId` in the host store, even when the iframe payload omits the session id. `normalizeOfflineReaderData` and `notifyParentReaderSync` preserve an explicit `null` dismissal revision instead of coercing it to `0`; ordinary page-turn payloads that omit the session key still keep the host's last declined holder binding. Regression: `dismissedHolderSession.test.ts`.

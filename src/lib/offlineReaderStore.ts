@@ -147,9 +147,13 @@ function normalizeOfflineReaderData(data: Partial<OfflineReaderData>): OfflineRe
   const inferredBaseRevision = data.pendingCrossDevicePrompt
     ? 0
     : serverRevision;
+  const rawDismissedRevision = data.dismissedServerRevision;
   const dismissedRevision =
-    Number.isInteger(Number(data.dismissedServerRevision)) && Number(data.dismissedServerRevision) >= 0
-      ? Number(data.dismissedServerRevision)
+    rawDismissedRevision != null
+    && String(rawDismissedRevision) !== ''
+    && Number.isInteger(Number(rawDismissedRevision))
+    && Number(rawDismissedRevision) >= 0
+      ? Number(rawDismissedRevision)
       : null;
   const resolvedBaseRevision = Number.isInteger(Number(data.baseRevision)) && Number(data.baseRevision) >= 0
     ? Number(data.baseRevision)
@@ -163,10 +167,7 @@ function normalizeOfflineReaderData(data: Partial<OfflineReaderData>): OfflineRe
     serverRevision,
     baseRevision: resolvedBaseRevision,
     positionDirty: Boolean(data.positionDirty),
-    dismissedServerRevision:
-      Number.isInteger(Number(data.dismissedServerRevision)) && Number(data.dismissedServerRevision) >= 0
-        ? Number(data.dismissedServerRevision)
-        : null,
+    dismissedServerRevision: dismissedRevision,
     dismissedServerSessionId: data.dismissedServerSessionId == null
       ? null
       : String(data.dismissedServerSessionId),
@@ -511,12 +512,14 @@ export function applyIframeReaderStore(
     positionDirty: iframeChangedPosition
       ? true
       : (payload.positionDirty !== undefined ? Boolean(payload.positionDirty) : Boolean(prev.positionDirty)),
-    dismissedServerRevision: iframeChangedPosition
+    dismissedServerRevision: acceptedPull || iframeChangedPosition
       ? null
       : incoming.dismissedServerRevision,
-    dismissedServerSessionId: incoming.dismissedServerSessionId !== undefined
-      ? incoming.dismissedServerSessionId
-      : (prev.dismissedServerSessionId ?? null),
+    dismissedServerSessionId: acceptedPull
+      ? null
+      : (incoming.dismissedServerSessionId !== undefined
+        ? incoming.dismissedServerSessionId
+        : (prev.dismissedServerSessionId ?? null)),
     positionSessionId: incoming.positionSessionId || prev.positionSessionId || null,
     lastUserActivityAt: isUserPositionSaveReason(payload.positionSaveReason)
       ? nowIso()
