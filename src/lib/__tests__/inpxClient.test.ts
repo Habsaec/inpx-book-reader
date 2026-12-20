@@ -188,6 +188,14 @@ describe('server book aliases', () => {
 });
 
 describe('testConnection', () => {
+  it('marks the profile probe before device login', async () => {
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => new Response('{}'));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      expect(await testConnection({ ...baseConfig, username: 'test', password: 'pass' })).toEqual({ ok: true });
+      expect(fetchMock.mock.calls[1][1]?.headers).toMatchObject({ 'X-INPX-Connection-Test': '1' });
+    } finally { vi.unstubAllGlobals(); }
+  });
   it('marks Bearer-only 401 as authExpired', async () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = decodeURIComponent(String(input));
@@ -644,6 +652,7 @@ describe('shelf INPX export', () => {
   it('streams to the selected folder and handles unsupported servers and storage errors', async () => {
     download.mockResolvedValueOnce({ bytesWritten: 1451 })
       .mockRejectedValueOnce(new Error('HTTP 404'))
+      .mockRejectedValueOnce(new Error('HTTP 422'))
       .mockRejectedValueOnce(new Error('disk full'));
     const save = () => fetchShelfInpxExport(baseConfig, 42, 'Sci/Fi', 'downloads://Books');
     const path = await save();
@@ -653,6 +662,7 @@ describe('shelf INPX export', () => {
       headers: authHeader(baseConfig), treeUri: 'downloads://Books', path,
     });
     await expect(save()).resolves.toBeNull();
+    await expect(save()).rejects.toThrow(/нет доступных книг|no books available/i);
     await expect(save()).rejects.toThrow('disk full');
   });
 });

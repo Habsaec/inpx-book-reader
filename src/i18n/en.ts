@@ -858,6 +858,7 @@ export const en: Record<EnKey, string> = {
   'shelfCard.sharedBy': 'Shared · {{owner}} · {{countText}}',
   'shelfCard.shareOn': 'Share shelf with all users',
   'shelfCard.shareOff': 'Make shelf private',
+  'shelves.exportInpxEmpty': 'No books available to export from this shelf.',
   'shelves.exportInpx': 'Export INPX',
   'shelves.exportInpxUnavailable': 'INPX export is unavailable on this server or for this shelf',
   'shelves.exportInpxSaved': 'Saved {{file}}',

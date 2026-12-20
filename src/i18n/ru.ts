@@ -859,6 +859,7 @@ export const ru = {
   'shelfCard.sharedBy': 'Общая · {{owner}} · {{countText}}',
   'shelfCard.shareOn': 'Сделать полку общей',
   'shelfCard.shareOff': 'Сделать полку личной',
+  'shelves.exportInpxEmpty': 'На полке нет доступных книг для экспорта.',
   'shelves.exportInpx': 'Экспорт INPX',
   'shelves.exportInpxUnavailable': 'Экспорт INPX недоступен на этом сервере или для этой полки',
   'shelves.exportInpxSaved': 'Сохранено {{file}}',

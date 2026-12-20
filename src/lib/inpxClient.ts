@@ -406,7 +406,10 @@ export async function testConnection(config: ServerConfig): Promise<ConnectionTe
       };
     }
 
-    const profileRes = await apiFetchWithTimeout(config, '/api/profile');
+    // Password verification precedes device token issuance. Count only the latter as a login.
+    const profileRes = await apiFetchWithTimeout(config, '/api/profile', {
+      headers: { 'X-INPX-Connection-Test': '1' },
+    });
     if (profileRes.status === 401) {
       if (config.deviceToken?.trim() && !config.password) {
         return {
@@ -1328,6 +1331,7 @@ export async function fetchShelfInpxExport(config: ServerConfig, shelfId: number
     if (!result.bytesWritten) throw new Error(t('shelves.exportInpxFailed'));
     return path;
   } catch (error) {
+    if (/\bHTTP 422\b/.test(String(error))) throw new Error(t('shelves.exportInpxEmpty'));
     if (/\bHTTP 404\b/.test(String(error))) return null;
     throw error;
   }
