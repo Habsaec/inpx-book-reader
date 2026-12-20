@@ -508,7 +508,9 @@ class DownloadQueueManager {
 
   private async runJob(next: DownloadJob): Promise<void> {
     const startNotification = !next.silent && !this.hasOtherVisibleTransfer(next);
-    const storageDirectory = this.storageDirectory;
+    // configure() can change the default folder during metadata lookup or transfer.
+    // The completion callback and cleanup already belong to this initial directory.
+    const storageDirectory = this.storageDirectory!;
     const serverConfig = this.serverConfig;
     const complete = this.onComplete!;
     const controller = new AbortController();
@@ -544,8 +546,8 @@ class DownloadQueueManager {
 
       if (isNativeApp()) {
         nativeTargetPath = bookStorageRelativePath(enriched);
-        nativeResult = await this.fetchNative(next, controller, enriched, format);
-        await assertDownloadedBookReadableNative(this.storageDirectory!, enriched, nativeResult.relativePath);
+        nativeResult = await this.fetchNative(next, controller, storageDirectory, enriched, format);
+        await assertDownloadedBookReadableNative(storageDirectory, enriched, nativeResult.relativePath);
       } else {
         const buffer = await this.fetchWithProgress(next, controller, format);
         assertDownloadedBookReadable(enriched, buffer);
@@ -613,7 +615,7 @@ class DownloadQueueManager {
     } catch (err) {
       if (nativeTargetPath) {
         // Сбой/отмена нативной загрузки — подчистить частичный файл.
-        await removeBookFromDirectory(storageDirectory!, nativeTargetPath).catch(() => {});
+        await removeBookFromDirectory(storageDirectory, nativeTargetPath).catch(() => {});
       }
       const offlineAbort = controller.signal.aborted
         && (this.offlinePaused || this.offlineAbortedIds.has(next.id));
@@ -743,6 +745,7 @@ class DownloadQueueManager {
   private async fetchNative(
     job: DownloadJob,
     controller: AbortController,
+    directory: StorageDirectory,
     book: Book = job.book,
     format: string | null = null,
   ): Promise<NativeBookDownloadResult> {
@@ -766,7 +769,7 @@ class DownloadQueueManager {
       const result = await downloadBookToStorageNative(
         this.serverConfig!,
         book,
-        this.storageDirectory!,
+        directory,
         job.id,
         (loaded, total) => {
           if (signal.aborted) return;
