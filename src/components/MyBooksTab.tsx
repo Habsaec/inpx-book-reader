@@ -2,7 +2,7 @@ import React from 'react';
 import { Heart, Folder, CheckCircle2, AlertCircle, BookMarked, Star, BookOpen, Download } from 'lucide-react';
 import { theme } from '../lib/appTheme';
 import { Book, ServerConfig } from '../types';
-import type { StorageDirectory } from '../lib/storageDirectory';
+import { DEFAULT_STORAGE_URI, type StorageDirectory } from '../lib/storageDirectory';
 import type { FavoriteAuthorItem, FavoriteSeriesItem, UiShelf } from '../lib/inpxClient';
 import { mapServerBook, fetchAllReaderBookmarkList, fetchAllReaderAnnotationList, fetchBookmarkedBooks, fetchLibraryView, fetchSmartShelfBooks, fetchShelfInpxExport, isAuthError, shelfKey, type InpxBookItem } from '../lib/inpxClient';
 import DeviceLibraryTab from './DeviceLibraryTab';
@@ -12,6 +12,7 @@ import EntityPreviewRow from './EntityPreviewRow';
 import ShelfCard from './shelves/ShelfCard';
 import ShelfCreateField from './shelves/ShelfCreateField';
 import ViewModeToggle from '../ui/ViewModeToggle';
+import ReadGroups, { type ReadMode } from './ReadGroups';
 import BookSortBar from './catalog/BookSortBar';
 import { LOCAL_BOOK_SORT_OPTIONS, filterBooksLocal, sortBooksLocal, type LocalBookSort } from '../lib/localBookSort';
 import LocalBookFilter from './mybooks/LocalBookFilter';
@@ -210,6 +211,7 @@ export default function MyBooksTab({
   const smartRequestedPageSize = useBookGridPageSize(viewMode);
   /** What the server actually used for the smart shelf page (older servers always answer 24). */
   const [smartPageSize, setSmartPageSize] = React.useState(smartRequestedPageSize);
+  const [readMode, setReadMode] = React.useState<ReadMode>('series');
   const [bookSort, setBookSort] = React.useState<LocalBookSort>('recent');
   const [bookQuery, setBookQuery] = React.useState('');
   const [sectionBySeg, setSectionBySeg] = React.useState<{ favorites: Book[]; read: Book[]; want: Book[]; rated: Book[] }>({
@@ -281,26 +283,17 @@ export default function MyBooksTab({
         return;
       }
       try {
-        const blob = await fetchShelfInpxExport(serverConfig, shelf.id);
-        if (!blob) {
+        const file = await fetchShelfInpxExport(serverConfig, shelf.id, shelf.name, storageDirectory?.uri || DEFAULT_STORAGE_URI);
+        if (!file) {
           toast.error(t('shelves.exportInpxUnavailable'));
           return;
         }
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        const safeName = String(shelf.name || 'shelf').replace(/[\\/:*?"<>|]+/g, '_').trim() || 'shelf';
-        link.href = url;
-        link.download = `${safeName}.inpx.zip`;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 10_000);
-        toast(t('shelves.exportInpxStarted'));
+        toast(t('shelves.exportInpxSaved', { file }));
       } catch (error) {
         toast.error(error instanceof Error ? error.message : t('shelves.exportInpxFailed'));
       }
     },
-    [serverConfig],
+    [serverConfig, storageDirectory?.uri],
   );
 
   const openCollection = React.useCallback(
@@ -532,6 +525,25 @@ export default function MyBooksTab({
       />
       <ViewModeToggle value={viewMode} onChange={setViewMode} />
     </div>
+  );
+
+  const renderSectionBooks = (books: Book[]) => (
+    <CatalogBookList
+      books={books}
+      viewMode={viewMode}
+      serverConfig={serverConfig}
+      storageDirectory={storageDirectory}
+      downloadedBookIds={downloadedBookIds}
+      readingProgressByBookId={readingProgressByBookId}
+      readIds={seg === 'read' ? undefined : readIds}
+      virtualizeList={false}
+      onBookClick={handleBookTap}
+      onBookLongPress={
+        onBookLongPress && seg === 'reading'
+          ? (book) => onBookLongPress(book, { fromReading: true })
+          : onBookLongPress
+      }
+    />
   );
 
   const shelfLoadGen = React.useRef(0);
@@ -1036,26 +1048,19 @@ export default function MyBooksTab({
                         <div className="mb-3 flex items-center justify-between gap-2">
                           {seg === 'favorites' ? (
                             <h3 className={`${textStyles.sectionLabel} ${theme.text}`}>{t('common.books')}</h3>
+                          ) : seg === 'read' ? (
+                            <BookSortBar value={readMode} ariaLabel={t('readGroup.label')}
+                              options={(['series', 'author', 'date', 'all'] as const).map(id => ({ id, label: t(`readGroup.${id}`) }))}
+                              onChange={id => setReadMode(id as ReadMode)} />
                           ) : <span />}
-                          {bookListTools}
+                          {seg === 'read' && readMode !== 'all'
+                            ? <ViewModeToggle value={viewMode} onChange={setViewMode} /> : bookListTools}
                         </div>
                         {noMatches(sortedSectionBooks.length)}
-                        <CatalogBookList
-                          books={sortedSectionBooks}
-                          viewMode={viewMode}
-                          serverConfig={serverConfig}
-                          storageDirectory={storageDirectory}
-                          downloadedBookIds={downloadedBookIds}
-                          readingProgressByBookId={readingProgressByBookId}
-                          readIds={readIds}
-                          virtualizeList={false}
-                          onBookClick={handleBookTap}
-                          onBookLongPress={
-                            onBookLongPress && seg === 'reading'
-                              ? (book) => onBookLongPress(book, { fromReading: true })
-                              : onBookLongPress
-                          }
-                        />
+                        {seg === 'read' && readMode !== 'all'
+                          ? <ReadGroups key={readMode} mode={readMode} books={sortedSectionBooks} serverConfig={serverConfig}
+                              storageDirectory={storageDirectory}>{renderSectionBooks}</ReadGroups>
+                          : renderSectionBooks(sortedSectionBooks)}
                       </div>
                     )}
                   </>

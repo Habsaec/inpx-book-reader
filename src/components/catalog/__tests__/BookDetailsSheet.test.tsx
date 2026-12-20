@@ -15,6 +15,8 @@ vi.mock('../../../lib/inpxClient', async () => {
   return {
     ...actual,
     fetchBookDetails: vi.fn(async () => ({ annotation: '', annotationIsHtml: false })),
+    fetchBookPublishInfo: vi.fn(async () => ({ publishYear: null, isbn: '' })),
+    fetchBookRating: vi.fn(async () => null),
     fetchBookMeta: vi.fn(async () => null),
     fetchBookReviewHtml: vi.fn(async () => ''),
     fetchFacetBooks: vi.fn(async (_config: unknown, facet: string) => {

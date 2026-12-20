@@ -9,6 +9,7 @@
  */
 
 import { ServerConfig } from '../types';
+import { BookStorage } from './bookStoragePlugin';
 import { arrayBufferToBase64 } from './bookStorage';
 import { isNativeApp } from './platform';
 import { isEinkDatasetActive } from './einkMode';
@@ -109,6 +110,7 @@ export interface InpxProfile {
 }
 
 export interface InpxBookItem {
+  readAt?: string;
   editions?: InpxBookItem[];
   editionCount?: number;
   sentToEreader?: boolean;
@@ -1007,6 +1009,8 @@ export function sendToEreader(config: ServerConfig, id: string, format: string) 
 }
 
 export interface YearReviewBook {
+  series?: string;
+  seriesNo?: string | number;
   id: string;
   title: string;
   authors: string;
@@ -1057,6 +1061,7 @@ function normalizeYearReviewBook(raw: unknown): YearReviewBook | null {
     id: toLocalBookId(String(o.id)),
     title: String(o.title ?? ''),
     authors: String(o.authors ?? ''),
+    ...(o.series ? { series: String(o.series), seriesNo: String(o.seriesNo ?? '') } : {}),
     ...coverTonesFromItem(o as Pick<InpxBookItem, 'coverColor' | 'coverLqip'>),
   };
 }
@@ -1309,23 +1314,23 @@ export async function fetchShelfBooks(config: ServerConfig, shelfId: number): Pr
   return apiJson(config, `/api/shelves/${shelfId}/books`);
 }
 
-/**
- * `GET /api/shelves/:id/export-inpx` вЂ” ZIP `books.zip` + `<shelf>.inpx`.
- * Older servers answer 404: return null so the UI can hide/ignore the action gracefully.
- */
-export async function fetchShelfInpxExport(config: ServerConfig, shelfId: number): Promise<Blob | null> {
-  const res = await apiFetch(config, `/api/shelves/${shelfId}/export-inpx`, {
-    headers: { Accept: '*/*' },
-  });
-  if (res.status === 404) return null;
-  if (!res.ok) {
-    const detail = await res.text().catch(() => '');
-    throw new ApiError(
-      t('inpxClient.download', { p: messageFromErrorBody(detail, res.status) }),
-      res.status,
-    );
+/** Stream directly to Android storage, including archives larger than the JS heap. */
+export async function fetchShelfInpxExport(config: ServerConfig, shelfId: number, name: string, treeUri: string): Promise<string | null> {
+  const safeName = Array.from(name.replace(/[\\/:*?"<>|\x00-\x1f]+/g, '_').trim()).slice(0, 48).join('') || 'shelf';
+  const path = safeName + '-' + Date.now() + '.inpx.zip';
+  try {
+    const result = await BookStorage.downloadUrlToStorage({
+      url: normalizeBaseUrl(config.url) + '/api/shelves/' + shelfId + '/export-inpx',
+      headers: authHeader(config),
+      treeUri,
+      path,
+    });
+    if (!result.bytesWritten) throw new Error(t('shelves.exportInpxFailed'));
+    return path;
+  } catch (error) {
+    if (/\bHTTP 404\b/.test(String(error))) return null;
+    throw error;
   }
-  return await res.blob();
 }
 
 /** Полка, закреплённая на главной (`on_home`): обычная, умная или подборка, как на веб-главной. */
@@ -2902,6 +2907,7 @@ export function mapServerBook(
   const rawRate = item.libRate ?? (item as { lib_rate?: unknown }).lib_rate;
   return {
     id: toLocalBookId(item.id),
+    ...(item.readAt ? { readAt: item.readAt } : {}),
     editionCount: item.editionCount,
     sentToEreader: item.sentToEreader,
     title: item.title,

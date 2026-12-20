@@ -7,6 +7,7 @@ import type { StorageDirectory } from '../lib/storageDirectory';
 import { radii, textStyles } from '../ui/tokens';
 import Button from '../ui/Button';
 import EmptyState from '../ui/EmptyState';
+import ReadGroups from './ReadGroups';
 import BookCover from './BookCover';
 import { t, tn, formatNumber, getLocale } from '../i18n';
 
@@ -224,20 +225,21 @@ export default function ProfileYearReview({
         />
       ) : (
         <>
-          <div className="grid grid-cols-5 min-[480px]:grid-cols-6 gap-1.5" aria-label={t('yearReview.mosaic')}>
-            {review.covers.map((book) => (
-              <button
-                key={book.id}
-                type="button"
-                aria-label={book.title}
-                onClick={() => onOpenBook(book)}
-                className={`relative block aspect-[2/3] overflow-hidden rounded ${theme.interactive}`}
-                style={book.coverColor ? { backgroundColor: book.coverColor } : undefined}
-              >
-                {renderCover(book)}
-              </button>
-            ))}
-          </div>
+          <section aria-label={t('yearReview.mosaic')}>
+            <ReadGroups key={year} mode="series" serverConfig={serverConfig} storageDirectory={storageDirectory}
+              books={review.covers.map(book => ({ ...book, author: book.authors.split(':').filter(Boolean).map(name => displayAuthorName(name)).join(', ') }))}>
+              {books => books.map(({ author, ...book }) => (
+                <button key={book.id} type="button" aria-label={book.title} onClick={() => onOpenBook(book)}
+                  className={`w-full flex items-center gap-3 text-left py-1.5 ${theme.focusRing}`}>
+                  <span className="relative w-8 h-12 shrink-0 overflow-hidden rounded-sm">{renderCover(book)}</span>
+                  <span className={`min-w-0 flex-1 ${textStyles.body} ${theme.text}`}>{book.title}
+                    {!book.series && <span className={`block ${textStyles.caption} ${theme.textMuted}`}>{author}</span>}
+                  </span>
+                  {book.series && !!book.seriesNo && <span className={theme.textMuted}>#{book.seriesNo}</span>}
+                </button>
+              ))}
+            </ReadGroups>
+          </section>
           {onOpenRead && review.total > review.covers.length ? (
             <Button variant="secondary" onClick={onOpenRead} className="self-center">
               {t('yearReview.openRead')}

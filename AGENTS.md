@@ -6,6 +6,8 @@
 
 ## ⚡ Контракт разработки (не забывать)
 
+В CatalogPagination нажатие на количество страниц открывает поле «Перейти к странице». OK и Enter вызывают существующий onPageChange. Текущая страница выделена отдельно, как в веб-каталоге.
+
 Перед проверкой интерфейса прочитай `../inpx-library-server/AGENTS.local.md`, если он есть. Используй указанный там сервер разработки и его существующую базу.
 
 > **Приложение разрабатывается исключительно для Android.** iOS, десктоп и веб как продукт не учитываем.
@@ -176,7 +178,7 @@
 - Умные полки (сохранённый фильтр каталога): `GET/POST /api/smart-shelves`, `PUT/DELETE /api/smart-shelves/:id`, `GET /api/smart-shelves/:id/books?page=&pageSize=` (необязательный `pageSize` ≤ 24: приложение просит целые ряды обложек, например 20 при 5 колонках; старый сервер отвечает 24) → `{items,total,page,pageSize}`; полка `{id,name,query,catalogUrl,createdAt}`. `GET /api/smart-shelves?preview=1` добавляет `bookCount` и `previewBookIds`. В «Моих книгах» они идут отдельным списком «Умные полки» (`fetchSmartShelves`); открытие листает `fetchSmartShelfBooks`, удаление — `deleteSmartShelf`. Закрепление на главной — только на сайте
 - `GET /api/home/shelves` — полки (обычные и умные), закреплённые на главной сайта: `{ items: [{ id, kind: 'shelf'|'smart', title, href, items }] }`, пустые не приходят, до 8. Главная приложения показывает их после «Рекомендаций» в том же порядке (`fetchHomeShelves`); «Все» открывает `HomeShelfPanel`: обычная полка — `GET /api/shelves/:id/books`, умная — `GET /api/smart-shelves/:id/books?page=&pageSize=` (целые ряды обложек, до 24); закрепление — только на сайте
 - `GET /api/shelves/:id/books` — книги на полке
-- `GET /api/shelves/:id/export-inpx` — ZIP-пакет `books.zip` (или `books-2.zip`, …) + `<shelf>.inpx` для импорта полки в INPX-совместимый сервер/читалку; проверяет доступ владельца/общей полки, пропускает отсутствующие файлы. В `inpxClient.ts` — `fetchShelfInpxExport` (404 старого сервера → `null`); кнопка/иконка «Экспорт INPX» (`Download`) в `ShelfCard`, `LibraryCollections` и шапке открытой обычной полки `MyBooksTab`, скачивает blob как `<name>.inpx.zip`; для умных полок и при 404 — snackbar «недоступно». `onExportInpx` не показывается для smart-полок
+- `GET /api/shelves/:id/export-inpx` — ZIP-пакет `books.zip` (или `books-2.zip`, …) + `<shelf>.inpx` для импорта полки в INPX-совместимый сервер/читалку; проверяет доступ владельца/общей полки, пропускает отсутствующие файлы. В `inpxClient.ts` — `fetchShelfInpxExport` (404 старого сервера → `null`); кнопка/иконка «Экспорт INPX» (`Download`) в `ShelfCard`, `LibraryCollections` и шапке открытой обычной полки `MyBooksTab`, сохраняет архив через BookStorage в выбранную папку как `<name>-<timestamp>.inpx.zip` и сообщает об успехе после записи; для умных полок и при 404 — snackbar «недоступно». `onExportInpx` не показывается для smart-полок
 - `POST /api/shelves/:id/books` — добавить книгу на полку
 - `DELETE /api/shelves/:id/books/:bookId` — удалить книгу с полки; id с NUL/control-символами — `DELETE /api/shelves/:id/books/b64/:ref`
 
@@ -328,6 +330,8 @@ inpx-book-reader/
 | Читалка | Foliate (в iframe) |
 
 ## 🔧 Ключевые команды
+
+В сборке Vite компоненты «Мои книги» и профиля выделены в my-books и profile. BookStorage подключается статически через bookStoragePlugin, в том числе для экспорта полок.
 
 В режиме разработки Vite ищет зависимости через корневой `index.html`. HTML из `android/app/build` уже содержит собранные ресурсы и не должен попадать в этот поиск. Браузерный `npm run test:e2e` использует ту же конфигурацию.
 
@@ -607,3 +611,5 @@ Round-88 review note: the `pauseListFetch` resume effect yields once before bump
 
 Round-89 review notes: `isAcceptedCrossDevicePull` excludes a decline (non-zero dismissed revision or holder session), so declining a live prompt keeps its dismissal metadata; failed bookmark-title/annotation-note pushes set `bookmarksDirty`/`annotationsDirty` so `bookHasPendingSync`/background selection retry on the next cycle; a debounced background-sync waiter no longer re-adds its already-merged request after another cycle consumed the coalesce bag; and a still-pending fresh cross-device snapshot observed during full sync is kept when its server revision/position/session differs from the captured local one. Regressions: `dismissedHolderSession.test.ts`, `offlineSync.test.ts`, `backgroundSync.test.ts`.
 Round-90 review notes: `skipPosition` sync now applies the same in-flight prompt-state guard as full sync, so a newer live pending snapshot is not overwritten by the older fetched server position or its timestamps; SQLite `setFavoriteAuthors`/`setFavoriteSeries` replace the list in one serialized transaction that is skipped once `freezeLocalWrites()` is set (and `exportPersonalData` waits for that chain); the reader iframe keeps its in-memory store authoritative after a localStorage quota failure instead of re-reading the stale persisted snapshot; and download jobs aborted by `pauseDownloadsForOffline` retain a per-job offline-abort marker so reconnect-before-rejection requeues them instead of leaving a generic interrupted error (a requeued job also clears `finishedAt`). Regressions: `offlineSync.test.ts` (skipPosition prompt race), `localDbSqliteFavorites.test.ts`, `readerBootstrapMemoryStore.test.ts`, `downloadQueueOfflineReconnect.test.ts`.
+
+Web /library/read and Android MyBooksTab group finished books by series by default. Modes are series, author, date (month from /api/library/read items[].readAt) and all (flat). ProfileYearReview and web year/all-time reviews show collapsed series with counts and individually linked volumes using /api/reading-stats/year covers[].series and seriesNo. The preview includes up to 60 books. Missing series go in a separate group.

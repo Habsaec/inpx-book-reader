@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import React from 'react';
 import ProfileScreen from '../ProfileScreen';
@@ -72,6 +72,15 @@ function renderSettings(overrides: Partial<React.ComponentProps<typeof ProfileSc
     </DialogProvider>,
   );
 }
+
+vi.mock('../../lib/coverCache', () => ({
+  peekCoverMemory: () => null,
+  resolveCoverUrl: async () => null,
+}));
+
+beforeEach(() => {
+  vi.spyOn(inpxClient, 'fetchYearReview').mockResolvedValue(null);
+});
 
 afterEach(() => {
   cleanup();
@@ -207,7 +216,7 @@ describe('ProfileScreen', () => {
       topSeries: [{ name: 'цикл', displayName: 'Цикл', count: 3 }],
       ratedCount: 1, averageRating: 5, years: [year, year - 1],
     };
-    const fetchReview = vi.spyOn(inpxClient, 'fetchYearReview').mockImplementation(async (_config, selected) =>
+    const fetchReview = vi.mocked(inpxClient.fetchYearReview).mockImplementation(async (_config, selected) =>
       selected === 'all'
         ? { ...review, year: 'all', allTime: true, byYear: [{ year: year - 1, count: 5 }], busiestYear: year - 1 }
         : { ...review, year: selected ?? year },
@@ -215,6 +224,9 @@ describe('ProfileScreen', () => {
     const actions = { onOpenBook: vi.fn(), onOpenAuthor: vi.fn(), onOpenGenre: vi.fn(), onOpenSeries: vi.fn(), onOpenLibrary: vi.fn() };
     renderSettings({ profile, loading: false, ...actions });
 
+    const singles = await screen.findByRole('button', { name: /Отдельные произведения/ });
+    expect(screen.queryByRole('button', { name: first.title })).toBeNull();
+    fireEvent.click(singles);
     fireEvent.click(await screen.findByRole('button', { name: first.title }));
     fireEvent.click(screen.getByRole('button', { name: /Первая книга года.*Первый роман/ }));
     fireEvent.click(screen.getByRole('button', { name: /Последняя прочитанная.*Последний роман/ }));

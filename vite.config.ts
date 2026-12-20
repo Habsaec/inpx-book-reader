@@ -42,6 +42,8 @@ export default defineConfig(() => {
             if (id.includes('node_modules/motion')) return 'motion';
             if (id.includes('node_modules/lucide-react')) return 'icons';
             if (id.includes('node_modules/react-dom') || id.includes('node_modules/react/')) return 'react-vendor';
+            if (id.endsWith('/src/components/MyBooksTab.tsx') || id.includes('/src/components/mybooks/')) return 'my-books';
+            if (id.endsWith('/src/components/ProfileScreen.tsx')) return 'profile';
             if (id.includes('/src/components/FoliateReader')) return 'reader';
           },
         },

@@ -1,4 +1,5 @@
 export interface Book {
+  readAt?: string;
   editionCount?: number;
   sentToEreader?: boolean;
   id: string;

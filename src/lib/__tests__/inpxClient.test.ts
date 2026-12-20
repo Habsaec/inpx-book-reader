@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
-  fetchProfile, reportReadingTimeApi,
+  fetchProfile, reportReadingTimeApi, fetchShelfInpxExport,
   normalizeBaseUrl,
   authHeader,
   formatAuthorLabel,
@@ -635,4 +635,24 @@ it('uses the device UTC offset for both reading time and profile', async () => {
     offset.mockRestore();
     vi.unstubAllGlobals();
   }
+});
+
+const download = vi.hoisted(() => vi.fn());
+vi.mock('../bookStoragePlugin', () => ({ BookStorage: { downloadUrlToStorage: download } }));
+
+describe('shelf INPX export', () => {
+  it('streams to the selected folder and handles unsupported servers and storage errors', async () => {
+    download.mockResolvedValueOnce({ bytesWritten: 1451 })
+      .mockRejectedValueOnce(new Error('HTTP 404'))
+      .mockRejectedValueOnce(new Error('disk full'));
+    const save = () => fetchShelfInpxExport(baseConfig, 42, 'Sci/Fi', 'downloads://Books');
+    const path = await save();
+    expect(path).toMatch(/^Sci_Fi-[0-9]+[.]inpx[.]zip$/);
+    expect(download).toHaveBeenCalledWith({
+      url: normalizeBaseUrl(baseConfig.url) + '/api/shelves/42/export-inpx',
+      headers: authHeader(baseConfig), treeUri: 'downloads://Books', path,
+    });
+    await expect(save()).resolves.toBeNull();
+    await expect(save()).rejects.toThrow('disk full');
+  });
 });
