@@ -10,7 +10,7 @@
  *  - b64 (book ids with NUL/control chars) URL rewrites: every prefix the client builds must be
  *    rewritten by src/middleware/book-ref-rewrite.js (or have an explicit route, e.g. shelves);
  *  - the download-format registry: client-readable formats (`downloadFormatPreference.ts`),
- *    the options offered in the app, the AGENTS.md documented list and the server's
+ *    the options offered in the app, the docs/agents documented list and the server's
  *    src/download-formats.js must agree (catches KEPUB3-style drift);
  *  - reader-critical endpoints must exist with the expected method.
  *
@@ -32,7 +32,8 @@ const bookRefFile = path.join(root, 'src/lib/bookRef.ts');
 const formatPrefsFile = path.join(root, 'src/lib/downloadFormatPreference.ts');
 const settingsTabFile = path.join(root, 'src/components/SyncSettingsTab.tsx');
 const readerForkFile = path.join(root, 'public/inpx-reader/reader.js');
-const agentsFile = path.join(root, 'AGENTS.md');
+const agentDocs = ['AGENTS.md', 'docs/agents/api-integration.md', 'docs/agents/android-features.md', 'docs/agents/reader-sync-notes.md']
+  .map(file => fs.readFileSync(path.join(root, file), 'utf8')).join('\n');
 const srcDir = path.join(root, 'src');
 
 const failures = [];
@@ -490,10 +491,10 @@ function checkDownloadFormats() {
     : [];
   if (!optionCodes.length) fail('could not read APP_DOWNLOAD_FORMAT_OPTIONS from SyncSettingsTab.tsx');
 
-  const docs = fs.readFileSync(agentsFile, 'utf8');
+  const docs = agentDocs;
   const docsSentence = /Приложение берёт\s+((?:`[^`]+`\s*\/\s*)*`[^`]+`)/.exec(docs);
   const docsFormats = docsSentence ? [...docsSentence[1].matchAll(/`([^`]+)`/g)].map((m) => m[1].trim()) : [];
-  if (!docsFormats.length) fail('could not read the app-readable download-format list from AGENTS.md');
+  if (!docsFormats.length) fail('could not read the app-readable download-format list from docs/agents');
 
   for (const code of clientReadable.keys()) {
     if (!serverFormats.has(code)) fail(`client format ${code} is unknown to the server`, ['downloadFormatPreference.ts APP_READABLE_FORMATS vs src/download-formats.js']);
@@ -503,12 +504,12 @@ function checkDownloadFormats() {
     if (!serverFormats.has(code)) fail(`app downloads-format option ${code} is unknown to the server`, ['SyncSettingsTab.tsx APP_DOWNLOAD_FORMAT_OPTIONS']);
   }
   for (const code of docsFormats) {
-    if (!clientReadable.has(code)) fail(`AGENTS.md documents readable format ${code} but downloadFormatPreference.ts does not follow it`, ['AGENTS.md ↔ downloadFormatPreference.ts']);
-    if (!serverFormats.has(code)) fail(`AGENTS.md documents format ${code} the server does not implement`, ['AGENTS.md ↔ src/download-formats.js']);
+    if (!clientReadable.has(code)) fail(`docs/agents documents readable format ${code} but downloadFormatPreference.ts does not follow it`, ['docs/agents ↔ downloadFormatPreference.ts']);
+    if (!serverFormats.has(code)) fail(`docs/agents documents format ${code} the server does not implement`, ['docs/agents ↔ src/download-formats.js']);
   }
   const undocumentedClient = [...clientReadable.keys()].filter((code) => code !== 'fb2zip' && !docsFormats.includes(code));
   if (undocumentedClient.length) {
-    fail('client follows formats missing from AGENTS.md list', [`AGENTS.md: ${docsFormats.join(', ')}`, `client: ${[...clientReadable.keys()].join(', ')}`]);
+    fail('client follows formats missing from docs/agents list', [`docs/agents: ${docsFormats.join(', ')}`, `client: ${[...clientReadable.keys()].join(', ')}`]);
   }
   // The server's EPUB/KEPUB family is what the app can open: all of it must be followed.
   const serverEpubFamily = [...serverFormats].filter((code) => /^(epub|kepub)/.test(code));
@@ -524,10 +525,10 @@ function checkDownloadFormats() {
   }
 }
 
-// ── Docs: reader AGENTS.md documents /api endpoints (warning only) ──────────
+// ── Docs: reader docs/agents documents /api endpoints (warning only) ──────────
 
 function collectAgentsEndpoints() {
-  const text = fs.readFileSync(agentsFile, 'utf8');
+  const text = agentDocs;
   const endpoints = new Map();
   for (const m of text.matchAll(/`(GET|POST|PUT|PATCH|DELETE)\s+(\/api[^`]+)`/g)) {
     endpoints.set(`${m[1]} ${normalize(m[2])}`, true);
@@ -545,7 +546,7 @@ const agentsEndpoints = collectAgentsEndpoints();
 console.log(`Server routes:   ${serverRoutes.size}`);
 console.log(`Client calls:    ${calls.size} (inpxClient.ts + reader.js api())`);
 console.log(`Source literals: ${literalPaths.size} (other client files)`);
-console.log(`AGENTS.md:       ${agentsEndpoints.size} endpoints documented\n`);
+console.log(`API docs:        ${agentsEndpoints.size} endpoints documented\n`);
 
 for (const [key, where] of [...calls].sort()) {
   const [method, routePath] = key.split(' ', 2);
@@ -594,7 +595,7 @@ const checkDocs = [
 ];
 for (const [method, routePath] of checkDocs) {
   if (!agentsEndpoints.has(`${method} ${routePath}`) && matchRoute(method, routePath).ok) {
-    warnings.push(`Document in AGENTS.md if not already: ${method} ${routePath}`);
+    warnings.push(`Document in docs/agents if not already: ${method} ${routePath}`);
   }
 }
 

@@ -1,5 +1,7 @@
 ## 🔗 Интеграция с INPX Library Server
 
+Команда `npm run verify:api-parity` сверяет вызовы клиента с сервером и читает описание API из `AGENTS.md` и `docs/agents/`. Список поддерживаемых форматов для этой проверки находится в `android-features.md`.
+
 ### API Endpoint'ы сервера
 
 Приложение использует следующие endpoint'ы INPX Library Server:
