@@ -271,3 +271,5 @@ npm run verify:guards
 - [ ] Прогресс чтения синхронизируется
 - [ ] Закладки и заметки синхронизируются
 
+
+GET /api/series-info may include description (plain text). Web and Android prefer it to the first volume annotation. Editing is restricted to administrators on the web series page.

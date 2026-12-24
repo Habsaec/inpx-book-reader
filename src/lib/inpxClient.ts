@@ -778,7 +778,9 @@ export interface SeriesInfo {
   /** Range of INPX catalog dates (years); null when no book is dated. */
   yearFrom: number | null;
   yearTo: number | null;
-  /** Author's series (newer servers): first volume, its annotation is shown on the series screen. */
+  /** Plain text supplied by a library administrator. Older servers omit it. */
+  description?: string;
+  /** Fallback when no description is available. */
   firstBookId?: string | null;
 }
 
@@ -819,6 +821,7 @@ export async function fetchSeriesInfo(config: ServerConfig, seriesName: string):
         : [],
       yearFrom: year(data.yearFrom),
       yearTo: year(data.yearTo),
+      description: typeof data.description === 'string' ? data.description.trim() : undefined,
       firstBookId: data.firstBookId ? String(data.firstBookId) : null,
     };
   } catch (err) {

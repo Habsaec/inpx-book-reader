@@ -54,7 +54,7 @@ interface CatalogDrilldownPanelProps {
   onOpenSeriesNext?: (bookId: string) => void;
   /** Authors, genres, languages, years of the open series (`/api/series-info`); null hides the block. */
   seriesInfo?: SeriesInfo | null;
-  /** First volume's annotation of an author's series. */
+  /** Series description or the first volume's annotation. */
   seriesAnnotation?: { text: string; html: boolean } | null;
   /** Opens an author page (series authors). */
   onOpenAuthor?: (authorName: string) => void;

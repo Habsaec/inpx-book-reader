@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
-  fetchProfile, reportReadingTimeApi, fetchShelfInpxExport,
+  fetchProfile, fetchSeriesInfo, reportReadingTimeApi, fetchShelfInpxExport,
   normalizeBaseUrl,
   authHeader,
   formatAuthorLabel,
@@ -30,6 +30,21 @@ const baseConfig: ServerConfig = {
   password: 'pass',
   connectionStatus: 'connected',
 };
+
+it('keeps the plain series description and supports older servers', async () => {
+  for (const description of ['First line\nSecond <b>line</b>', undefined]) {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+      name: 'Saga', bookCount: 2, firstBookId: 'first', description,
+    })));
+    try {
+      const info = await fetchSeriesInfo(baseConfig, 'Saga');
+      expect(info?.description).toBe(description);
+      expect(info?.firstBookId).toBe('first');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }
+});
 
 describe('normalizeBaseUrl', () => {
   it('adds http for local hosts and strips trailing slash', () => {

@@ -814,9 +814,13 @@ export default function CatalogTab({
     return () => { cancelled = true; };
   }, [selectedSeries, isServerConnected, serverConfig]);
 
-  /* Author's series: the first volume's annotation under the series facts (as on the web series page). */
+  /* Prefer the series description to the annotation of its first volume. */
   const [seriesAnnotation, setSeriesAnnotation] = React.useState<{ text: string; html: boolean } | null>(null);
   React.useEffect(() => {
+    if (seriesInfo?.description) {
+      setSeriesAnnotation({ text: seriesInfo.description, html: false });
+      return;
+    }
     setSeriesAnnotation(null);
     const firstBookId = seriesInfo?.firstBookId;
     if (!firstBookId || !isServerConnected) return;
