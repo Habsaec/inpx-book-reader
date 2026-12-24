@@ -125,7 +125,7 @@ function FlibustaBookRow({
               <Check className="w-3 h-3" strokeWidth={3} aria-hidden />
             </span>
           ) : finished ? (
-            <ReadMark className="top-1 right-1" />
+            <ReadMark />
           ) : null}
         </span>
         <span className="flex-1 min-w-0 flex flex-col justify-center gap-0.5 py-2">

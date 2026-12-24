@@ -216,7 +216,7 @@ function BookCoverTile({
               <span className={`${textStyles.microBold} text-[10px]`}>{Math.round(downloadProgress)}%</span>
             </span>
           ) : null}
-          {finished && !isDownloading ? <ReadMark /> : null}
+          {finished && !selected && !isDownloading ? <ReadMark /> : null}
           {isDownloaded && !isDownloading ? (
             <span
               className="absolute z-[6] bottom-1.5 left-1.5 w-5 h-5 rounded-full bg-black/65 text-white inline-flex items-center justify-center"

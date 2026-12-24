@@ -1,15 +1,13 @@
-import { Check } from 'lucide-react';
 import { t } from '../i18n';
 
-/** One read badge for covers, list thumbs, and the book sheet. */
-export default function ReadMark({ className = 'top-1.5 right-1.5' }: { className?: string }) {
+/** Keep the rating on the left and the read ribbon on the right. */
+export default function ReadMark() {
   return (
-    <span
-      className={`absolute z-[6] w-5 h-5 rounded-full bg-[var(--app-success)] text-white flex items-center justify-center ${className}`}
+    <img
+      src="/read-ribbon.webp"
+      className="pointer-events-none absolute top-0 right-[3%] z-[6] w-[clamp(12px,11%,22px)] h-auto drop-shadow-md"
+      alt={t('common.read')}
       title={t('common.read')}
-      aria-label={t('common.read')}
-    >
-      <Check className="w-3 h-3" strokeWidth={3} aria-hidden />
-    </span>
+    />
   );
 }
