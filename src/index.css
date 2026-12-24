@@ -408,6 +408,13 @@ html[data-eink='1'] .book-cover::after {
     linear-gradient(to bottom, rgba(0, 0, 0, 0.45) 0%, rgba(0, 0, 0, 0) 2px),
     linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0) 7%, rgba(0, 0, 0, 0) 65%, rgba(0, 0, 0, 0.45) 100%);
 }
+.read-badge {
+  width: clamp(15px, 12%, 24px);
+  filter: brightness(1.65) saturate(1.65) drop-shadow(0 0 1px #ffe5a0) drop-shadow(0 2px 2px #000b);
+}
+html[data-eink='1'] .read-badge {
+  filter: brightness(1.65);
+}
 /* E-ink: hide server ribbon — tiles use the pre-badge Star+digit pill instead. */
 html[data-eink='1'] .cover-rating-wrapper {
   display: none !important;
