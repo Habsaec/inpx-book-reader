@@ -37,3 +37,58 @@ it('opens the page count, bounds jumps and keeps adjacent and end links', () => 
   fireEvent.click(screen.getByRole('button', { name: 'Первая страница' }));
   expect(onPageChange).toHaveBeenLastCalledWith(1);
 });
+
+it('rejects whitespace, non-numeric, and decimal page inputs without navigating', () => {
+  const onPageChange = vi.fn();
+  render(<CatalogPagination page={3} pageSize={24} total={240} isAppDark={true} onPageChange={onPageChange} />);
+  const trigger = screen.getByRole('button', { name: /^10 страниц/ });
+  fireEvent.click(trigger);
+
+  const input = screen.getByRole('textbox', { name: /номер страницы/ }) as HTMLInputElement;
+  const selectSpy = vi.spyOn(input, 'select');
+
+  for (const invalid of ['   ', 'abc', '1,2', '2.5']) {
+    selectSpy.mockClear();
+    input.blur();
+    fireEvent.change(input, { target: { value: invalid } });
+    fireEvent.submit(input.form!);
+    expect(document.activeElement).toBe(input);
+    expect(selectSpy).toHaveBeenCalled();
+    expect(screen.getByRole('textbox')).toBe(input);
+    expect(onPageChange).not.toHaveBeenCalled();
+  }
+});
+
+it('clamps out-of-range integers and accepts valid page jumps', () => {
+  const onPageChange = vi.fn();
+  render(<CatalogPagination page={3} pageSize={24} total={240} isAppDark={true} onPageChange={onPageChange} />);
+  const trigger = screen.getByRole('button', { name: /^10 страниц/ });
+
+  fireEvent.click(trigger);
+  let input = screen.getByRole('textbox') as HTMLInputElement;
+  fireEvent.change(input, { target: { value: '0' } });
+  fireEvent.submit(input.form!);
+  expect(onPageChange).toHaveBeenLastCalledWith(1);
+  expect(screen.queryByRole('textbox')).toBeNull();
+
+  fireEvent.click(trigger);
+  input = screen.getByRole('textbox') as HTMLInputElement;
+  fireEvent.change(input, { target: { value: '999' } });
+  fireEvent.submit(input.form!);
+  expect(onPageChange).toHaveBeenLastCalledWith(10);
+  expect(screen.queryByRole('textbox')).toBeNull();
+
+  fireEvent.click(trigger);
+  input = screen.getByRole('textbox') as HTMLInputElement;
+  fireEvent.change(input, { target: { value: ' 7 ' } });
+  fireEvent.submit(input.form!);
+  expect(onPageChange).toHaveBeenLastCalledWith(7);
+  expect(screen.queryByRole('textbox')).toBeNull();
+
+  fireEvent.click(trigger);
+  input = screen.getByRole('textbox') as HTMLInputElement;
+  fireEvent.change(input, { target: { value: '3' } });
+  fireEvent.submit(input.form!);
+  expect(onPageChange).toHaveBeenCalledTimes(3);
+  expect(screen.queryByRole('textbox')).toBeNull();
+});

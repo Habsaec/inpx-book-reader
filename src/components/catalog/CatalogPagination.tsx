@@ -62,11 +62,14 @@ export default function CatalogPagination({
             onSubmit={(event) => {
               event.preventDefault();
               const input = event.currentTarget.elements.namedItem('page') as HTMLInputElement;
-              if (!input.value) {
+              const raw = input.value.trim();
+              if (!/^\d+$/.test(raw)) {
                 input.focus();
+                input.select();
                 return;
               }
-              const target = Math.max(1, Math.min(totalPages, Number(input.value)));
+              const parsed = Number.parseInt(raw, 10);
+              const target = Math.max(1, Math.min(totalPages, parsed));
               setOpen(false);
               if (target !== page) onPageChange(target);
             }}>
