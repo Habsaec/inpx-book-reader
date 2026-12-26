@@ -1,279 +1,54 @@
-# INPX Book Reader — Контекст проекта
+# INPX Book Reader — Контекст и правила проекта
 
-## 🎯 Назначение
+**Мобильная читалка для Android (APK)** — клиентская часть единой экосистемы с **INPX Library Server** (`../inpx-library-server`).
 
-**Мобильная читалка для Android** — клиентская часть экосистемы INPX Library Server.
+> Детальные спецификации вынесены в `docs/agents/*.md`, чтобы `AGENTS.md` оставался компактным (< 60 KB). Новые подробности по API, Android-фичам, сборке и sync добавляйте туда, а не сюда.
 
-## ⚡ Контракт разработки (не забывать)
-
-> Подробные спецификации подсистем вынесены в `docs/agents/*.md`, чтобы `AGENTS.md` оставался компактным (< 60 KB) и не обрезался при загрузке. Новые детали по API, Android-фичам и синхронизации добавляйте в соответствующий файл в `docs/agents/`, а не сюда.
+## Карта документации подсистем
 
 | Подсистема | Документ |
 |---|---|
 | Интеграция с сервером и API endpoint'ы | `docs/agents/api-integration.md` |
-| Android-specific особенности и экраны | `docs/agents/android-features.md` |
-| Синхронизация читалки, prefetch, кэши и регрессии | `docs/agents/reader-sync-notes.md` |
+| Android-фичи, экраны, TTS, виджеты, сборка Vite | `docs/agents/android-features.md` |
+| Синхронизация читалки, prefetch, кэши, регрессии | `docs/agents/reader-sync-notes.md` |
 
-В CatalogPagination нажатие на количество страниц открывает поле «Перейти к странице». OK и Enter вызывают существующий onPageChange. Текущая страница выделена отдельно, как в веб-каталоге.
+## Контракт разработки и жёсткие ограничения
 
-Перед проверкой интерфейса прочитай `../inpx-library-server/AGENTS.local.md`, если он есть. Используй указанный там сервер разработки и его существующую базу.
+Перед проверкой UI прочитай `../inpx-library-server/AGENTS.local.md` (если есть) и используй указанный там dev-сервер и БД.
 
-> **Приложение разрабатывается исключительно для Android.** iOS, десктоп и веб как продукт не учитываем.
-> **Приложение и сервер — единая экосистема.** Любая задача выполняется с учётом обоих репозиториев.
-
-| Принцип | Суть |
+| Правило | Суть |
 |---------|------|
-| **Только Android** | APK + Capacitor + нативные плагины; браузер — только dev-отладка, не целевая платформа |
-| **Чтение** | Только локальный файл после скачивания; сервер — каталог, метаданные, sync, не стриминг контента |
-| API-first | Метаданные и sync — только через `/api/*` сервера, не из FB2/локальных эвристик |
-| Парность изменений | Новый endpoint на сервере → `inpxClient.ts` + UI; новая фича в reader → endpoint на сервере |
-| **Паритет функций (до релиза)** | Любая новая пользовательская функция должна работать на сайте **и** в приложении до релиза (API + `inpxClient.ts` + экран + заметки в `docs/agents/`). Сложные или экспериментальные фичи можно делать в два последовательных шага/коммита (сначала API + веб, затем сразу Android). Только админка и серверная внутрянка — веб-только, и это говорится явно |
-| Рефакторинг и ветки | Точечный локальный рефакторинг внутри затрагиваемого модуля (вынос хелперов, разбиение длинных функций) разрешён, если упрощает задачу. Для крупных или рискованных изменений допустима рабочая ветка с последующим слиянием в `master` (без забытых ad-hoc веток) |
-| Sync по `bookId` | Позиция, закладки, заметки синхронизируются; путь файла на диске — snapshot при скачивании |
-| Серия и путь | `GET /api/books/:id/meta` → `seriesList` из INPX-индекса → `bookStorage.ts`. `Book.series` — lookup-ключ (lowercase, для навигации/фасетов), `Book.seriesDisplay` — человекочитаемое имя из `seriesList[].displayName`; в UI выводить через `seriesLabel(book)` (`src/lib/seriesLabel.ts`) |
-| Перезапуск сервера | После новых routes в `inpx-library-server` |
+| **Только Android (APK)** | Capacitor 7 + нативные плагины (SAF, `MainActivity`). iOS, Windows, macOS, PWA и веб как продукт **не учитываем**. `npm run dev` — только временная отладка |
+| **Чтение локально** | Книга (FB2/EPUB и др. в Foliate) читается **только** из скачанного файла (`Download/INPXLibraryReader`, SAF, очистка при удалении); сервер не стримит текст |
+| **`server.ts` — dev-прокси** | В APK прямой `CapacitorHttp` к серверу. **Запрещено** улучшать/оптимизировать `server.ts`, добавлять endpoint'ы, CORS или чинить SSRF |
+| **API-first** | Метаданные (автор, серия, жанры) и sync — только через `/api/*`, не из FB2/локальных эвристик |
+| **Парность и паритет** | Новый/изменённый API → `src/lib/inpxClient.ts` + UI + `docs/agents/api-integration.md`. Пользовательские фичи должны работать на сайте **и** в приложении до релиза (сложные допустимы в 2 коммита: API + веб, затем Android). Админка/внутрянка — веб-только |
+| **Свой Android UI** | Не привязан к `/lite/` и `styles.css`. Тема в `src/index.css` и `src/lib/appTheme.ts`; опциональный брендинг — `GET /api/settings/ui` |
+| **Sync по `bookId`** | Прогресс, закладки, заметки, избранное и полки синхронизируются с сервером; путь на диске — snapshot при скачивании |
+| **Серия** | `GET /api/books/:id/meta` → `seriesList` → `bookStorage.ts`. `Book.series` — ключ (lowercase), `Book.seriesDisplay` — имя; в UI выводить через `seriesLabel(book)` (`src/lib/seriesLabel.ts`) |
+| **Офлайн** | Сервер нужен для каталога, поиска, скачивания и sync, не для чтения локальной книги. При недоступности — спокойный баннер (без постоянного индикатора LAN/внешней в шапке) |
+| **Сервер и ветки** | После правок routes в `../inpx-library-server` перезапускать сервер. Локальный рефакторинг разрешён; рабочая ветка — только для крупных/рискованных задач со слиянием в `master` |
 
-### Единая экосистема с сервером
+## Стек и структура
 
-Проект разрабатывается в тесной интеграции с **INPX Library Server** (`../inpx-library-server`):
+- **Стек**: Android-only, React 19 + TS, Vite 6 + esbuild, Capacitor 7 (Android), Tailwind CSS 4, Lucide React, Motion, Foliate (iframe).
+- **Пути**: `src/components/` (`FoliateReader.tsx`, `CatalogTab.tsx`, `ProfileTab.tsx`, `SyncSettingsTab.tsx`), `src/hooks/` (`useInpxServer.ts`, `useAppBackButton.ts`, `useBackHandler.ts`), `src/lib/` (`inpxClient.ts`, `bookStorage.ts`, `platform.ts`, `androidChrome.ts`), `src/i18n/` (`ru.ts`/`en.ts`), `public/inpx-reader/reader-i18n-*.json`, `android/`, `server.ts` (dev-only), `docs/` (`docs/ANDROID.md`, `docs/agents/`).
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                  INPX ECOSYSTEM                              │
-├─────────────────────────────────────────────────────────────┤
-│                                                              │
-│  ┌──────────────────┐         ┌──────────────────┐         │
-│  │  Book Reader     │◄───────►│  Library Server  │         │
-│  │  (Android APK)   │  REST   │  (Node.js)       │         │
-│  │                  │  API    │                  │         │
-│  └──────────────────┘         └──────────────────┘         │
-│         ▲                              ▲                     │
-│         │                              │                     │
-│         │    ┌──────────────────┐     │                     │
-│         └────│  Web Interface   │─────┘                     │
-│              │  (Browser UI)    │                           │
-│              └──────────────────┘                           │
-│                                                              │
-└─────────────────────────────────────────────────────────────┘
-```
-
-**Ключевые принципы:**
-
-1. **Единый API и данные** — те же endpoint'ы, sync, метаданные через `/api/*`
-2. **Полная совместимость API** — использование endpoint'ов сервера (`/api/profile`, `/api/library/*`, `/api/catalog`, и т.д.)
-3. **Синхронизация данных** — прогресс чтения, закладки, заметки, избранное синхронизируются с сервером
-4. **Самостоятельный Android UI** — мобильный интерфейс проектируется под Android; **не привязан** к `/lite/` или веб-вёрстке сервера
-
----
-
-## 📦 Связанные проекты
-
-| Проект | Репозиторий | Назначение |
-|--------|-------------|------------|
-| **INPX Library Server** | `../inpx-library-server` | Серверная часть, API, веб-интерфейс |
-| **INPX Book Reader** | `inpx-book-reader` (текущий репо) | Мобильная читалка (Android) |
-
-При разработке всегда учитывать изменения в серверной части и поддерживать обратную совместимость.
-
----
-
-## ⚠️ Ключевые ограничения
-
-### 1. Только Android — без исключений
-
-- Приложение разрабатывается **исключительно для Android (APK)**
-- **Другие системы не учитываем:** iOS, Windows, macOS, PWA, браузер как продукт
-- Capacitor + Android native API (SAF, плагины, MainActivity)
-- Браузер (`npm run dev`) — только временная отладка через `server.ts`, не целевая платформа
-
-### 2. Серверная часть — минимальная
-- `server.ts` — это **только прокси для разработки** в браузере
-- В production (APK) приложение работает **напрямую** с INPX Library Server через CapacitorHttp
-- **Не нужно:**
-  - Улучшать server.ts
-  - Добавлять новые endpoint'ы
-  - Исправлять SSRF-уязвимости (для локальной разработки не критично)
-  - Оптимизировать прокси
-
-### 3. Архитектурное решение
-```
-┌─────────────────┐         ┌─────────────────┐
-│   Android APK   │         │  Браузер (dev)  │
-│   (production)  │         │   (разработка)  │
-└────────┬────────┘         └────────┬────────┘
-         │                           │
-         │ CapacitorHttp           │ /api/proxy
-         │ (напрямую)              │ (через server.ts)
-         │                           │
-         └──────────┬────────────────┘
-                    │
-           ┌────────▼────────┐
-           │ INPX Library    │
-           │ Server (отдельно)│
-           └─────────────────┘
-```
-
-## 📁 Структура проекта
-
-```
-inpx-book-reader/
-├── src/                      # Основной код приложения
-│   ├── components/           # React-компоненты
-│   │   ├── FoliateReader.tsx # Читалка (iframe с Foliate)
-│   │   ├── CatalogTab.tsx    # Вкладка каталога
-│   │   ├── ProfileTab.tsx    # Вкладка профиля
-│   │   ├── SyncSettingsTab.tsx # Настройки
-│   │   └── ...
-│   ├── hooks/                # Custom React hooks
-│   │   ├── useInpxServer.ts  # Хук для работы с сервером
-│   │   ├── useAppBackButton.ts # Android кнопка "Назад"
-│   │   ├── useBackHandler.ts # Обработчик навигации
-│   │   └── ...
-│   ├── lib/                  # Утилиты и API клиенты
-│   │   ├── inpxClient.ts     # REST API клиент
-│   │   ├── bookStorage.ts    # Работа с файловой системой Android
-│   │   ├── platform.ts       # Определение платформы
-│   │   ├── androidChrome.ts  # Android-specific (статус бар)
-│   │   └── ...
-│   ├── types.ts              # TypeScript типы
-│   ├── App.tsx               # Главный компонент
-│   └── main.tsx              # Точка входа
-├── android/                  # Capacitor Android проект
-├── server.ts                 # Прокси для dev (НЕ production!)
-├── package.json
-├── vite.config.ts
-└── docs/                     # Документация
-```
-
-## 🛠️ Технологический стек
-
-| Компонент | Технология |
-|-----------|------------|
-| Платформа | **Android только** |
-| Фреймворк | React 19 + TypeScript |
-| Сборка | Vite 6 + esbuild |
-| Мобильная обёртка | Capacitor 7 (Android) |
-| Стили | Tailwind CSS 4 |
-| UI-иконки | Lucide React |
-| Анимации | Motion (Framer Motion fork) |
-| Читалка | Foliate (в iframe) |
-
-## 🔧 Ключевые команды
-
-В сборке Vite компоненты «Мои книги» и профиля выделены в my-books и profile. BookStorage подключается статически через bookStoragePlugin, в том числе для экспорта полок.
-
-В режиме разработки Vite ищет зависимости через корневой `index.html`. HTML из `android/app/build` уже содержит собранные ресурсы и не должен попадать в этот поиск. Браузерный `npm run test:e2e` использует ту же конфигурацию.
-
-Вкладка каталога загружается и монтируется при первом переходе в неё. После первого открытия она остаётся смонтированной при переключении вкладок. Rollup выделяет код вкладки по динамическому импорту из `App.tsx`.
+## Ключевые команды и проверки
 
 ```bash
-# Разработка в браузере (с прокси)
-npm run dev
-
-# Сборка для Android
-npm run build:android
-
-# Открыть в Android Studio
-npm run android:open
-
-# Линтинг типов
-npm run lint
-
-# Guard'ы парности клиент↔сервер (общий код читалки, позиции, API-контракт)
-npm run verify:guards
+npm run dev            # Отладка в браузере (через dev-прокси)
+npm run build:android  # Сборка Android
+npm run android:open   # Открыть Android Studio
+npm run lint           # Проверка типов TypeScript
+npm run verify:guards  # Guard'ы парности клиент↔сервер (zero-dependency)
 ```
 
-`npm run verify:guards` — три zero-dependency проверки: `verify-position-sync` (копии `position-sync.js` / `reader-shared/*` не разошлись с сервером), `verify-reader-position-shadow`, `verify-api-parity` (HTTP-метод+путь каждого вызова из `inpxClient.ts` и из `api()` форка `public/inpx-reader/reader.js`, служебные `/health` и `/download/:id?format=`, b64-перезапись id с control-символами, реестр форматов скачивания: `downloadFormatPreference.ts` ↔ серверный `src/download-formats.js` ↔ этот AGENTS.md). CI (`.github/workflows/android-ci.yml`) запускает их **до** `npm run build:app`: build:app сам синкает общий код с сервером и иначе замаскировал бы drift вместо падения сборки.
+- `npm run verify:guards` проверяет: `verify-position-sync` (`position-sync.js` / `reader-shared/*` не разошлись с сервером), `verify-reader-position-shadow`, `verify-api-parity` (HTTP-метод + путь вызовов `inpxClient.ts` и `api()` форка `public/inpx-reader/reader.js`, `/health`, `/download/:id?format=`, b64-перезапись control-id, реестр форматов `downloadFormatPreference.ts` ↔ `src/download-formats.js` ↔ `docs/agents/`). CI (`.github/workflows/android-ci.yml`) гоняет их **до** `npm run build:app`, чтобы автосинк не скрыл drift.
+- Перед коммитом серверных правок запускай `npm run check:ecosystem` в `../inpx-library-server` (серверные `lint`, `test` + `verify:guards`). Для сквозных изменений добавляй контрактный тест на весь класс и делай отдельный проход ревью диффа.
 
-Перед завершением или коммитом серверных изменений запускай `npm run check:ecosystem` в `../inpx-library-server` (одним запуском прогоняет `npm run lint`, `npm test` и `npm run verify:guards` в `inpx-book-reader`). Для сквозных изменений (разбиение CSS, auth/rate-limit на маршрутах, переписывание поиска/парсера) добавляй контрактный тест на весь класс (все маршруты / все селекторы / полный диапазон паритета), а не на один частный случай, и делай отдельный проход ревью диффа перед коммитом.
+## Экосистема и чеклист перед релизом
 
-## 🚫 Что НЕ нужно делать
-
-1. **Не улучшать server.ts** — это временный dev-инструмент
-2. **Не добавлять поддержку iOS/Desktop** — только Android
-3. **Не оптимизировать прокси** — в APK он не используется
-4. **Не добавлять CORS заголовки** — в APK CORS не применим
-5. **Не беспокоиться о SSRF** — прокси только для localhost разработки
-
-## ✅ Приоритеты разработки
-
-### 1. Интеграция с INPX Library Server
-- **Полная совместимость API** — все endpoint'ы сервера должны работать в читалке
-- **Синхронизация данных** — прогресс, закладки, заметки, избранное
-- **UI/UX** — самостоятельный мобильный интерфейс; API и sync — как на сервере
-- **Обработка ошибок** — те же сообщения об ошибках, что и на сервере
-
-### 2. Стабильность чтения книг
-- Чтение **только** из скачанного файла на устройстве (не стриминг с сервера)
-- Корректное отображение FB2/EPUB через Foliate
-- Позиция, закладки и заметки — локально; синхронизация с сервером при подключении
-
-### 3. Работа с файловой системой Android
-- Скачивание книг в выбранную папку (по умолчанию `Download/INPXLibraryReader`)
-- Выбор папки хранения через Storage Access Framework
-- Очистка файлов при удалении из библиотеки
-
-### 4. Сервер и «офлайн»
-- **Сервер нужен для:** каталог, поиск, скачивание, синхронизация прогресса/закладок/заметок
-- **Сервер не нужен для:** чтения текста книги (файл уже на диске)
-- Офлайн: спокойный баннер, когда каталог или скачивание недоступны (не постоянный LAN/внешняя в шапке)
-
-### 5. Мобильный UI/UX
-- Адаптация под маленькие экраны
-- Поддержка тёмной/светлой темы
-- Жесты и навигация для Android
-- Обработка кнопки "Назад"
-
-## 📞 Контакты
-
-- Документация: `docs/`
-- Android-инструкция: `docs/ANDROID.md`
-- Сервер: `../inpx-library-server`
-
-## 🔗 Полезные ссылки
-
-- [INPX Library Server на GitHub](https://github.com/Habsaec/inpx-library-server)
-- [INPX Book Reader на GitHub](https://github.com/Habsaec/inpx-book-reader)
-
----
-
-## 🔄 Поддержание единой экосистемы с сервером
-
-### Брендинг библиотеки (опционально)
-
-Если нужно подтянуть оформление с сервера — `GET /api/settings/ui` (название, логотип, палитра, скругление, тени, фон).
-Синхронизация палитры с `styles.css` сервера **не обязательна**; Android-тема живёт в `src/index.css` и `src/lib/appTheme.ts` независимо от `/lite/`.
-
-### При добавлении нового API endpoint на сервере
-
-1. **Изучить реализацию на сервере** (`../inpx-library-server/src/routes/*.js`)
-   - Метод (GET/POST/PUT/DELETE)
-   - Параметры запроса
-   - Формат ответа
-2. **Добавить метод в `src/lib/inpxClient.ts`**
-   - Использовать `apiFetch()` для вызова
-   - Добавить типизацию ответа
-3. **Обновить `docs/agents/api-integration.md`** (секция "API Endpoint'ы сервера")
-   - Добавить новый endpoint в список
-
-### При изменении терминологии на сервере
-
-1. **Проверить `../inpx-library-server/src/i18n.js` и `src/locales/*.js`**
-   - Найти новые/изменённые строки
-2. **Обновить `src/i18n/ru.ts` и `src/i18n/en.ts`** (и `public/inpx-reader/reader-i18n-*.json` для читалки)
-   - Использовать те же формулировки на обоих языках
-   - Сохранять единый стиль сообщений об ошибках
-
-### Проверка перед релизом
-
-- [ ] API и sync работают с сервером
-- [ ] Все API endpoint'ы работают корректно
-- [ ] Терминология единообразна; новые строки есть в `ru.ts` и `en.ts`, английский интерфейс без русского текста
-- [ ] Сообщения об ошибках совпадают
-- [ ] Прогресс чтения синхронизируется
-- [ ] Закладки и заметки синхронизируются
-
-
-GET /api/series-info may include description (plain text). Web and Android prefer it to the first volume annotation. Editing is restricted to administrators on the web series page.
-
-GET /api/books/:id/fantlab and /litres require authentication even for open catalogs (401 for guests). Guest /details returns false for both provider flags. Android already sends authenticated requests.
+- **Новый API**: изучить `../inpx-library-server/src/routes/*.js` → типизированный метод в `src/lib/inpxClient.ts` через `apiFetch()` → обновить `docs/agents/api-integration.md`.
+- **Терминология и i18n**: сверять `../inpx-library-server/src/i18n.js` и `src/locales/*.js` → обновлять `src/i18n/ru.ts`, `en.ts` и `public/inpx-reader/reader-i18n-*.json` (единые ошибки и формулировки; английский UI без русского текста).
+- **Релиз**: API/sync, endpoint'ы, ошибки, `ru`/`en` строки, прогресс/закладки/заметки синхронизируются. Ссылки: `docs/ANDROID.md`, [server](https://github.com/Habsaec/inpx-library-server), [reader](https://github.com/Habsaec/inpx-book-reader).
