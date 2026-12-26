@@ -273,3 +273,5 @@ npm run verify:guards
 
 
 GET /api/series-info may include description (plain text). Web and Android prefer it to the first volume annotation. Editing is restricted to administrators on the web series page.
+
+GET /api/books/:id/fantlab and /litres require authentication even for open catalogs (401 for guests). Guest /details returns false for both provider flags. Android already sends authenticated requests.

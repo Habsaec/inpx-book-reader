@@ -2401,6 +2401,7 @@ export type FantlabResponse =
 
 const FANTLAB_TIMEOUT_MS = 20000;
 
+/** Both providers require authentication even when the catalog is public. Keep 401 handling in apiJson. */
 export async function fetchBookExternalReviews(
   config: ServerConfig,
   bookId: string,
