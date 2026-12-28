@@ -119,6 +119,7 @@ export interface InpxBookItem {
   authors?: string;
   authorsDisplay?: string;
   authorsList?: string[];
+  workTitles?: string[];
   genres?: string;
   genresDisplayList?: string[];
   /** Additive: English genre names (same order as `genresDisplayList`). */
@@ -2919,6 +2920,7 @@ export function mapServerBook(
     editionCount: item.editionCount,
     sentToEreader: item.sentToEreader,
     title: item.title,
+    workTitles: item.workTitles,
     author,
     authors: authors.length ? authors : undefined,
     genre: genreParts[0] || t('common.genreOther'),

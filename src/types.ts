@@ -8,6 +8,7 @@ export interface Book {
   author: string;
   /** One name per person. Facet lookup uses these, not the joined line. */
   authors?: string[];
+  workTitles?: string[];
   genre?: string;
   subgenre?: string;
   series?: string;

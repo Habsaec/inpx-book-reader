@@ -72,6 +72,20 @@ afterEach(() => {
 });
 
 describe('BookDetailsSheet', () => {
+  it('shows included works separately from the collection title', async () => {
+    vi.mocked(fetchBookMeta).mockResolvedValueOnce({
+      id: book.id, title: book.title, workTitles: ['Один', 'Два', 'Три', 'Четыре'],
+    });
+    render(<BookDetailsSheet book={book} onClose={vi.fn()} serverConfig={serverConfig} isServerConnected
+      downloadedBookIds={[]} downloadingId={null} downloadError={null} onDownload={vi.fn()}
+      onOpenBook={vi.fn()} onOpenAuthor={vi.fn()} onOpenSeries={vi.fn()} isAppDark={false} />);
+    const extra = await screen.findByText('Четыре');
+    expect(extra.closest('details')?.open).toBeFalsy();
+    expect(screen.getByText(/Один · Два · Три/)).toBeTruthy();
+    fireEvent.click(extra.closest('details')!.querySelector('summary')!);
+    expect(extra.closest('details')?.open).toBe(true);
+  });
+
   it('switches to the selected edition with its own book ID and formats', async () => {
     const first = { id: book.id, title: book.title, ext: 'fb2' };
     const second = { ...first, id: 'translated', ext: 'epub', lang: 'en', downloadFormats: [{ format: 'epub' }] };

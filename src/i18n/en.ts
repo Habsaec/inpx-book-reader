@@ -248,6 +248,8 @@ export const en: Record<EnKey, string> = {
   'bookDetailsSheet.yourRating': 'Your rating',
   'bookDetailsSheet.of5': '{{n}} of 5',
   'bookDetailsSheet.language': 'Language',
+  'bookDetailsSheet.works': 'Included works',
+  'bookDetailsSheet.moreWorks': 'and {{n}} more',
   'bookDetailsSheet.author': 'Author: {{name}}',
   'bookDetailsSheet.series': 'Series: {{detail}}',
   'bookDetailsSheet.internetIsNeededToDownload': 'Internet is needed to download',

@@ -44,6 +44,7 @@
 - `GET /api/facet-books` — книги по фасету (автор/серия/жанр); additive filters: `genre` (CSV/repeated, OR), `format`, `year`, `minRate`, `hasSeries` (1/0), `lang`; страница серии — «Скачать серию» ставит в очередь все недостающие книги (не ZIP), потолок ~500
 
 #### Книги и контент
+- `GET /api/books/:id/meta` возвращает для выбранного издания также `workTitles?: string[]` в порядке ввода. Старые серверы могут не прислать список. Поиск по произведениям выполняет сервер.
 - `GET /api/books/:id/meta` — метаданные из INPX-индекса (`seriesList`, автор, жанры) — **источник правды для скачивания и путей на диске**
 - `GET /api/books/:id/content` — скачать книгу
   - ID с NUL/control-символами (Flibusta): путь `/api/books/b64/<base64url>/content` (см. `bookRef.ts` / серверный `book-ref.js`), иначе HTTP 400

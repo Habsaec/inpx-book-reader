@@ -242,6 +242,8 @@ export const ru = {
   'bookDetailsSheet.yourRating': 'Ваша оценка',
   'bookDetailsSheet.of5': '{{n}} из 5',
   'bookDetailsSheet.language': 'Язык',
+  'bookDetailsSheet.works': 'В сборнике',
+  'bookDetailsSheet.moreWorks': 'и ещё {{n}}',
   'bookDetailsSheet.author': 'Автор: {{name}}',
   'bookDetailsSheet.series': 'Серия: {{detail}}',
   'bookDetailsSheet.internetIsNeededToDownload': 'Нужен интернет для скачивания',

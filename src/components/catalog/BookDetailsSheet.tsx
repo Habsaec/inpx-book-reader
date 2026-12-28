@@ -72,6 +72,7 @@ function mergeBookFacts(base: Book, extra: Book): Book {
   if (extra.id !== base.id) return base;
   return {
     ...base,
+    workTitles: extra.workTitles ?? base.workTitles,
     year: base.year || extra.year,
     size: base.size || extra.size,
     rating: base.rating || extra.rating,
@@ -612,6 +613,20 @@ export default function BookDetailsSheet({
                           </BookSheetMetaLink>
                         </React.Fragment>
                       ))}
+                    </div>
+                  ) : null}
+                  {detail.workTitles?.length ? (
+                    <div className={`mt-2 [overflow-wrap:anywhere] ${textStyles.body} ${theme.text}`}>
+                      <strong>{t('bookDetailsSheet.works')}</strong>{' '}
+                      {detail.workTitles.slice(0, 3).join(' · ')}
+                      {detail.workTitles.length > 3 && (
+                        <details key={detail.id}>
+                          <summary className={`py-2 ${theme.textMuted}`}>
+                            {t('bookDetailsSheet.moreWorks', { n: detail.workTitles.length - 3 })}
+                          </summary>
+                          {detail.workTitles.slice(3).join(' · ')}
+                        </details>
+                      )}
                     </div>
                   ) : null}
                   {detail.series ? (
