@@ -2742,6 +2742,7 @@ export function bookContentUrl(config: ServerConfig, bookId: string): string {
 }
 
 /**
+ * Both endpoints include server-side manual FB2/EPUB edits on new downloads.
  * URL of the file to save on disk: the reader's source (`/content`) or, with a format from
  * the account «Формат скачивания», the server-converted file (`/download/:id?format=`).
  */
