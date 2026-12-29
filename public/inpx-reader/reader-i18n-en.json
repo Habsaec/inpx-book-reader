@@ -106,7 +106,7 @@
     "app.blockHeightHint": "Maximum text height in scroll mode",
     "app.bookmark": "Bookmark",
     "app.brightness": "Brightness",
-    "app.brightnessHint": "Or swipe up/down at the left edge of the screen",
+    "app.brightnessHint": "Swipe up or down along the left edge. Closing the book or leaving the app restores system brightness.",
     "app.cancel": "Cancel",
     "app.choose": "Choose",
     "app.color": "Color",

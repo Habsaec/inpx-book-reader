@@ -141,3 +141,31 @@ describe('reading gestures do not steal the page', () => {
     expect(linkIn).not.toContain('applySettings()');
   });
 });
+
+describe('Android brightness at book open', () => {
+  it.each([{ onyx: false, level: 0 }, null])('never writes saved brightness for %j', async (state) => {
+    const source = readPublic('inpx-reader/reader.js');
+    const refresh = sliceFn(source, 'function refreshLightState()', 'function flushRawTarget');
+    const ready = source.indexOf("if (e.data?.type !== 'inpx-native-ready')");
+    const handler = source.slice(source.lastIndexOf("window.addEventListener('message'", ready),
+      source.indexOf('function initBrightnessGesture()', ready));
+    const writes: number[] = [];
+    const reads: unknown[] = [];
+    const { runInNewContext } = await import('node:vm');
+    const parent = {};
+    runInNewContext(refresh + handler, {
+      window: {
+        parent, __INPX_NATIVE: { getFrontLightState: async () => state },
+        addEventListener: (_: string, fn: Function) => fn({ source: parent, data: { type: 'inpx-native-ready', ready: true } }),
+      },
+      hasSavedBrightness: () => true, readBrightnessLevel: () => 0.05,
+      isAppEinkMode: () => false, S: {}, isLightAdjustActive: () => false,
+      isLightUiBusy: () => false, initWarmthGesture: () => {},
+      applyBrightnessLevel: (v: number) => writes.push(v),
+      applyLightStateFromNative: (v: unknown) => reads.push(v),
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    expect(writes).toEqual([]);
+    if (state) expect(reads).toContain(state);
+  });
+});

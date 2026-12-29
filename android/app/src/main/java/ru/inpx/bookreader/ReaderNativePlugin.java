@@ -533,10 +533,29 @@ public class ReaderNativePlugin extends Plugin {
         });
     }
 
+    @Override
+    protected void handleOnPause() {
+        super.handleOnPause();
+        Window window = getActivity().getWindow();
+        WindowManager.LayoutParams params = window.getAttributes();
+        if (params.screenBrightness >= 0f) {
+            params.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+            window.setAttributes(params);
+            // Quick task switches can skip WebView visibilitychange.
+            JSObject state = new JSObject();
+            state.put("onyx", false);
+            state.put("level", windowBrightnessOrDefault());
+            forwardFrontLightToReader(state);
+        }
+    }
+
     private float windowBrightnessOrDefault() {
         WindowManager.LayoutParams params = getActivity().getWindow().getAttributes();
         float level = params.screenBrightness;
-        return level < 0 ? 1f : level;
+        if (level >= 0f) return level;
+        int system = Settings.System.getInt(getContext().getContentResolver(),
+            Settings.System.SCREEN_BRIGHTNESS, 255);
+        return Math.max(0, Math.min(255, system)) / 255f;
     }
 
     private void putFrontLightLevelAlias(JSObject ret) {

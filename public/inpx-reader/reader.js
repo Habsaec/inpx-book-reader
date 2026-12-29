@@ -6440,15 +6440,6 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     }
   }
 
-  function hasSavedBrightness() {
-    try {
-      const raw = JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) || '{}');
-      return Number.isFinite(Number(raw.brightness));
-    } catch {
-      return false;
-    }
-  }
-
   function readBrightnessLevel() {
     try {
       const raw = JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) || '{}');
@@ -6668,7 +6659,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     }
     return window.__INPX_NATIVE.getFrontLightState()
       .then((res) => {
-        if (res?.onyx === false) return null;
+        if (!res || isLightAdjustActive()) return null;
         applyLightStateFromNative(res, { persist: false, force: !isLightUiBusy() });
         return res;
       })
@@ -6979,47 +6970,36 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     if (e.data?.type !== 'inpx-native-ready') return;
     brightnessInitPending = false;
     nativeBrightnessAvailable = Boolean(e.data.ready);
-    // Только читаем с устройства. Не пишем localStorage → железу при старте.
-    if (nativeBrightnessAvailable && window.__INPX_NATIVE?.getFrontLightState) {
-      refreshLightState().then((res) => {
-        if (isLightAdjustActive()) return;
-        if (res) applyLightStateFromNative(res, { persist: true });
-        else if (hasSavedBrightness() && !(isAppEinkMode() || S.theme === 'eink')) {
-          applyBrightnessLevel(readBrightnessLevel(), { persist: false });
-        }
-      });
-    } else if (nativeBrightnessAvailable && window.__INPX_NATIVE?.getBrightness) {
-      window.__INPX_NATIVE.getBrightness().then((res) => {
-        if (isLightAdjustActive()) return;
-        if (applyLightStateFromNative(res, { persist: true }) != null) return;
-        if (hasSavedBrightness() && !(isAppEinkMode() || S.theme === 'eink')) {
-          applyBrightnessLevel(readBrightnessLevel(), { persist: false });
-        }
-      }).catch(() => {});
-    } else if (hasSavedBrightness() && !(isAppEinkMode() || S.theme === 'eink')) {
-      applyBrightnessLevel(readBrightnessLevel(), { persist: false });
-    }
+    // При открытии книги и возврате из фона яркостью управляет Android.
+    syncDeviceBrightness();
     initWarmthGesture();
   });
+
+  function syncDeviceBrightness() {
+    if (!nativeBrightnessAvailable) return;
+    if (window.__INPX_NATIVE?.getFrontLightState) {
+      void refreshLightState();
+    } else if (window.__INPX_NATIVE?.getBrightness) {
+      window.__INPX_NATIVE.getBrightness().then((res) => {
+        if (!isLightAdjustActive()) applyLightStateFromNative(res);
+      }).catch(() => {});
+    }
+  }
 
   function initBrightnessGesture() {
     window.__INPX_SET_BRIGHTNESS = (level, opts) => applyBrightnessLevel(level, opts || {});
     wireLightSliderDelegation();
     if (window.__INPX_NATIVE?.setBrightness && window.parent !== window) {
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) syncDeviceBrightness();
+      });
       brightnessInitPending = true;
       window.parent.postMessage({ type: 'inpx-reader-native-handshake' }, '*');
       setTimeout(() => {
         if (!brightnessInitPending) return;
         brightnessInitPending = false;
-        // Без записи на устройство: только LCD software / уже прочитанное состояние
-        if (hasSavedBrightness() && !(isAppEinkMode() || S.theme === 'eink')) {
-          applyBrightnessLevel(readBrightnessLevel(), { persist: false });
-        }
         initWarmthGesture();
       }, 500);
-    } else if (hasSavedBrightness() && !(isAppEinkMode() || S.theme === 'eink')) {
-      applyBrightnessLevel(readBrightnessLevel(), { persist: false });
-      initWarmthGesture();
     } else {
       initWarmthGesture();
     }
