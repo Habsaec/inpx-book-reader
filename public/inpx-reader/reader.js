@@ -1189,7 +1189,17 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
 
   function updateBookPageDisplay(loc) {
     if (!bookPagesEl || !bookPageLeft || !bookPageRight) return;
-    if (!view || view.isFixedLayout) {
+    if (view?.isFixedLayout && view.book?.sections?.length) {
+      const total = view.book.sections.length;
+      const current = Math.min(total, Math.max(1, (loc?.section?.current ?? view.renderer.index ?? 0) + 1));
+      lastPageInfo = { current, total, chapterLeft: null, chapterLabel: lastPageInfo.chapterLabel };
+      bookPageLeft.textContent = String(current);
+      bookPageRight.textContent = String(total);
+      bookPagesEl.classList.remove('is-hidden');
+      syncStatusStrip();
+      return;
+    }
+    if (!view) {
       hideBookPageDisplay();
       return;
     }
@@ -1219,8 +1229,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
 
     ensureBookPageLayoutKey();
     const tp = Math.max(0, pages - 2);
-    const prevTp = sectionPaginatorPages.get(index) ?? 0;
-    sectionPaginatorPages.set(index, Math.max(prevTp, tp));
+    if (tp > 0) sectionPaginatorPages.set(index, tp);
 
     let screenInSection;
     if (page <= 0) screenInSection = 0;
@@ -1250,25 +1259,26 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
       return 2800;
     }
 
+    const cps = charsPerScreenGuess();
     function textPagesForSection(j) {
       const s = secs[j];
       if (!s || s.linear === 'no') return 0;
       if (sectionPaginatorPages.has(j)) return sectionPaginatorPages.get(j);
       const sz = s.size || 0;
       if (sz <= 0) return 1;
-      const cps = charsPerScreenGuess();
       return Math.max(1, Math.round(sz / cps));
     }
 
+    const counts = Array.from(secs, (_, j) => textPagesForSection(j));
     function sumScreensUpTo(beforeIndex) {
       let sum = 0;
-      for (let j = 0; j < beforeIndex; j++) sum += textPagesForSection(j);
+      for (let j = 0; j < beforeIndex; j++) sum += counts[j];
       return sum;
     }
 
     function totalScreensBook() {
       let t = 0;
-      for (let j = 0; j < secs.length; j++) t += textPagesForSection(j);
+      for (let j = 0; j < secs.length; j++) t += counts[j];
       return Math.max(1, t);
     }
 
@@ -1299,9 +1309,10 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
 
     const chapterScreens = textPagesForSection(index);
     lastPageInfo = {
+      counts, dual,
       current: dual ? (2 * globalScreen0 + 1) : (globalScreen0 + 1),
       total: dual ? Math.max(1, totalScreens * 2) : totalScreens,
-      chapterLeft: Math.max(0, chapterScreens - screenInSection),
+      chapterLeft: Math.max(0, chapterScreens - screenInSection - 1),
       chapterLabel: lastPageInfo.chapterLabel || '',
     };
     syncStatusStrip();
@@ -1931,7 +1942,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     chromeAnim?.cancel();
     const bars = [$('toolbar'), $('reader-footer')].filter(Boolean);
     if (motionReduced()) {
-      bars.forEach((el) => { el.style.transform = ''; });
+      bars.forEach((el) => { el.style.transform = ''; el.style.clipPath = ''; });
       chromeAnim = null;
       return;
     }
@@ -1943,6 +1954,8 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
       const to = show ? 0 : hiddenY;
       return springScalar(readTranslateY(el), to, 0, (y) => {
         el.style.transform = `translateY(${y}px)`;
+        // Keep moving buttons and titles below Android's status icons.
+        if (el.id === 'toolbar') el.style.clipPath = y < 0 ? `inset(calc(var(--r-safe-top) + ${-y}px) 0 0)` : '';
       });
     });
     chromeAnim = { cancel() { handles.forEach((h) => h.cancel()); } };
@@ -2314,7 +2327,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
       if (ok) rssPage.textContent = `${lastPageInfo.current} / ${lastPageInfo.total}`;
     }
     if (rssChapterLeft) {
-      const ok = S.statusShowChapterLeft && lastPageInfo.total > 0;
+      const ok = S.statusShowChapterLeft && lastPageInfo.total > 0 && lastPageInfo.chapterLeft != null;
       rssChapterLeft.hidden = !ok;
       if (ok) rssChapterLeft.textContent = `−${lastPageInfo.chapterLeft}`;
     }
@@ -2435,11 +2448,32 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     const total = lastPageInfo.total;
     if (!(total > 0)) return;
     const p = Math.min(total, Math.max(1, Math.round(Number(page1) || 1)));
+    if (view?.isFixedLayout) {
+      await view.goTo(p - 1);
+      return;
+    }
+    const { counts, dual } = lastPageInfo;
+    const renderer = view?.renderer;
+    if (counts && renderer?.scrollToPageIndex && !renderer.scrolled) {
+      let screen = Math.floor((p - 1) / (dual ? 2 : 1));
+      for (let index = 0; index < counts.length; index++) {
+        if (screen < counts[index]) {
+          if (renderer.getContents()[0]?.index !== index) await view.goTo(index);
+          if (renderer.getContents()[0]?.index !== index) return;
+          const last = Math.max(1, renderer.pages - 2);
+          await renderer.scrollToPageIndex(p === total ? last : Math.min(last, screen + 1));
+          return;
+        }
+        screen -= counts[index];
+      }
+    }
     const frac = total <= 1 ? 0 : (p - 1) / (total - 1);
     await seekReaderToFraction(frac);
   }
 
+  let gotoLastField = 'pct';
   function openGotoDialog() {
+    gotoLastField = 'pct';
     if (!gotoOverlay) return;
     hideSelMenu();
     const pct = fractionToProgress(currentFraction);
@@ -2476,7 +2510,6 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
   function initGotoDialog() {
     if (!gotoOverlay || gotoOverlay.dataset.wired === '1') return;
     gotoOverlay.dataset.wired = '1';
-    let gotoLastField = 'pct';
     const pctSl = $('rg-pct');
     const pctNum = $('rg-pct-num');
     const pageEl = $('rg-page');
@@ -3481,27 +3514,27 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     try { const d = await api('GET', '/bookmarks'); bookmarksData = Array.isArray(d) ? d : []; } catch { bookmarksData = []; }
   }
 
+  const pendingBookmarks = new Set();
   function addBookmark() {
     if (!view?.lastLocation) return;
     const loc = view.lastLocation;
     const saved = readerPositionFromLocation(loc);
-    const pos = isFb2Active()
-      ? (saved.fb2Href || loc.cfi || saved.position || '')
-      : (loc.cfi || saved.position || '');
-    if (!pos) return;
+    const pos = annotationGoTarget(loc.cfi) || saved.fb2Href || saved.position;
+    if (!pos || pendingBookmarks.has(pos)) return;
+    pendingBookmarks.add(pos);
     const title = fb2TocLabel(loc.tocItem?.label, loc.tocItem?.href) || rtp('readerJs.positionPct', { n: Math.round((loc.fraction ?? 0) * 100) });
     api('POST', '/bookmarks', { position: pos, title }).then(r => {
       if (r.ok) {
         postReaderHaptic('medium');
         toast(rt('readerJs.bookmarkAdded'));
-        loadBookmarks().then(renderBmTab);
+        return loadBookmarks().then(renderBmTab);
       } else {
         toast(rt('readerJs.saveFailed') || 'Error');
       }
     }).catch((err) => {
       console.error(err);
       toast(err?.message || rt('readerJs.saveFailed') || 'Error');
-    });
+    }).finally(() => pendingBookmarks.delete(pos));
   }
 
   async function removeBookmark(id) {
@@ -3587,6 +3620,12 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
       const cfi = btn.dataset.searchCfi;
       if (cfi) void navigateToReaderPosition(cfi);
     });
+  }
+
+  function cancelBookSearch() {
+    clearTimeout(searchDebounce);
+    searchSeq++;
+    view?.clearSearch?.();
   }
 
   function runBookSearch(query) {
@@ -3678,8 +3717,16 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
   };
 
   window.__READER_RELOAD_ANNOTATIONS__ = async function reloadReaderAnnotations() {
+    const previous = annotationsData;
     await loadAnnotations();
+    const current = new Set(annotationsData.map(a => a.cfi));
+    for (const a of previous) {
+      if (a.cfi && !current.has(a.cfi)) {
+        try { await view?.deleteAnnotation?.({ value: a.cfi }); } catch { /* unloaded section */ }
+      }
+    }
     applyAllAnnotations();
+    if (activePanelTab === 'notes') renderNotesTab();
   };
 
   let selMenuAnim = null;
@@ -3929,6 +3976,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
       }
     }
     activeSel = null;
+    pendingNote = null;
     closeNoteEditor();
     if (activePanelTab === 'notes') renderNotesTab();
   }
@@ -4025,7 +4073,11 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     $('rsm-share')?.addEventListener('click', () => { void shareSelText(); });
     $('rsm-remove')?.addEventListener('click', removeActiveAnnotation);
     $('rne-cancel')?.addEventListener('click', closeNoteEditor);
-    $('rne-save')?.addEventListener('click', saveNoteEditor);
+    $('rne-save')?.addEventListener('click', async e => {
+      const button = e.currentTarget;
+      button.disabled = true;
+      try { await saveNoteEditor(); } finally { button.disabled = false; }
+    });
     $('reader-note-editor')?.addEventListener('click', e => { if (e.target?.id === 'reader-note-editor') closeNoteEditor(); });
     document.addEventListener('pointerdown', e => {
       const sm = $('reader-sel-menu');
@@ -4229,7 +4281,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     refreshTriggers();
     clearTimeout(chromeTimer);
     setChromeVisible(false);
-    if (activePanelTab === 'search') { try { view?.clearSearch?.(); } catch { /* */ } }
+    if (activePanelTab === 'search') cancelBookSearch();
     requestEinkPanelRefresh();
   }
   function openPanel(tab, { toggle = true } = {}) {
@@ -4288,9 +4340,14 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     }
   }
   function switchTab(tab) {
+    if (activePanelTab === 'search' && tab !== 'search') cancelBookSearch();
     activePanelTab = tab;
     syncPanelMobileMode(tab);
-    panelTabs.forEach(t => t.classList.toggle('is-active', t.dataset.tab === tab));
+    panelTabs.forEach(t => {
+      t.classList.toggle('is-active', t.dataset.tab === tab);
+      t.setAttribute('aria-selected', String(t.dataset.tab === tab));
+    });
+    if (tab === 'bookmarks') updateBmCard();
     panelBodies.forEach(b => { b.hidden = b.dataset.panelTab !== tab; });
     const pm = getPanelMeta(tab);
     if (panelKickerEl) panelKickerEl.textContent = pm.kicker;
@@ -4302,7 +4359,12 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     if (tab === 'toc') scrollTocToCurrent();
     if (tab === 'search') {
       const inp = $('book-search-input');
-      if (inp) setTimeout(() => { try { inp.focus(); } catch { /* */ } }, 60);
+      if (inp) {
+        runBookSearch(inp.value);
+        setTimeout(() => {
+          if (activePanelTab === 'search' && panelOverlay.classList.contains('is-open')) inp.focus();
+        }, 60);
+      }
     }
   }
   panelOverlay.addEventListener('click', e => {
@@ -5286,6 +5348,23 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
   }
 
   /* ===== TTS (read aloud): player, highlight, settings — reader-shared/reader-tts.js (from the server) ===== */
+  const speechDock = document.getElementById('reader-tts-dock');
+  let stoppedSpeechRange = null;
+  if (speechDock) {
+    new ResizeObserver(() => {
+      document.body.style.setProperty('--tts-dock-height', speechDock.offsetHeight + 'px');
+      const stopped = stoppedSpeechRange;
+      stoppedSpeechRange = null;
+      if (!speechDock.offsetHeight && stopped) {
+        // Wait for Foliate to lay out the taller columns before resolving the word.
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          if (!speechDock.offsetHeight) void view?.renderer?.revealSpeech?.(stopped);
+        }));
+      } else if (speechDock.offsetHeight && S.ttsFollow !== false) {
+        requestAnimationFrame(() => readerTts?.locate());
+      }
+    }).observe(speechDock);
+  }
   readerTts = createReaderTts({
     getView: () => view,
     getSettings: () => S,
@@ -5307,6 +5386,15 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
       setChromeVisible(false);
     },
     onSpeechStart: () => { void startTtsKeepalivePlayback(); },
+    onSpeechStop: range => {
+      const renderer = view?.renderer;
+      if (!speechDock?.offsetHeight || renderer?.scrolled) return;
+      const visible = renderer?.visibleTextRange?.();
+      if (!visible) return;
+      // Preserve manual browsing when the spoken word is on another page.
+      stoppedSpeechRange = range && visible.startContainer.ownerDocument === range.startContainer.ownerDocument
+        && visible.isPointInRange(range.startContainer, range.startOffset) ? range.cloneRange() : visible;
+    },
     canAdvance: ttsCanAdvanceAfterUtterance,
     /* Нативный движок: пауза = TtsPlaybackManager.pause() (уведомление и foreground-сервис живут). */
     get nativePause() { return Boolean(window.__INPX_USE_NATIVE_TTS); },
@@ -5447,7 +5535,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
   const bookSearchInput = $('book-search-input');
   if (bookSearchInput) {
     bookSearchInput.addEventListener('input', () => {
-      clearTimeout(searchDebounce);
+      cancelBookSearch();
       searchDebounce = setTimeout(() => runBookSearch(bookSearchInput.value), 350);
     });
     bookSearchInput.addEventListener('keydown', e => {
@@ -8040,7 +8128,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     if (e === 'djvu' || e === 'djv') return 'djvu';
     if (e === 'pdf' || e === 'txt' || e === 'text') return 'foliate';
     if (raw === 'zip' || raw.endsWith('.zip')) return 'foliate';
-    if (e === 'fb2' || e === 'fbz' || e === 'epub' || e === 'mobi' || e === 'azw3' || e === 'kf8' || e === 'cbz') return 'foliate';
+    if (e === 'fb2' || e === 'fbz' || e === 'epub' || e === 'mobi' || e === 'azw' || e === 'azw3' || e === 'kf8' || e === 'cbz') return 'foliate';
     return 'unsupported';
   }
 
@@ -8123,6 +8211,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     if (isZipMagic(h)) {
       const zipKind = await inspectZipBookKind(buffer);
       if (zipKind) return zipKind;
+      if (fb === 'cbz') return 'cbz';
       if (fb.includes('epub')) return 'epub';
       if (fb === 'fb2' || fb === 'fbz' || fb === 'zip' || raw === 'fb2.zip') return 'fb2.zip';
       if (fb.includes('mobi') || fb.includes('azw')) return fb;

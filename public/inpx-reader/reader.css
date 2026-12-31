@@ -316,7 +316,7 @@ body.chrome-hidden .reader-tts-dock{
   top:var(--r-safe-top);
   right:var(--r-safe-right);
   /* Только статус, не футер: hide/show chrome не меняет высоту колонок. */
-  bottom:max(var(--r-safe-bottom), var(--r-status-h));
+  bottom:calc(max(var(--r-safe-bottom), var(--r-status-h)) + var(--tts-dock-height, 0px));
   left:var(--r-safe-left);
   overflow:hidden;
   background:var(--r-bg);

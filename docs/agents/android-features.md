@@ -118,3 +118,17 @@
 ### Прочитанные книги
 
 ReadMark показывает локальную ленту /read-ribbon.webp справа сверху без затемнения обложки. Как и в вебе, яркость повышена только у ленты, её ширина составляет 12% обложки (15–24 пикселя). На E-Ink тени отключены. Рейтинг остаётся слева. При выборе книги галочка выбора временно заменяет ленту.
+
+### Позиция озвучки
+В Android ResizeObserver резервирует высоту плеера в #reader-body. После перевёрстки возвращаемся к озвучиваемому слову при включённом слежении. Общий reader-tts использует границы слов и при выключенной подсветке. Без onRangeStart ориентиром остаётся фраза.
+Если нативный движок не подтвердил старт, первая повторная попытка остаётся через 2,5 с. Для последующих попыток даём 7,5 с на подготовку фразы.
+
+### Reader navigation on Android
+
+Page jumps use the same section screen counts as the status strip. Unvisited sections are estimates until rendered. Two-page spreads share one screen. Remaining pages exclude the current screen. New bookmarks store the first visible CFI, including in FB2. Existing chapter links still open. Closing search or changing tabs cancels pending results. When testing, jump between sections, return via a bookmark, and verify the first visible line after reopening in scroll mode.
+
+Fixed-layout PDF and CBZ use one section per page. Page numbers start at 1 in the UI and 0 in Foliate. Keep the CBZ extension for image ZIPs without EPUB or FB2 metadata. AZW uses the MOBI loader for unencrypted books.
+
+When an incoming sync changes only the note body, refresh the open Notes tab. On deletion remove the corresponding highlight as well. Test both while the same chapter stays visible.
+
+When stopping speech in paged mode, keep the visible spoken word on screen after the player collapses. If the reader has browsed away, retain the browsed page instead.

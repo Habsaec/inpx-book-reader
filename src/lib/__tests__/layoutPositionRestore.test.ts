@@ -178,7 +178,7 @@ describe('layout position restore after typography change', () => {
     );
     const source = readText(paginatorPath);
     const fnStart = source.indexOf('async #scrollToAnchor(anchor, reason = \'anchor\')');
-    const fnEnd = source.indexOf('#getVisibleRange()', fnStart);
+    const fnEnd = source.indexOf('visibleTextRange()', fnStart);
     const fn = source.slice(fnStart, fnEnd);
     const numericIdx = fn.indexOf('if (numericDest)');
     const pinHijack = fn.indexOf('if (this.#textOffset != null)');
@@ -211,7 +211,7 @@ describe('layout position restore after typography change', () => {
     const reader = readText(readerPath);
     const css = readText(cssPath);
     expect(css).toContain('.reader-restore-veil');
-    expect(css).toContain('bottom:max(var(--r-safe-bottom), var(--r-status-h));');
+    expect(css).toContain('bottom:calc(max(var(--r-safe-bottom), var(--r-status-h)) + var(--tts-dock-height, 0px));');
     expect(css).not.toMatch(/#reader-body\{[^}]*bottom:var\(--r-bottom-reserve\)/);
     expect(reader).not.toContain('applyReserveAndRelayout');
     expect(css).not.toMatch(/html\.is-restoring-position\s+foliate-view\s*\{\s*visibility:\s*hidden/);
@@ -230,7 +230,7 @@ describe('layout position restore after typography change', () => {
     expect(reader.slice(resizeStart, resizeEnd)).toContain('is-restoring-position');
     expect(reader).toContain('__READER_WAIT_OPEN_SYNC__');
     expect(reader).toContain('__SHOW_DEFERRED_CROSS_DEVICE_PROMPT__');
-    const bootStart = reader.indexOf('} finally {', reader.indexOf('async function loadBook'));
+    const bootStart = reader.indexOf('} finally {', reader.indexOf('async function loadBook()'));
     const bootEnd = reader.indexOf('function onViewportResize', bootStart);
     const boot = reader.slice(bootStart, bootEnd);
     expect(boot.indexOf('__READER_WAIT_OPEN_SYNC__(0)')).toBeGreaterThanOrEqual(0);
@@ -281,5 +281,87 @@ describe('layout position restore after typography change', () => {
     expect(gen).toContain('public/foliate/fb2.js');
     expect(gen).toContain('WebView will keep stale JS');
     expect(gen).toContain('id="reader-restore-veil"');
+  });
+});
+
+describe('reader page navigation', () => {
+  it('navigates fixed layouts by zero-based section, including the last page', async () => {
+    const { runInNewContext } = await import('node:vm');
+    const source = readText(fileURLToPath(new URL('../../../public/inpx-reader/reader.js', import.meta.url)));
+    const seek = source.slice(source.indexOf('async function seekReaderToPage('), source.indexOf('let gotoLastField'));
+    const visited: number[] = [];
+    await runInNewContext(seek + '(async () => { for (const p of [1, 6, 12]) await seekReaderToPage(p); })()', {
+      lastPageInfo: { total: 10 },
+      view: { isFixedLayout: true, goTo: (i: number) => visited.push(i) },
+    });
+    expect(visited).toEqual([0, 5, 9]);
+  });
+
+  it('keeps an image-only CBZ archive out of the EPUB loader', async () => {
+    const { runInNewContext } = await import('node:vm');
+    const source = readText(fileURLToPath(new URL('../../../public/inpx-reader/reader.js', import.meta.url)));
+    const sniff = source.slice(source.indexOf('async function sniffBookExt('), source.indexOf('async function loadBook()'));
+    const ext = await runInNewContext(sniff + "sniffBookExt(new Uint8Array([80,75,3,4]).buffer, '.CBZ')", {
+      isSevenZipMagic: () => false, isZipMagic: () => true, inspectZipBookKind: async () => null,
+    });
+    expect(ext).toBe('cbz');
+  });
+
+  it.each([
+    [12, false, 1, 7],
+    [5, false, 0, 5],
+    [6, false, 1, 1],
+    [12, true, 1, 1],
+    [19, false, 3, 6],
+  ] as const)('maps page %i (dual %s) to section %i screen %i', async (page, dual, section, screen) => {
+    const { runInNewContext } = await import('node:vm');
+    const source = readText(fileURLToPath(new URL('../../../public/inpx-reader/reader.js', import.meta.url)));
+    const start = source.indexOf('async function seekReaderToPage(');
+    const end = source.indexOf('let gotoLastField', start);
+    expect(end).toBeGreaterThan(start);
+    let index = 0;
+    let current = 0;
+    const renderer = {
+      getContents: () => [{ index }],
+      get pages() { return [7, 12, 0, 8][index]; },
+      scrollToPageIndex: (p: number) => { current = p; },
+    };
+    await runInNewContext(source.slice(start, end) + 'seekReaderToPage(page)', {
+      page,
+      lastPageInfo: { total: dual ? 38 : 19, dual, counts: [5, 10, 0, 4] },
+      view: { renderer, goTo: (i: number) => { index = i; } },
+    });
+    expect([index, current]).toEqual([section, screen]);
+  });
+});
+
+describe('open reader annotation sync', () => {
+  it('reloads a note-only edit and removes deleted highlights from the open chapter', async () => {
+    const { runInNewContext } = await import('node:vm');
+    const read = (file: string) => readText(fileURLToPath(new URL('../../../public/inpx-reader/' + file, import.meta.url)));
+    const bootstrap = read('bootstrap.js');
+    const reader = read('reader.js');
+    const notify = bootstrap.slice(bootstrap.indexOf('if (JSON.stringify(before.annotations'), bootstrap.indexOf('if (merged.pendingCrossDevicePrompt)'));
+    const reload = reader.slice(reader.indexOf('window.__READER_RELOAD_ANNOTATIONS__ ='), reader.indexOf('let selMenuAnim'));
+    const old = { id: 1, cfi: 'mark', color: 'yellow', note: 'old' };
+    const removed: string[] = [];
+    const rendered: string[] = [];
+    const context = {
+      window: {}, activePanelTab: 'notes', annotationsData: [old],
+      view: { deleteAnnotation: ({ value }: { value: string }) => removed.push(value) },
+      applyAllAnnotations() {},
+    };
+    for (const annotations of [[{ ...old, note: 'edited' }], []]) {
+      const sandbox = {
+        ...context, before: { annotations: context.annotationsData }, merged: { annotations },
+        loadAnnotations: () => { sandbox.annotationsData = annotations; },
+        renderNotesTab: () => { rendered.push(sandbox.annotationsData[0]?.note ?? 'empty'); },
+      };
+      const dispatch = notify.replace('void window.', 'return window.');
+      await runInNewContext(reload + '(async () => {' + dispatch + '})()', sandbox);
+      context.annotationsData = annotations;
+    }
+    expect(rendered).toEqual(['edited', 'empty']);
+    expect(removed).toEqual(['mark']);
   });
 });

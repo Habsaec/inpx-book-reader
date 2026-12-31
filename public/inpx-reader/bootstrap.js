@@ -1378,10 +1378,8 @@ function debugLog(hypothesisId, location, message, data) {
       if (JSON.stringify(before.bookmarks || []) !== JSON.stringify(merged.bookmarks || [])) {
         void window.__READER_RELOAD_BOOKMARKS__?.();
       }
-      const beforeAnnSig = (before.annotations || []).map((a) => `${a.id}:${a.cfi}:${a.color || ''}`).join('|');
-      const afterAnnSig = (merged.annotations || []).map((a) => `${a.id}:${a.cfi}:${a.color || ''}`).join('|');
-      if (beforeAnnSig !== afterAnnSig && typeof window.__READER_RELOAD_ANNOTATIONS__ === 'function') {
-        void window.__READER_RELOAD_ANNOTATIONS__();
+      if (JSON.stringify(before.annotations || []) !== JSON.stringify(merged.annotations || [])) {
+        void window.__READER_RELOAD_ANNOTATIONS__?.();
       }
       if (merged.pendingCrossDevicePrompt) {
         positionPromptResolved = false;
