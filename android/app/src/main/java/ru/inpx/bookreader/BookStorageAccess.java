@@ -18,6 +18,7 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -26,6 +27,7 @@ import java.net.URL;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -210,6 +212,7 @@ public final class BookStorageAccess {
             if (resolveDownloadsUri(context, downloadsFolder, path) != null) {
                 return true;
             }
+            if (hasDownloadAlias(context, downloadsFolder, path)) return false;
             if (persistedDownloadsFileExists(context, downloadsFolder, path)) {
                 return true;
             }
@@ -696,20 +699,69 @@ public final class BookStorageAccess {
         return null;
     }
 
+    // MediaStore may publish a different name (e.g. "Book (1).epub" after a reinstall)
+    // or sanitize a hidden folder. Keep the logical library path, including the format.
+    private static final String DOWNLOAD_ALIASES = "inpx_download_aliases";
+
+    private static boolean hasDownloadAlias(Context context, String folder, String path) throws Exception {
+        return context.getSharedPreferences(DOWNLOAD_ALIASES, Context.MODE_PRIVATE)
+            .contains(downloadsRelativeDir(folder, path) + fileNameFromPath(path));
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private static String publishedPath(Context context, Uri uri) {
+        try (Cursor row = context.getContentResolver().query(uri, new String[] {
+            MediaStore.MediaColumns.RELATIVE_PATH, MediaStore.MediaColumns.DISPLAY_NAME
+        }, null, null, null)) {
+            if (row != null && row.moveToFirst()) return row.getString(0) + row.getString(1);
+        }
+        return null;
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private static void rememberPublishedDownload(Context context, String folder, String path, Uri uri)
+        throws Exception {
+        String key = downloadsRelativeDir(folder, path) + fileNameFromPath(path);
+        String actual = publishedPath(context, uri);
+        if (actual == null) throw new Exception("Cannot resolve published download");
+        android.content.SharedPreferences prefs = context.getSharedPreferences(DOWNLOAD_ALIASES, Context.MODE_PRIVATE);
+        if (!key.equals(actual)) {
+            prefs.edit().putString(key, ContentUris.parseId(uri) + "/" + actual).apply();
+        } else if (prefs.contains(key)) {
+            prefs.edit().remove(key).apply();
+        }
+        rememberDownloadsUri(folder, path, uri);
+    }
+
     @RequiresApi(Build.VERSION_CODES.Q)
     private static Uri findDownloadsUri(Context context, String baseFolder, String relativePath)
         throws Exception {
+        ContentResolver resolver = context.getContentResolver();
+        String relativeDir = downloadsRelativeDir(baseFolder, relativePath);
+        String relativeDirNoSlash =
+            relativeDir.endsWith("/") ? relativeDir.substring(0, relativeDir.length() - 1) : relativeDir;
+        String displayName = fileNameFromPath(relativePath);
+
+        String alias = context.getSharedPreferences(DOWNLOAD_ALIASES, Context.MODE_PRIVATE)
+            .getString(relativeDir + displayName, null);
+        if (alias != null && alias.indexOf('/') > 0) {
+            int slash = alias.indexOf('/');
+            Uri saved = ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                Long.parseLong(alias.substring(0, slash)));
+            // A MediaStore ID can be reused. Never open or delete a different file by ID.
+            if (alias.substring(slash + 1).equals(publishedPath(context, saved))) {
+                return ensureOpenableUri(context, saved);
+            }
+            // The renamed file vanished. Never fall through to the original by name.
+            return null;
+        }
+
         Uri cached = cachedDownloadsUri(baseFolder, relativePath);
         if (cached != null) {
             Uri openable = ensureOpenableUri(context, cached);
             if (openable != null) return openable;
             DOWNLOADS_URI_CACHE.remove(downloadsCacheKey(baseFolder, relativePath));
         }
-        ContentResolver resolver = context.getContentResolver();
-        String relativeDir = downloadsRelativeDir(baseFolder, relativePath);
-        String relativeDirNoSlash =
-            relativeDir.endsWith("/") ? relativeDir.substring(0, relativeDir.length() - 1) : relativeDir;
-        String displayName = fileNameFromPath(relativePath);
 
         Uri[] collections = new Uri[] {
             MediaStore.Downloads.EXTERNAL_CONTENT_URI,
@@ -806,6 +858,7 @@ public final class BookStorageAccess {
             ContentValues publish = new ContentValues();
             publish.put(MediaStore.MediaColumns.IS_PENDING, 0);
             resolver.update(uri, publish, null, null);
+            rememberPublishedDownload(context, baseFolder, relativePath, uri);
         } catch (Exception writeErr) {
             try {
                 resolver.delete(uri, null, null);
@@ -813,7 +866,6 @@ public final class BookStorageAccess {
             throw writeErr;
         }
 
-        rememberDownloadsUri(baseFolder, relativePath, uri);
         File disk = resolveDownloadsDiskFile(baseFolder, relativePath);
         File parent = disk.getParentFile();
         if (parent != null) {
@@ -834,12 +886,6 @@ public final class BookStorageAccess {
         if (uri == null) return null;
         try (InputStream in = context.getContentResolver().openInputStream(uri)) {
             if (in != null) return uri;
-        } catch (SecurityException se) {
-            try {
-                context.getContentResolver().delete(uri, null, null);
-            } catch (Exception ignored) {
-                /* cannot remove foreign MediaStore row */
-            }
         } catch (Exception ignored) {
             /* not readable */
         }
@@ -905,6 +951,7 @@ public final class BookStorageAccess {
             InputStream in = context.getContentResolver().openInputStream(uri);
             if (in != null) return in;
         }
+        if (hasDownloadAlias(context, baseFolder, relativePath)) return null;
         InputStream saf = openPersistedDownloadsStream(context, baseFolder, relativePath);
         if (saf != null) return saf;
         File disk = resolveDownloadsDiskFile(baseFolder, relativePath);
@@ -949,8 +996,16 @@ public final class BookStorageAccess {
     private static void deleteDownloadsFile(Context context, String baseFolder, String relativePath)
         throws Exception {
         Uri uri = findDownloadsUri(context, baseFolder, relativePath);
+        if (uri == null && hasDownloadAlias(context, baseFolder, relativePath)) return;
         if (uri != null && !"file".equals(uri.getScheme())) {
             context.getContentResolver().delete(uri, null, null);
+            DOWNLOADS_URI_CACHE.remove(downloadsCacheKey(baseFolder, relativePath));
+            String key = downloadsRelativeDir(baseFolder, relativePath) + fileNameFromPath(relativePath);
+            android.content.SharedPreferences prefs = context.getSharedPreferences(DOWNLOAD_ALIASES, Context.MODE_PRIVATE);
+            if (prefs.contains(key)) {
+                prefs.edit().remove(key).apply();
+                return; // The unsuffixed path may belong to a previous installation.
+            }
         }
         File disk = resolveDownloadsDiskFile(baseFolder, relativePath);
         if (disk.isFile()) {
@@ -1946,10 +2001,21 @@ public final class BookStorageAccess {
      * not see the old files and every write made a new copy. Only copies with an original count.
      * @return { count, bytes, deleted }
      */
-    public static long[] cleanupDuplicateFiles(String treeUri, boolean delete) {
+    public static long[] cleanupDuplicateFiles(Context context, String treeUri, boolean delete) throws IOException {
         long[] acc = new long[3];
         File root = diskRootOf(treeUri);
-        if (root != null && root.isDirectory()) walkDuplicates(root, acc, delete, 0);
+        if (root == null || !root.isDirectory()) return acc;
+        // A numbered file can be the only copy accessible to this installation.
+        HashSet<String> active = new HashSet<>();
+        for (Object value : context.getSharedPreferences(DOWNLOAD_ALIASES, Context.MODE_PRIVATE).getAll().values()) {
+            if (!(value instanceof String)) continue;
+            String alias = (String) value;
+            int slash = alias.indexOf('/');
+            if (slash < 1) continue;
+            File file = new File(Environment.getExternalStorageDirectory(), alias.substring(slash + 1));
+            active.add(file.getCanonicalPath().toLowerCase(Locale.ROOT));
+        }
+        walkDuplicates(root, acc, delete, 0, active);
         return acc;
     }
 
@@ -1976,18 +2042,20 @@ public final class BookStorageAccess {
         return current;
     }
 
-    private static void walkDuplicates(File dir, long[] acc, boolean delete, int depth) {
+    private static void walkDuplicates(File dir, long[] acc, boolean delete, int depth, HashSet<String> active)
+        throws IOException {
         if (depth > 6) return;
         File[] kids = dir.listFiles();
         if (kids == null) return;
         for (File child : kids) {
             if (child.isDirectory()) {
-                walkDuplicates(child, acc, delete, depth + 1);
+                walkDuplicates(child, acc, delete, depth + 1, active);
                 continue;
             }
             String name = child.getName();
             String original = originalNameOf(name);
             if (original.equals(name) || !new File(dir, original).isFile()) continue;
+            if (active.contains(child.getCanonicalPath().toLowerCase(Locale.ROOT))) continue;
             acc[0]++;
             acc[1] += child.length();
             if (delete && child.delete()) acc[2]++;
@@ -2466,6 +2534,7 @@ public final class BookStorageAccess {
                     }
                 }
                 File disk = resolveDownloadsDiskFile(downloadsFolder, path);
+                if (hasDownloadAlias(context, downloadsFolder, path)) return 0;
                 if (disk.isFile()) return disk.lastModified();
                 return 0;
             }
@@ -2493,7 +2562,7 @@ public final class BookStorageAccess {
                 }
             }
             File disk = resolveDownloadsDiskFile(downloadsFolder, path);
-            if (disk.isFile()) return disk.length();
+            if (!hasDownloadAlias(context, downloadsFolder, path) && disk.isFile()) return disk.length();
             throw new Exception("File not found");
         }
         if (isFileUri(storageUri)) {
@@ -2812,13 +2881,13 @@ public final class BookStorageAccess {
             ContentValues publish = new ContentValues();
             publish.put(MediaStore.MediaColumns.IS_PENDING, 0);
             resolver.update(uri, publish, null, null);
+            rememberPublishedDownload(context, baseFolder, relativePath, uri);
         } catch (Exception writeErr) {
             try {
                 resolver.delete(uri, null, null);
             } catch (Exception ignored) { /* best-effort */ }
             throw writeErr;
         }
-        rememberDownloadsUri(baseFolder, relativePath, uri);
         return written;
     }
 

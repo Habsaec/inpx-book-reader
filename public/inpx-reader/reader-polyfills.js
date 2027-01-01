@@ -19,6 +19,14 @@ export function installReaderPolyfills(target = globalThis) {
     });
   };
 
+  // Chromium < 86. Foliate uses this on both elements and shadow roots.
+  for (const proto of [target.Element?.prototype, target.DocumentFragment?.prototype]) {
+    define(proto, 'replaceChildren', function replaceChildren(...nodes) {
+      this.textContent = '';
+      this.append(...nodes);
+    });
+  }
+
   const relativeIndex = (length, index) => {
     let n = Number(index);
     if (Number.isNaN(n)) n = 0;

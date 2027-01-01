@@ -534,7 +534,7 @@ class DownloadQueueManager {
       await assertEnoughStorage(this.estimateRequiredBytes());
 
       const meta = await enrichBookForDownload(serverConfig!, next.book);
-      controller.signal.throwIfAborted();
+      if (controller.signal.aborted) throw new Error(t('downloadQueue.cancelled'));
       // «Формат скачивания» of the account: the server converts FB2 → EPUB, the file keeps that extension.
       const fileFormat = resolveBookDownloadFormat(meta);
       const enriched = fileFormat ? { ...meta, ext: fileFormat.ext } : meta;

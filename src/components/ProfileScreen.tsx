@@ -264,7 +264,7 @@ export default function ProfileScreen({
 
   const profileHeader = (
     <div>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         {initial ? (
           <span
             className="size-14 shrink-0 rounded-full inline-flex items-center justify-center font-serif text-[1.625rem] font-semibold bg-[var(--app-accent-soft)] text-[var(--app-accent)]"
@@ -273,7 +273,7 @@ export default function ProfileScreen({
             {initial}
           </span>
         ) : null}
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-[1_1_9rem]">
           {name ? (
             <p className={`font-serif text-xl leading-6 font-semibold ${theme.text} [overflow-wrap:anywhere]`}>{name}</p>
           ) : null}
@@ -301,11 +301,7 @@ export default function ProfileScreen({
           </button>
         ) : null}
       </div>
-      <ul
-        className="mt-5 grid gap-3"
-        // As many columns as tiles: two tiles (no server stats yet) must not leave a hole.
-        style={{ gridTemplateColumns: `repeat(${statTiles.length}, minmax(0, 1fr))` }}
-      >
+      <ul className="profile-counts mt-5 grid grid-flow-col auto-cols-fr gap-3">
         {statTiles.map((tile) => (
           <li key={tile.label}>
             <button

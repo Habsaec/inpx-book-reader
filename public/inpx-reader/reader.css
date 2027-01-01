@@ -2228,6 +2228,16 @@ body.chrome-hidden .reader-quick{transform:translateY(calc(100% + var(--r-footer
 body:not(.chrome-hidden) .reader-tts-dock{
   bottom:calc(var(--r-footer-h) + var(--r-status-h) + var(--r-quick-h, 0px));
 }
+/* Keep room for the spoken text on a landscape phone without shrinking touch targets. */
+@media (min-width:640px) and (max-height:500px){
+  .reader-tts-dock .reader-tts-dock-inner.rtts{
+    display:grid;grid-template-columns:1fr 1fr;column-gap:12px;
+    width:min(660px,100%);padding:2px 8px;
+  }
+  .reader-tts-dock .rtts-head{grid-column:1/-1}
+  .reader-tts-dock .rtts-opts{min-width:0}
+  .reader-tts-dock .rtts-chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
 .rs-theme-dot[data-set-theme="eink"]{background:#fff;box-shadow:inset 0 0 0 2px #000}
 
 /* ================================================================

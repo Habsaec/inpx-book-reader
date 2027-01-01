@@ -793,7 +793,7 @@ public class BookStoragePlugin extends Plugin {
         bridge.execute(() -> {
             JSObject ret = new JSObject();
             try {
-                long[] acc = BookStorageAccess.cleanupDuplicateFiles(treeUri, delete);
+                long[] acc = BookStorageAccess.cleanupDuplicateFiles(getContext(), treeUri, delete);
                 ret.put("count", acc[0]);
                 ret.put("bytes", acc[1]);
                 ret.put("deleted", acc[2]);

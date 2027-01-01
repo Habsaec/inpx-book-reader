@@ -9,6 +9,8 @@ function oldWebViewContext({ removeHelpers = true } = {}) {
   const context = vm.createContext({});
   if (removeHelpers) {
     vm.runInContext(`
+      globalThis.Element = class { append(...children) { this.children = children; } };
+      globalThis.DocumentFragment = class extends Element {};
       delete Array.prototype.at;
       delete String.prototype.at;
       delete Array.prototype.findLastIndex;
@@ -26,6 +28,7 @@ describe('reader-polyfills for older Android / E-Ink WebViews', () => {
   it('installs missing helpers as non-enumerable methods', () => {
     const context = oldWebViewContext();
     for (const [target, key] of [
+      ['Element.prototype', 'replaceChildren'],
       ['Array.prototype', 'at'],
       ['String.prototype', 'at'],
       ['Array.prototype', 'findLastIndex'],

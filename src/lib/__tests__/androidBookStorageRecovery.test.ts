@@ -84,3 +84,14 @@ it('filters SystemUI file replays without a read grant before capturing launch i
   expect(activity).toContain('Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) return false');
   expect(activity).toMatch(/if \(isReplayedFileAfterUpdate\(intent\)\) return;\s+LaunchIntentPlugin\.capture/);
 });
+
+it('resolves renamed MediaStore downloads after a process restart and protects the original', () => {
+  expect(java.match(/rememberPublishedDownload\(context, baseFolder, relativePath, uri\);/g)).toHaveLength(2);
+  expect(java).toContain('alias.substring(slash + 1).equals(publishedPath(context, saved))');
+  expect(java).toContain('if (uri == null && hasDownloadAlias(context, baseFolder, relativePath)) return;');
+  expect(java).toMatch(/prefs\.edit\(\)\.remove\(key\)\.apply\(\);\s+return;[^}]*\}\s+\}\s+File disk/);
+  const probe = java.slice(java.indexOf('private static Uri ensureOpenableUri('), java.indexOf('private static Uri resolveDownloadsUri('));
+  expect(probe).toContain('openInputStream');
+  expect(probe).not.toContain('.delete(');
+  expect(java).toContain('if (active.contains(child.getCanonicalPath().toLowerCase(Locale.ROOT))) continue;');
+});

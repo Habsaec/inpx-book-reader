@@ -6,6 +6,7 @@ import { DEFAULT_STORAGE_URI, type StorageDirectory } from '../lib/storageDirect
 import type { FavoriteAuthorItem, FavoriteSeriesItem, UiShelf } from '../lib/inpxClient';
 import { mapServerBook, fetchAllReaderBookmarkList, fetchAllReaderAnnotationList, fetchBookmarkedBooks, fetchLibraryView, fetchSmartShelfBooks, fetchShelfInpxExport, isAuthError, shelfKey, type InpxBookItem } from '../lib/inpxClient';
 import DeviceLibraryTab from './DeviceLibraryTab';
+import { BookFolderNavigation, useBookFolders } from './mybooks/BookFolders';
 import CatalogBookList from './catalog/CatalogBookList';
 import CatalogPagination from './catalog/CatalogPagination';
 import EntityPreviewRow from './EntityPreviewRow';
@@ -127,6 +128,8 @@ interface MyBooksTabProps {
 
 const EMPTY_RECENT: LocalRecentReadingItem[] = [];
 
+const EMPTY_BOOKS: Book[] = [];
+
 export default function MyBooksTab({
   serverConfig,
   isAppDark,
@@ -211,7 +214,11 @@ export default function MyBooksTab({
   const smartRequestedPageSize = useBookGridPageSize(viewMode);
   /** What the server actually used for the smart shelf page (older servers always answer 24). */
   const [smartPageSize, setSmartPageSize] = React.useState(smartRequestedPageSize);
-  const [readMode, setReadMode] = React.useState<ReadMode>('series');
+  const [readMode, setReadMode] = React.useState<ReadMode>('author');
+  const [wantMode, setWantMode] = React.useState<ReadMode>('author');
+  const personalList = seg === 'read' || seg === 'want';
+  const groupMode = seg === 'want' ? wantMode : readMode;
+  const byAuthor = personalList && groupMode === 'author';
   const [bookSort, setBookSort] = React.useState<LocalBookSort>('recent');
   const [bookQuery, setBookQuery] = React.useState('');
   const [sectionBySeg, setSectionBySeg] = React.useState<{ favorites: Book[]; read: Book[]; want: Book[]; rated: Book[] }>({
@@ -595,8 +602,16 @@ export default function MyBooksTab({
   }, [seg, activeShelf, activeShelfKey, loadShelfBooks, shelfRevision, onAuthExpired, sectionRetry, smartPage, smartRequestedPageSize, serverConfig]);
 
   const drilledIn = isTabActive && collectionOpen && (!wide || Boolean(onReturnToProfile));
-  usePageTitle(inShelfDrilldown ? activeShelfName ?? t('myBooksTab.shelf') : LIBRARY_SEG_LABELS[seg], closeCollection, drilledIn);
-  useOverlayBackHandler(drilledIn, closeCollection);
+  const folders = useBookFolders(byAuthor ? visibleSectionBooks : EMPTY_BOOKS, 'library');
+  const { setPath } = folders;
+  React.useLayoutEffect(() => {
+    setPath([]);
+  }, [seg, groupMode, collectionOpen, libraryRootEpoch, setPath]);
+  const filterActive = personalList && Boolean(bookQuery.trim());
+  const inFolder = byAuthor && folders.path.length > 0;
+  const goBack = filterActive ? () => setBookQuery('') : inFolder ? folders.goUp : closeCollection;
+  usePageTitle(inShelfDrilldown ? activeShelfName ?? t('myBooksTab.shelf') : LIBRARY_SEG_LABELS[seg], goBack, drilledIn);
+  useOverlayBackHandler(drilledIn || (sectionOnScreen && (filterActive || inFolder)), goBack);
 
   const listError = (
     <EmptyState
@@ -793,7 +808,7 @@ export default function MyBooksTab({
             resetEpoch={libraryRootEpoch}
           />
         ) : (
-          <div className="flex-1 min-h-0 overflow-y-auto inpx-page-scroll px-5 py-4 space-y-4">
+          <div ref={personalList ? folders.scrollRef : undefined} className="flex-1 min-h-0 overflow-y-auto inpx-page-scroll px-5 py-4 space-y-4">
               {seg === 'shelves' && activeShelf == null && (
                 <>
                   {onAddShelf ? (
@@ -1045,20 +1060,27 @@ export default function MyBooksTab({
                     {visibleSectionBooks.length > 0 && (
                       <div>
                         {bookFilter(visibleSectionBooks.length)}
-                        <div className="mb-3 flex items-center justify-between gap-2">
+                        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                           {seg === 'favorites' ? (
                             <h3 className={`${textStyles.sectionLabel} ${theme.text}`}>{t('common.books')}</h3>
-                          ) : seg === 'read' ? (
-                            <BookSortBar value={readMode} ariaLabel={t('readGroup.label')}
-                              options={(['series', 'author', 'date', 'all'] as const).map(id => ({ id, label: t(`readGroup.${id}`) }))}
-                              onChange={id => setReadMode(id as ReadMode)} />
+                          ) : personalList ? (
+                            <BookSortBar value={groupMode} ariaLabel={t('readGroup.label')}
+                              options={(['author', 'series', 'date', 'all'] as const)
+                                .filter(id => id !== 'date' || seg === 'read')
+                                .map(id => ({ id, label: t(`readGroup.${id}`) }))}
+                              onChange={id => (seg === 'want' ? setWantMode : setReadMode)(id as ReadMode)} />
                           ) : <span />}
-                          {seg === 'read' && readMode !== 'all'
+                          {personalList && groupMode !== 'all'
                             ? <ViewModeToggle value={viewMode} onChange={setViewMode} /> : bookListTools}
                         </div>
                         {noMatches(sortedSectionBooks.length)}
-                        {seg === 'read' && readMode !== 'all'
-                          ? <ReadGroups key={readMode} mode={readMode} books={sortedSectionBooks} serverConfig={serverConfig}
+                        {byAuthor && !filterActive ? (
+                          <>
+                            <BookFolderNavigation {...folders} viewMode={viewMode} />
+                            {folders.view.books.length > 0 && renderSectionBooks(folders.view.books)}
+                          </>
+                        ) : personalList && groupMode !== 'all' && groupMode !== 'author'
+                          ? <ReadGroups key={seg + groupMode} mode={groupMode} books={sortedSectionBooks} serverConfig={serverConfig}
                               storageDirectory={storageDirectory}>{renderSectionBooks}</ReadGroups>
                           : renderSectionBooks(sortedSectionBooks)}
                       </div>

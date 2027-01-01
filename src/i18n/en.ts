@@ -1004,7 +1004,7 @@ export const en: Record<EnKey, string> = {
   'sleepScreen.statusFailed': 'Could not update the sleep picture — will retry on the next change',
   'launcherHome.suspended': 'Suspended by BOOX — opens after unfreezing',
   'storedBooks.askTitle': 'Find books downloaded before?',
-  'storedBooks.askMessage': 'The “Download/INPXLibraryReader” folder already has books. To let the reader see them after a reinstall instead of downloading them again, allow file access — Android opens its own settings screen.',
+  'storedBooks.askMessage': 'If you downloaded books to “Download/INPXLibraryReader” before, allow file access in Android settings to find them without downloading again. If this is your first install, tap “Not now”.',
   'storedBooks.allow': 'Allow',
   'storedBooks.notNow': 'Not now',
   'storedBooks.noAccess': 'Without file access the reader cannot see books downloaded before the reinstall',

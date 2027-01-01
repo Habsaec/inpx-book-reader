@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tsx server.ts",
     "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
-    "build:app": "node scripts/sync-foliate-assets.mjs && node scripts/verify-foliate-page-turn.mjs && node scripts/sync-shared-reader.mjs && node scripts/verify-position-sync.mjs && node scripts/verify-reader-position-shadow.mjs && node scripts/generate-reader-html.mjs && vite build",
+    "build:app": "node scripts/sync-foliate-assets.mjs && node scripts/verify-foliate-page-turn.mjs && node scripts/sync-shared-reader.mjs && node scripts/verify-position-sync.mjs && node scripts/verify-reader-position-shadow.mjs && node scripts/generate-reader-html.mjs && vite build && node scripts/build-reader-webview.mjs",
     "brand:assets": "node scripts/generate-branding-assets.mjs",
     "sync:reader": "node scripts/generate-reader-html.mjs",
     "sync:shared": "node scripts/sync-foliate-assets.mjs && node scripts/sync-shared-reader.mjs && node scripts/verify-position-sync.mjs && node scripts/verify-reader-position-shadow.mjs && node scripts/generate-reader-html.mjs",

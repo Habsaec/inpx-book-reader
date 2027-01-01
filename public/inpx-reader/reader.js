@@ -787,8 +787,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     if (!view?.renderer) return;
     invalidateBookPageCache();
     if (view.isFixedLayout) {
-      view.style.paddingInline = '0';
-      view.style.paddingBlock = '0';
+      view.style.padding = '0';
       document.documentElement.classList.add('is-fixed-layout');
       return;
     }
@@ -798,8 +797,8 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     const vert = Math.max(0, Math.min(96, Number(S.verticalMargin) || 0));
     const mode = layoutMode();
     view.style.boxSizing = 'border-box';
-    view.style.paddingInline = `${side}px`;
-    /* На телефоне (paginated): боковые поля через paddingInline; верх/низ — дыхание над статусом. */
+    // WebView 83 ignores the padding-inline shorthand.
+    view.style.paddingLeft = view.style.paddingRight = `${side}px`;
     if (mobileMq.matches && mode !== 'scrolled') {
       view.renderer.setAttribute('margin', '0px');
       view.renderer.setAttribute('margin-top', `${vert}px`);
@@ -810,7 +809,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
       view.renderer.removeAttribute('margin-bottom');
     }
     // В одноколоночном режиме gap paginator даёт доп. боковые поля (~7% по умолчанию).
-    // Горизонтальные поля — только через paddingInline (pageMargin).
+    // Горизонтальные поля задаёт сам view (pageMargin).
     view.renderer.setAttribute('gap', mode === 'dual' ? `${gapPct}%` : '0%');
     view.renderer.setAttribute('max-inline-size', `${resolveMaxInlineSizePx()}px`);
     view.renderer.setAttribute('max-column-count', mode === 'dual' ? '2' : '1');
@@ -8617,6 +8616,9 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
         releaseRendererLayout();
         endLayoutSuppress();
       }
+      // Pagination restores the old page anchor after the dock's ResizeObserver.
+      // Keep the spoken range on screen even while paused after rotation.
+      if (readerTts?.isActive() && S.ttsFollow !== false) readerTts.locate();
     }, 320);
   }
   window.addEventListener('resize', onViewportResize);

@@ -1,5 +1,7 @@
 # Reader Sync, Prefetch & Native Cache Notes
 
+Android builds run scripts/build-reader-webview.mjs after Vite. Public reader modules bypass Vite, so esbuild lowers their syntax in dist only for WebView 83. Source assets and sync checksums remain shared with the server. reader-polyfills.js supplies replaceChildren for elements and shadow roots. PDF.js still needs a modern WebView.
+
 Cross-device reader regression coverage lives in e2e/cross-device-sync.mjs. The test selects the emulator by ADB serial and connects with Playwright Android WebView support. The iframe GET payload retains EPUB CFIs even above 1% progress when no FB2 href is present. EPUB restore skips the one-page correction and fraction retry if the visible range already contains the saved quote in the same section. When the parent supplies newer bookmarks after the iframe loads, bootstrap.js refreshes the open bookmark panel from the merged local store.
 Saving a position does not advance the revision of an empty bookmark or annotation collection. On the next book sync, matching revisions with missing local entries are repaired from the server.
 The shared reader checksum uses LF for both Windows and Linux checkouts. When the sibling server checkout is present, the guard compares its position sync source and shared modules with the Android copies.
@@ -78,3 +80,5 @@ Android reader bookmark actions compare the exact position against loaded bookma
 Short touch gestures suppress the synthetic click in Android WebView. Hit-test the touched Foliate document before running page tap zones so existing highlights open their edit menu. TTS and unrelated overlays retain normal tap routing.
 
 Explicit jumps from notes, bookmarks, search, contents, page/percentage entry and the progress slider commit the landing position even one page backwards within a chapter. Boot restoration and external annotation previews do not opt into this bypass of the drift guard.
+
+После поворота экрана при включённом слежении за TTS читалка возвращается к произносимому фрагменту после пересчёта страниц, включая паузу. В альбомном режиме телефона панель занимает две строки при ширине от 640 и высоте до 500 CSS-пикселей. Поиск по книге различает главы внутри одной секции FB2.

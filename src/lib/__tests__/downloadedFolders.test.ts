@@ -32,4 +32,21 @@ describe('downloadedFolders', () => {
     expect(existingDownloadedPath(books, ['Щепетнов Евгений', 'Пропала'])).toEqual(['Щепетнов Евгений']);
     expect(existingDownloadedPath([], ['A', 'B'])).toEqual([]);
   });
+
+  it('uses catalog labels for personal lists, keeping slashes, authors and volume order', () => {
+    const list = [
+      { ...b('10', 'Old/Path/10.fb2'), author: 'A', series: 'road', seriesDisplay: 'Road / Path', seriesNo: 10 },
+      { ...b('2'), author: 'A', series: 'road', seriesDisplay: 'Road / Path', seriesNo: 2 },
+      { ...b('3'), author: 'B', series: 'road', seriesDisplay: 'Road / Path' },
+      { ...b('4'), author: 'A' },
+    ];
+    const level = (path: string[]) => downloadedFolderView(list, path, 'library');
+    expect(level([]).folders).toEqual([{ name: 'A', count: 3 }, { name: 'B', count: 1 }]);
+    expect(level(['A']).folders).toHaveLength(2);
+    expect(level(['A', 'Road / Path']).books.map(x => x.id)).toEqual(['2', '10']);
+    const standalone = level(['A']).folders.find(x => x.count === 1)!;
+    expect(level(['A', standalone.name]).books).toEqual([list[3]]);
+    expect(existingDownloadedPath(list.slice(2), ['A', 'Road / Path'], 'library')).toEqual(['A']);
+    expect(existingDownloadedPath([], ['A', 'Road / Path'], 'library')).toEqual([]);
+  });
 });

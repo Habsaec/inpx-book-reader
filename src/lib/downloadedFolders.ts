@@ -1,3 +1,6 @@
+import { t } from '../i18n';
+import { seriesLabel } from './seriesLabel';
+import { sortBooksBySeriesVolume } from './seriesVolumeSort';
 import type { Book } from '../types';
 
 /** «Скачанные» as they lie in the library folder: `localFileName` = «Автор/Серия/N-Название.<id>.ext». */
@@ -29,11 +32,17 @@ function splitPath(book: Book): { dirs: string[]; file: string } {
  * (by file name, so «1-…», «2-…», «10-…» keep the volume order the files have on disk).
  * A book without a stored path lies at the top level.
  */
-export function downloadedFolderView(books: Book[], path: string[]): DownloadedFolderView {
+export type FolderSource = 'device' | 'library';
+
+export function downloadedFolderView(books: Book[], path: string[], source: FolderSource = 'device'): DownloadedFolderView {
   const folders = new Map<string, DownloadedFolder>();
   const here: Array<{ book: Book; file: string }> = [];
   for (const book of books) {
-    const { dirs, file } = splitPath(book);
+    // Personal lists include books without files. A slash in a catalog label is not a separator.
+    const { dirs, file } = source === 'device' ? splitPath(book) : {
+      dirs: [book.author?.trim() || t('common.unknownAuthor'), seriesLabel(book) || t('common.noSeries')],
+      file: book.title,
+    };
     if (dirs.length < path.length || path.some((p, i) => dirs[i] !== p)) continue;
     if (dirs.length === path.length) {
       here.push({ book, file });
@@ -46,15 +55,15 @@ export function downloadedFolderView(books: Book[], path: string[]): DownloadedF
   }
   return {
     folders: [...folders.values()].sort((a, b) => collator.compare(a.name, b.name)),
-    books: here.sort((a, b) => collator.compare(a.file, b.file)).map((x) => x.book),
+    books: source === 'library' ? sortBooksBySeriesVolume(here.map(x => x.book)) : here.sort((a, b) => collator.compare(a.file, b.file)).map((x) => x.book),
   };
 }
 
 /** Longest part of `path` that still holds books (a folder emptied by a delete is left). */
-export function existingDownloadedPath(books: Book[], path: string[]): string[] {
+export function existingDownloadedPath(books: Book[], path: string[], source: FolderSource = 'device'): string[] {
   let p = path;
   while (p.length) {
-    const view = downloadedFolderView(books, p);
+    const view = downloadedFolderView(books, p, source);
     if (view.folders.length || view.books.length) return p;
     p = p.slice(0, -1);
   }
