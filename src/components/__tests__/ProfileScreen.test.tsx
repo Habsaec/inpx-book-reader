@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { consumeAppBack } from '../../hooks/useBackHandler';
+import { act, render, screen, cleanup, fireEvent } from '@testing-library/react';
 import React from 'react';
 import ProfileScreen from '../ProfileScreen';
 import { SnackbarProvider } from '../../ui/Snackbar';
@@ -37,8 +38,8 @@ const serverConfig: ServerConfig = {
   connectionStatus: 'connected',
 };
 
-function renderSettings(overrides: Partial<React.ComponentProps<typeof ProfileScreen>> = {}) {
-  return render(
+function settingsView(overrides: Partial<React.ComponentProps<typeof ProfileScreen>> = {}) {
+  return (
     <DialogProvider>
     <SnackbarProvider>
       <ProfileScreen
@@ -69,8 +70,12 @@ function renderSettings(overrides: Partial<React.ComponentProps<typeof ProfileSc
         {...overrides}
       />
     </SnackbarProvider>
-    </DialogProvider>,
+    </DialogProvider>
   );
+}
+
+function renderSettings(overrides: Partial<React.ComponentProps<typeof ProfileScreen>> = {}) {
+  return render(settingsView(overrides));
 }
 
 vi.mock('../../lib/coverCache', () => ({
@@ -102,6 +107,19 @@ describe('ProfileScreen', () => {
     expect(document.querySelectorAll('.inpx-skeleton-pulse')).toHaveLength(0);
   });
 
+  it('keeps the active connection unchanged when cancelling a server edit', () => {
+    const onChangeServerConfig = vi.fn();
+    const onTestConnection = vi.fn();
+    renderSettings({ onChangeServerConfig, onTestConnection });
+    fireEvent.click(screen.getByRole('button', { name: /Подключение/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Сменить сервер или аккаунт' }));
+    fireEvent.change(screen.getByLabelText('Адрес сервера'), { target: { value: 'http://192.168.1.31:3000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Отмена' }));
+    expect(onChangeServerConfig).not.toHaveBeenCalled();
+    expect(onTestConnection).not.toHaveBeenCalled();
+    expect(screen.getByText('http://192.168.1.30:3000')).toBeTruthy();
+  });
+
   it('shows the login form when not connected', () => {
     renderSettings({ serverConfig: { ...serverConfig, connectionStatus: 'disconnected' } });
     fireEvent.click(screen.getByRole('button', { name: /Подключение/ }));
@@ -121,12 +139,25 @@ describe('ProfileScreen', () => {
     expect(document.querySelectorAll('.inpx-skeleton-pulse')).toHaveLength(0);
   });
 
+  it('returns from settings to the same scroll position in the profile', () => {
+    renderSettings({ profile, loading: false });
+    const row = screen.getByRole('button', { name: /Внешний вид/ });
+    const list = row.closest<HTMLElement>('.inpx-page-scroll')!;
+    list.scrollTop = 850;
+    fireEvent.click(row);
+    expect(list.hidden).toBe(true);
+    act(() => { expect(consumeAppBack()).toBe(true); });
+    expect(list.hidden).toBe(false);
+    expect(list.scrollTop).toBe(850);
+    expect(list.contains(screen.getByRole('button', { name: /Внешний вид/ }))).toBe(true);
+  });
+
   it('shows library stats from the profile next to the local counts', () => {
     renderSettings({ profile, loading: false });
     expect(screen.getByText('Habsaec')).toBeTruthy();
     expect(screen.getByText('Администратор')).toBeTruthy();
     expect(screen.getByText('в библиотеке с марта 2024')).toBeTruthy();
-    const stats = screen.getByRole('button', { name: 'Статистика' });
+    const stats = screen.getByRole('button', { name: 'Статистика на сервере' });
     expect(stats.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(stats);
     expect(stats.getAttribute('aria-expanded')).toBe('true');
@@ -161,6 +192,29 @@ describe('ProfileScreen', () => {
     expect(onOpenLibrary).toHaveBeenCalledWith('read');
   });
 
+  it('allows closing the history when the latest response has zero downloads', async () => {
+    vi.spyOn(inpxClient, 'fetchDownloadedBooks').mockResolvedValue({ count: 0, page: 1, pages: 1, items: [] });
+    renderSettings({ profile, loading: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Статистика на сервере' }));
+    fireEvent.click(screen.getByRole('button', { name: /История скачиваний с сервера\s*1/ }));
+    const history = await screen.findByRole('button', { name: /История скачиваний с сервера\s*0/ });
+    fireEvent.click(history);
+    expect(history.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('keeps the expanded download history when returning from another tab', async () => {
+    const fetch = vi.spyOn(inpxClient, 'fetchDownloadedBooks').mockResolvedValue({ count: 1, page: 1, pages: 1, items: [] });
+    const view = renderSettings({ profile, loading: false });
+    expect(screen.queryByRole('button', { name: /Закладки/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Статистика на сервере' }));
+    const history = screen.getByRole('button', { name: /История скачиваний с сервера/ });
+    fireEvent.click(history);
+    view.rerender(settingsView({ profile, loading: false, isTabActive: false }));
+    view.rerender(settingsView({ profile, loading: false, isTabActive: true }));
+    expect(screen.getByRole('button', { name: /История скачиваний с сервера/ }).getAttribute('aria-expanded')).toBe('true');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('opens the downloaded-books history from the statistics block', async () => {
     vi.spyOn(inpxClient, 'fetchDownloadedBooks').mockResolvedValue({
       count: 1,
@@ -176,8 +230,8 @@ describe('ProfileScreen', () => {
       }],
     });
     renderSettings({ profile, loading: false });
-    fireEvent.click(screen.getByRole('button', { name: 'Статистика' }));
-    fireEvent.click(screen.getByRole('button', { name: /Скачанные\s*1/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Статистика на сервере' }));
+    fireEvent.click(screen.getByRole('button', { name: /История скачиваний с сервера\s*1/ }));
     expect(await screen.findByText('Скачанная книга')).toBeTruthy();
   });
 
@@ -196,8 +250,8 @@ describe('ProfileScreen', () => {
       }],
     });
     renderSettings({ profile, loading: false });
-    fireEvent.click(screen.getByRole('button', { name: 'Статистика' }));
-    fireEvent.click(screen.getByRole('button', { name: /Скачанные\s*1/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Статистика на сервере' }));
+    fireEvent.click(screen.getByRole('button', { name: /История скачиваний с сервера\s*1/ }));
     const row = await screen.findByRole('button', { name: /Ночная загрузка/ });
     const expected = new Date('2026-12-13T23:30:00Z').toLocaleDateString(getLocale());
     expect(row.textContent).toContain(expected);
@@ -267,7 +321,7 @@ describe('ProfileScreen', () => {
       },
       loading: false,
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Статистика' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Статистика на сервере' }));
     const bookmarks = screen.getByRole('button', { name: /Закладки/ });
     expect(bookmarks.textContent).toContain('0');
   });

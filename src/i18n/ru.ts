@@ -639,7 +639,7 @@ export const ru = {
   'profileScreen.offlineLocalSettingsAreAvailable': 'Офлайн — локальные настройки доступны',
   'profileScreen.reading': 'Читаете',
   'profileScreen.change': 'Сменить',
-  'profileScreen.statistics': 'Статистика',
+  'profileScreen.statistics': 'Статистика на сервере',
 
   'pullToRefresh.updating': 'Обновление',
 
@@ -884,7 +884,7 @@ export const ru = {
   'readingGoalCard.title': 'Цель на {{year}} год',
   'book.editions': 'Издания',
   'yearReview.sent': 'Отправлено на ридер',
-  'yearReview.downloaded': 'Скачанные',
+  'yearReview.downloaded': 'История скачиваний с сервера',
   'readerMail.send': 'Отправить на ридер',
   'readerMail.again': 'Отправить ещё раз',
   'readerMail.email': 'Почта ридера',

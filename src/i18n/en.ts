@@ -644,7 +644,7 @@ export const en: Record<EnKey, string> = {
   'profileScreen.offlineLocalSettingsAreAvailable': 'Offline — local settings are available',
   'profileScreen.reading': 'Reading',
   'profileScreen.change': 'Change',
-  'profileScreen.statistics': 'Statistics',
+  'profileScreen.statistics': 'Server statistics',
 
   'pullToRefresh.updating': 'Updating',
 
@@ -883,7 +883,7 @@ export const en: Record<EnKey, string> = {
   'readingGoalCard.title': 'Goal for {{year}}',
   'book.editions': 'Editions',
   'yearReview.sent': 'Sent to e-reader',
-  'yearReview.downloaded': 'Downloaded',
+  'yearReview.downloaded': 'Server download history',
   'readerMail.send': 'Send to e-reader',
   'readerMail.again': 'Send again',
   'readerMail.email': 'E-reader email',

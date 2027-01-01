@@ -83,6 +83,7 @@ interface CatalogTabProps {
   /** Server read marks changed outside the usual toggles (series «до тома N») — reload read ids. */
   onReadMarksChanged?: () => void;
   onEnqueueDownload: (book: Book) => void | Promise<void>;
+  localBooks: Book[];
   downloadedBookIds: string[];
   downloadingId?: string | null;
   queuedBookIds?: Set<string>;
@@ -111,6 +112,8 @@ interface CatalogTabProps {
   selectedSubgenre?: { parent: string; name: string } | null;
   onSelectedSubgenreChange?: (subgenre: { parent: string; name: string } | null) => void;
   isTabActive?: boolean;
+  /** Still selected while the reader covers the catalog. */
+  isTabSelected?: boolean;
   returnToPreviousTab?: string | null;
   onReturnToPreviousTab?: () => void;
   /** Clear cross-tab return target (search / filter clear / leaving deep-link). */
@@ -142,6 +145,7 @@ export default function CatalogTab({
   shelves,
   onShelvesChanged,
   onEnqueueDownload,
+  localBooks,
   downloadedBookIds,
   downloadingId = null,
   queuedBookIds,
@@ -169,6 +173,7 @@ export default function CatalogTab({
   selectedSubgenre: propSelectedSubgenre,
   onSelectedSubgenreChange,
   isTabActive = true,
+  isTabSelected = isTabActive,
   returnToPreviousTab = null,
   onReturnToPreviousTab,
   onClearReturnTo,
@@ -957,7 +962,7 @@ export default function CatalogTab({
     yearFilter,
     hasSeriesFilter,
     sortBy,
-    booksList,
+    booksList: isServerConnected ? booksList : localBooks,
     facetBooks,
     authorGrouped,
     authorOutsideSeries,
@@ -995,6 +1000,9 @@ export default function CatalogTab({
     !selectedSubgenre &&
     (booksLoading || isRefreshing || !isSearchActive) &&
     booksList.length === 0;
+  const hasCatalogRows = catalogDrillDown || subTab === 'books'
+    ? currentBooks.length > 0 || Boolean(authorGrouped)
+    : subTab === 'authors' ? authors.length > 0 : subTab === 'series' ? series.length > 0 : genres.length > 0;
   const showContentSpinner =
     !catalogDrillDown &&
     (showBooksSpinner || showBrowseSpinner || showSearchPending);
@@ -1133,6 +1141,7 @@ export default function CatalogTab({
           readIds={readIds}
           isAppDark={isAppDark}
           isTabActive={isTabActive}
+          isTabSelected={isTabSelected}
           onClose={closeCollections}
           onOpenDetails={onOpenDetails}
           onBookLongPress={onBookLongPress}
@@ -1217,7 +1226,7 @@ export default function CatalogTab({
           }}
         />
 
-        {error ? (
+        {error && isServerConnected ? (
           <EmptyState
             compact
             tone="error"
@@ -1250,7 +1259,7 @@ export default function CatalogTab({
             }}
             onOpenCollections={hasCollections ? () => setCollectionsOpen(true) : undefined}
           />
-        ) : showContentSpinner ? (
+        ) : error && isServerConnected && !hasCatalogRows ? null : showContentSpinner ? (
           <BookListSkeleton count={6} />
         ) : (
           <div className="flex-1 flex flex-col">

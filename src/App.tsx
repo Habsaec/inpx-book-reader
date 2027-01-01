@@ -1190,7 +1190,7 @@ export default function App() {
   }, [activeReader, downloadedBooks, storageDirectory?.uri]);
 
   const { requestSyncAfterClose, setClosingBookId } = useAppSync({
-    canReadOnline,
+    canReadOnline: canReadOnline && appBootReady,
     serverConfig,
     connectionStatus: serverConfig.connectionStatus,
     downloadedBooksWithFile,
@@ -1712,7 +1712,7 @@ export default function App() {
         <OnboardingFlow
           serverConfig={serverConfig}
           onChangeServerConfig={handleServerConfigChange}
-          onTestConnection={handleTestConnection}
+          onTestConnection={() => handleTestConnection()}
           onPairingLogin={applyPairingLogin}
           connectionError={connectionError}
           storageDirectory={storageDirectory}
@@ -1812,6 +1812,7 @@ export default function App() {
           <TabScreenPanel active={activeTab === 'catalog'}>
             <React.Suspense fallback={<div className="flex-1 px-5 py-4"><BookListSkeleton count={8} /></div>}>
               <CatalogTab
+                localBooks={downloadedBooksWithFile}
                 serverConfig={serverConfig}
                 onReadMarksChanged={isOnline ? () => { void inpxServer.refresh(); } : undefined}
                 shelves={isOnline ? inpxServer.shelves : undefined}
@@ -1821,6 +1822,7 @@ export default function App() {
                 downloadingId={downloadingId}
                 queuedBookIds={queuedBookIds}
                 onOpenBook={handleContinueBook}
+                isTabSelected={activeTab === 'catalog'}
                 isTabActive={activeTab === 'catalog' && !activeReader}
                 storageDirectory={storageDirectory}
                 favoriteAuthors={activeFavoriteAuthors}

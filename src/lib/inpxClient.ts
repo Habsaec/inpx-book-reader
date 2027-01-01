@@ -27,6 +27,7 @@ import {
   apiReadingHistoryPath,
   bookIdNeedsSafeUrl,
   encodeBookRef,
+  rememberReaderIndex,
   toLocalBookId,
   toServerBookId,
 } from './bookRef';
@@ -1554,10 +1555,12 @@ export async function fetchReaderSyncIndex(
     const q = ids.length ? `?ids=${ids.map((id) => encodeURIComponent(toServerBookId(id))).join(',')}` : '';
     const index = await apiJson<ReaderSyncIndex>(config, `/api/reader-sync-index${q}`);
     if (!index) return index;
+    const unknownIds = Array.isArray(index.unknownIds) ? index.unknownIds.map(toLocalBookId) : undefined;
+    if (unknownIds) rememberReaderIndex(config, ids, unknownIds);
     return {
       ...index,
       books: (index.books || []).map((book) => ({ ...book, bookId: toLocalBookId(book.bookId) })),
-      unknownIds: Array.isArray(index.unknownIds) ? index.unknownIds.map(toLocalBookId) : undefined,
+      unknownIds,
     };
   } catch (e: unknown) {
     // Auth failures must not look like "no index" (that triggers a full sync storm).

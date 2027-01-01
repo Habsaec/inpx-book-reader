@@ -127,7 +127,7 @@ function SideRecentBook({
         {Number(book.rating) > 0 ? <CoverRatingBadge rating={Number(book.rating)} coverWidthPx={56} /> : null}
       </span>
       <span className="flex-1 min-w-0 space-y-1">
-        <span className={`block ${textStyles.bodyBold} ${theme.text} line-clamp-2`}>{displayBookTitle(book)}</span>
+        <span className={`${textStyles.bodyBold} ${theme.text} line-clamp-2`}>{displayBookTitle(book)}</span>
         {book.author ? <span className={`block ${textStyles.caption} ${theme.textMuted} truncate`}>{book.author}</span> : null}
         <ReadProgressBar value={progress} showLabel className="w-full" />
       </span>

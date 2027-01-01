@@ -86,12 +86,17 @@ export function useAppSync(opts: {
   );
 
   const wasOnlineRef = React.useRef(false);
+  const hasBooks = bookIdsRef.current.length > 0;
+  const hadBooks = React.useRef(false);
   React.useEffect(() => {
     const justConnected = canReadOnline && !wasOnlineRef.current;
     wasOnlineRef.current = canReadOnline;
-    if (!justConnected) return;
+    // The local file scan may finish after the initial, activity-only request.
+    const firstBooks = hasBooks && !hadBooks.current;
+    hadBooks.current = hasBooks;
+    if (!canReadOnline || (!justConnected && !firstBooks)) return;
     runSilentSafe('online');
-  }, [canReadOnline, runSilentSafe]);
+  }, [canReadOnline, hasBooks, runSilentSafe]);
 
   React.useEffect(() => {
     if (!canReadOnline || !Capacitor.isNativePlatform()) return;

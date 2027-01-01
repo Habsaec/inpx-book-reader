@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
-import { chromium } from 'playwright-core';
+import { chromium, _android } from 'playwright-core';
 
 const { E2E_SERVER_URL, E2E_USERNAME, E2E_PASSWORD, E2E_FB2_ID, E2E_FB2_TITLE, E2E_EPUB_ID, E2E_EPUB_TITLE } = process.env;
 assert.ok(E2E_SERVER_URL && E2E_USERNAME && E2E_PASSWORD && E2E_FB2_ID && E2E_FB2_TITLE && E2E_EPUB_ID && E2E_EPUB_TITLE,
@@ -15,7 +15,7 @@ const adb = (...args) => execFileSync(process.env.ADB || 'adb', args, { encoding
 assert.equal(adb('shell', 'getprop', 'ro.kernel.qemu'), '1', 'Run on a dedicated Android emulator');
 function emulatorCanReachServer() {
   try {
-    return adb('shell', `printf "GET /health HTTP/1.0\\r\\n\\r\\n" | nc -w 2 10.0.2.2 ${server.port} 2>/dev/null`).startsWith('HTTP/');
+    return adb('shell', `(printf "GET /health HTTP/1.0\\r\\n\\r\\n"; sleep 1) | nc -w 2 10.0.2.2 ${server.port} 2>/dev/null`).startsWith('HTTP/');
   } catch {
     return false;
   }
@@ -23,7 +23,7 @@ function emulatorCanReachServer() {
 assert.ok(emulatorCanReachServer(), 'Android emulator can reach the isolated host server through 10.0.2.2');
 const appPid = adb('shell', 'pidof', 'ru.inpx.bookreader').split(/\s+/)[0];
 assert.match(appPid, /^\d+$/, 'Open the Android debug app before running the test');
-const cdpPort = adb('forward', 'tcp:0', `localabstract:webview_devtools_remote_${appPid}`);
+const serial = adb('get-serialno');
 const wifiWasOn = adb('shell', 'settings', 'get', 'global', 'wifi_on') === '1';
 const dataWasOn = adb('shell', 'settings', 'get', 'global', 'mobile_data') === '1';
 
@@ -73,7 +73,7 @@ async function closeAndroidReader(reader, page) {
 }
 
 let browser;
-let android;
+let devices = [];
 let disconnected = false;
 function reconnect() {
   if (wifiWasOn) adb('shell', 'svc', 'wifi', 'enable');
@@ -90,10 +90,11 @@ try {
   });
   assert.equal(login.status(), 302, 'Web login');
 
-  android = await chromium.connectOverCDP(`http://127.0.0.1:${cdpPort}`);
-  const mobile = android.contexts().flatMap((context) => context.pages())
-    .find((page) => new URL(page.url()).hostname === 'localhost');
-  assert.ok(mobile, 'Android app WebView found');
+  devices = await _android.devices();
+  const android = devices.find(device => device.serial() === serial);
+  assert.ok(android, 'Selected Android emulator found');
+  const view = await android.webView({ pkg: 'ru.inpx.bookreader' }, { timeout: 20_000 });
+  const mobile = await view.page();
   await mobile.locator('body').waitFor({ state: 'visible' });
   if (await mobile.locator(frameSelector).isVisible()) {
     await closeAndroidReader(mobile.frameLocator(frameSelector), mobile);
@@ -197,11 +198,6 @@ try {
     console.log(`Cross-device position and bookmarks passed: ${title}`);
   }
 } finally {
-  try {
-    if (disconnected) reconnect();
-    await android?.close();
-    await browser?.close();
-  } finally {
-    adb('forward', '--remove', `tcp:${cdpPort}`);
-  }
+  if (disconnected) reconnect();
+  await Promise.all([browser?.close(), ...devices.map(device => device.close())]);
 }

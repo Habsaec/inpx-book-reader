@@ -210,6 +210,17 @@ function shouldApplyServerSilently(
   return true;
 }
 
+// A reset server has no competing position. Keep unsent coordinates and
+// use revision zero for the next conditional write, never a blind overwrite.
+function recoverEmptyServerPosition(local: OfflineReaderData, remote: Awaited<ReturnType<typeof fetchReadingPosition>>) {
+  if (!local.positionDirty || !localHasMeaningfulPosition(local)
+    || remote.revision !== 0 || remote.updatedAt || remote.position || remote.progress || remote.fraction
+    || remote.textQuote || remote.textOffset || remote.sectionIndex || remote.fb2Href
+    || (!local.baseRevision && !local.pendingCrossDevicePrompt)) return local;
+  return { ...local, baseRevision: 0, serverRevision: 0, pendingCrossDevicePrompt: false,
+    dismissedServerRevision: null, serverPosition: null, serverPositionUpdatedAt: null };
+}
+
 /** Синхронизация позиции при открытии: deferred prompt в читалке после restore локальной позиции. */
 export async function syncPositionOnBookOpen(
   config: ServerConfig,
@@ -220,6 +231,12 @@ export async function syncPositionOnBookOpen(
     if (!serverPos) return 'noop';
 
     const local = readOfflineReaderData(bookId);
+    const recovered = recoverEmptyServerPosition(local, serverPos);
+    if (recovered !== local) {
+      writeOfflineReaderData(bookId, updateServerPositionMetadata(recovered, serverPos));
+      primeReaderLocalStorage(bookId);
+      return 'noop';
+    }
     const decision = decidePositionOnOpen(local, serverPos);
 
     if (decision === 'prompt') {
@@ -315,7 +332,7 @@ export async function finalizeReadingPositionSync(
     return 'noop';
   }
   serverPos = enrichServerPosition(serverPos, syncMeta);
-  const local = readOfflineReaderData(bookId);
+  const local = recoverEmptyServerPosition(readOfflineReaderData(bookId), serverPos);
   const baseRevision = local.baseRevision ?? 0;
   const serverRevision = serverPos.revision ?? 0;
   const meaningfulLocal = localHasMeaningfulPosition(local);
@@ -663,7 +680,7 @@ export async function syncOfflineReaderForBook(
     neverPushPosition?: boolean;
   },
 ): Promise<void> {
-  const local = readOfflineReaderData(bookId);
+  let local = readOfflineReaderData(bookId);
   const deletedBmPositions = new Set(local.deletedBookmarkPositions || []);
   const deletedAnnCfis = new Set(local.deletedAnnotationCfis || []);
 
@@ -938,6 +955,7 @@ export async function syncOfflineReaderForBook(
     return;
   }
 
+  local = recoverEmptyServerPosition(local, serverPosForSnapshot);
   const baseRevision = local.baseRevision ?? 0;
   const serverRevision = serverPos.revision ?? 0;
   const dismissedSnapshot = isDismissedServerSnapshot(local, serverPos);

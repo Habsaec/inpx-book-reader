@@ -95,7 +95,7 @@ export default function BookMetaSummary({
         {size && <span className={`${textStyles.micro} ${theme.textMuted}`}>{size}</span>}
       </span>
       {showDescription && book.description && (
-        <span className={`block mt-1 line-clamp-2 leading-snug ${textStyles.micro} ${theme.textMuted}`}>
+        <span className={`mt-1 line-clamp-2 leading-snug ${textStyles.micro} ${theme.textMuted}`}>
           {book.description.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()}
         </span>
       )}

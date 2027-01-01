@@ -101,6 +101,15 @@ async function renderReady() {
 }
 
 describe('server-scoped auto-switch settings on sign-in to another server', () => {
+  it('tests a submitted draft without probing the previous server', async () => {
+    const { result } = await renderReady();
+    act(() => { result.current.handleTestConnection({ url: B_URL, username: 'b', password: 'b' }); });
+    await waitFor(() => expect(spy.tested[0]).toBe(B_URL));
+    await waitFor(() => expect(result.current.serverConfig.connectionStatus).not.toBe('testing'));
+    expect(result.current.serverConfig).toMatchObject({ url: B_URL, username: 'b', ...CLEARED_SWITCH_FIELDS });
+    expect(spy.probed).toEqual([]);
+  });
+
   it('clears the previous server LAN/alternate addresses when the URL changes to another server', async () => {
     const { result } = await renderReady();
     expect(result.current.serverConfig).toMatchObject({ url: A_URL, ...A_SWITCH_FIELDS });

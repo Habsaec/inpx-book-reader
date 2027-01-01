@@ -41,6 +41,30 @@ export function decodeBookRef(ref: string): string | null {
 const aliasToServer = new Map<string, string>();
 const aliasToLocal = new Map<string, string>();
 
+// Only explicit index misses block sync. A later successful index clears
+// them immediately; a book excluded from polling must also get another chance.
+const missingUntil = new Map<string, number>();
+type ReaderAccount = Pick<import('../types').ServerConfig, 'url' | 'username'>;
+
+function syncKey(account: ReaderAccount, id: string): string {
+  return JSON.stringify([account.url, account.username, id]);
+}
+
+export function rememberReaderIndex(account: ReaderAccount, ids: string[], unknownIds: string[]): void {
+  const unknown = new Set(unknownIds);
+  const now = Date.now();
+  for (const [key, until] of missingUntil) if (until <= now) missingUntil.delete(key);
+  for (const id of ids) {
+    const key = syncKey(account, id);
+    if (unknown.has(id)) missingUntil.set(key, now + 5 * 60_000);
+    else missingUntil.delete(key);
+  }
+}
+
+export function isUnknownReaderBook(account: ReaderAccount, id: string): boolean {
+  return (missingUntil.get(syncKey(account, id)) ?? 0) > Date.now();
+}
+
 export function setServerBookAliases(aliases: Record<string, string>): void {
   aliasToServer.clear();
   aliasToLocal.clear();

@@ -51,6 +51,14 @@ describe('Android stored-books recovery formats', () => {
 });
 
 describe('Android VIEW import file names', () => {
+  it('checks existing copies before numbering and never overwrites the last slot', () => {
+    const method = javaMethod('importContentUri');
+    expect(method).toContain('sameImportContent(existing, bytes)) return relativePath;');
+    expect(method).toContain('if (n > 200) throw');
+    expect(method).not.toContain('if (n > 200) break');
+    expect(java).toContain('return existing.read() == -1;');
+  });
+
   it('starts from the decoded URI last path segment, prefers DISPLAY_NAME, then falls back', () => {
     const method = javaMethod('importContentUri');
     const segmentAt = method.indexOf('uri.getLastPathSegment()');
@@ -67,4 +75,12 @@ describe('Android VIEW import file names', () => {
     expect(method).not.toContain('String displayName = "imported-book.fb2"');
     expect(method).not.toContain('Uri.decode(lastPathSegment)');
   });
+});
+
+it('filters SystemUI file replays without a read grant before capturing launch intents', () => {
+  const activity = fs.readFileSync(JAVA_PATH.replace('BookStorageAccess.java', 'MainActivity.java'), 'utf8');
+  expect(activity).toContain('"com.android.systemui".equals(referrer.getHost())');
+  expect(activity).toContain('Intent.FLAG_ACTIVITY_CLEAR_TASK');
+  expect(activity).toContain('Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) return false');
+  expect(activity).toMatch(/if \(isReplayedFileAfterUpdate\(intent\)\) return;\s+LaunchIntentPlugin\.capture/);
 });

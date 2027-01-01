@@ -1,3 +1,4 @@
+import { isUnknownReaderBook, rememberReaderIndex } from '../bookRef';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   __resetOfflineReaderCacheForTests,
@@ -67,6 +68,16 @@ describe('open-book live position sync', () => {
     __resetOfflineReaderCacheForTests();
     vi.mocked(fetchReadingPosition).mockReset();
     vi.mocked(saveReadingPosition).mockReset();
+  });
+
+  it('pauses polling only for an explicit miss on this account until the book returns', async () => {
+    rememberReaderIndex(config, ['missing'], ['missing']);
+    expect(isUnknownReaderBook({ ...config, username: 'other' }, 'missing')).toBe(false);
+    expect(isUnknownReaderBook({ ...config, url: 'http://other' }, 'missing')).toBe(false);
+    expect(await syncOpenBookPosition(config, 'missing', 'tablet-session')).toBe('noop');
+    expect(fetchReadingPosition).not.toHaveBeenCalled();
+    rememberReaderIndex(config, ['missing'], []);
+    expect(isUnknownReaderBook(config, 'missing')).toBe(false);
   });
 
   it('does not POST while the local session is idle', async () => {

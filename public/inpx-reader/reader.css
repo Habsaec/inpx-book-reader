@@ -143,9 +143,10 @@ html.status-strip-on .reader-footer .ft-pct,
 body:has(.reader-status-strip.is-visible) .reader-footer .ft-pct{
   display:none;
 }
-html.has-bg-image.status-strip-on .reader-footer .ft-pct,
-html.has-bg-image body:has(.reader-status-strip.is-visible) .reader-footer .ft-pct{
-  display:none;
+.ft-goto-icon{display:none}
+html.status-strip-on .reader-footer .ft-goto-icon,
+body:has(.reader-status-strip.is-visible) .reader-footer .ft-goto-icon{
+  display:block;
 }
 /* Поле книги не заезжает под статус. Панели по-прежнему поверх — высота колонок не прыгает при hide/show chrome. */
 html.has-bg-image #reader-body{

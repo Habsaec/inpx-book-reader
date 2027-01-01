@@ -34,6 +34,8 @@ interface CollectionsPanelProps {
   readIds?: Set<string>;
   isAppDark?: boolean;
   isTabActive?: boolean;
+  /** Still selected while the reader covers the catalog. */
+  isTabSelected?: boolean;
   onClose: () => void;
   onOpenDetails?: (book: Book) => void;
   onBookLongPress?: (book: Book) => void;
@@ -64,6 +66,7 @@ export default function CollectionsPanel({
   readIds,
   isAppDark = false,
   isTabActive = true,
+  isTabSelected = isTabActive,
   onClose,
   onOpenDetails,
   onBookLongPress,
@@ -96,8 +99,8 @@ export default function CollectionsPanel({
   usePageTitle(openTitle, closeDetail, isTabActive && Boolean(openSlug));
 
   React.useEffect(() => {
-    if (!isTabActive) onClose();
-  }, [isTabActive, onClose]);
+    if (!isTabSelected) onClose();
+  }, [isTabSelected, onClose]);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -220,8 +223,8 @@ export default function CollectionsPanel({
           >
             <ListOrdered className={`w-5 h-5 shrink-0 ${theme.textMuted}`} aria-hidden />
             <span className="min-w-0 flex-1">
-              <span className={`block truncate ${textStyles.bodyBold} ${theme.text}`}>{c.title}</span>
-              {c.description ? <span className={`block ${textStyles.caption} ${theme.textMuted} line-clamp-2`}>{c.description}</span> : null}
+              <span className={`block [overflow-wrap:anywhere] ${textStyles.bodyBold} ${theme.text}`}>{c.title}</span>
+              {c.description ? <span className={`${textStyles.caption} ${theme.textMuted} line-clamp-2`}>{c.description}</span> : null}
             </span>
             <span className={`shrink-0 ${textStyles.caption} tabular-nums ${theme.textMuted}`}>
               {c.matching ? '…' : `${c.found}/${c.total}`}

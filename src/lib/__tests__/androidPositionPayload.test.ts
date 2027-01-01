@@ -116,3 +116,16 @@ describe('Android reader position payload', () => {
     expect(writeSource).toContain('positionVersion: 4');
   });
 });
+
+it('keeps an EPUB CFI beyond one percent while preferring FB2 chapter links', () => {
+  const source = readFileSync(fileURLToPath(new URL('../../../public/inpx-reader/bootstrap.js', import.meta.url)), 'utf8');
+  const start = source.indexOf('function buildPositionGetPayload');
+  const end = source.indexOf('function base64ToBytes', start);
+  const payload = new Function('normalizeStoredFraction', 'fractionToStoredProgress', 'return ' + source.slice(start, end))(
+    (fraction: number) => fraction, (fraction: number) => fraction * 100,
+  );
+  const saved = { position: 'epubcfi(/6/4!/4,/34/1:0,/68/1:96)', fraction: 0.413348 };
+  expect(payload(saved).position).toBe(saved.position);
+  expect(payload({ ...saved, fb2Href: 'fb2:1' }).position).toBe('');
+  expect(payload({ ...saved, position: 'obsolete' }).position).toBe('');
+});

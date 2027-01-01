@@ -278,6 +278,22 @@ describe('backgroundSync', () => {
     expect(fetchReaderSyncIndex).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps unsent edits for unknown books until the server can identify them', async () => {
+    const { fetchReaderSyncIndex } = await import('../inpxClient');
+    const { syncOfflineReaderForBook } = await import('../offlineSync');
+    writeOfflineReaderData('missing', {
+      positionVersion: 4, position: null, positionDirty: true, progress: 62, bookmarks: [], annotations: [],
+    });
+    vi.mocked(fetchReaderSyncIndex)
+      .mockResolvedValueOnce({ activity: null, books: [], unknownIds: ['missing'] })
+      .mockResolvedValueOnce({ activity: null, books: [], unknownIds: [] });
+    const request = { reason: 'manual' as const, bookIds: ['missing'], serverConfig: config };
+    expect((await requestBackgroundSync(request)).syncedBooks).toBe(0);
+    expect(syncOfflineReaderForBook).not.toHaveBeenCalled();
+    expect((await requestBackgroundSync(request)).syncedBooks).toBe(1);
+    expect(syncOfflineReaderForBook).toHaveBeenCalledTimes(1);
+  });
+
   it('backs off when sync index fails instead of syncing every book', async () => {
     const { fetchReaderSyncIndex } = await import('../inpxClient');
     vi.mocked(fetchReaderSyncIndex).mockResolvedValueOnce(null);

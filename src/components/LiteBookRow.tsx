@@ -133,7 +133,7 @@ export default function LiteBookRow({
         </div>
 
         <span className="flex-1 min-w-0 block pointer-events-none text-left">
-          <span className={`block line-clamp-2 ${textStyles.bookTitle} ${compact ? 'text-sm' : ''} ${titleColor}`}>
+          <span className={`line-clamp-2 ${textStyles.bookTitle} ${compact ? 'text-sm' : ''} ${titleColor}`}>
             {cleanFileLikeTitle(book.title)}
           </span>
 

@@ -231,11 +231,11 @@ function SeriesVolumeCard({
         {volume ? (
           <span className={`block ${textStyles.captionBold} ${theme.accentText}`}>{t('common.volume')} {volume}</span>
         ) : null}
-        <span className={`mt-0.5 block ${textStyles.bookTitle} line-clamp-2 ${theme.text}`}>
+        <span className={`mt-0.5 ${textStyles.bookTitle} line-clamp-2 ${theme.text}`}>
           {volume ? bookTitleWithoutVolume(book) : displayBookTitle(book)}
         </span>
         {book.author?.trim() ? (
-          <span className={`mt-1 block ${textStyles.caption} ${theme.textMuted} line-clamp-1`}>{book.author}</span>
+          <span className={`mt-1 ${textStyles.caption} ${theme.textMuted} line-clamp-1`}>{book.author}</span>
         ) : null}
       </span>
     </button>
@@ -601,17 +601,15 @@ export default function BookDetailsSheet({
                     {bookTitleWithoutVolume(detail)}
                   </h3>
                   {authorNames.length ? (
-                    <div className="mt-1 flex flex-wrap items-center gap-x-1">
-                      {authorNames.map((name, index) => (
-                        <React.Fragment key={name}>
-                          {index > 0 ? <span className={`${textStyles.body} ${theme.textMuted}`}>,</span> : null}
-                          <BookSheetMetaLink
-                            ariaLabel={t('bookDetailsSheet.author', { name })}
-                            onClick={() => onOpenAuthor(name)}
-                          >
-                            {name}
-                          </BookSheetMetaLink>
-                        </React.Fragment>
+                    <div className="mt-1 flex flex-col items-start [overflow-wrap:anywhere]">
+                      {authorNames.map((name) => (
+                        <BookSheetMetaLink
+                          key={name}
+                          ariaLabel={t('bookDetailsSheet.author', { name })}
+                          onClick={() => onOpenAuthor(name)}
+                        >
+                          {name}
+                        </BookSheetMetaLink>
                       ))}
                     </div>
                   ) : null}

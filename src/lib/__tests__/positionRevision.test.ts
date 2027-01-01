@@ -549,6 +549,17 @@ describe('revision/CAS position sync', () => {
     });
   });
 
+  it('drops a stale prompt for a reset server while preserving unsent progress', async () => {
+    writeOfflineReaderData('book-1', localPosition({ positionDirty: true, pendingCrossDevicePrompt: true }));
+    vi.mocked(fetchReadingPosition).mockResolvedValue(serverPosition({
+      revision: 0, position: '', progress: 0, fraction: 0, updatedAt: null,
+    }));
+    expect(await syncPositionOnBookOpen(config, 'book-1')).toBe('noop');
+    expect(readOfflineReaderData('book-1')).toMatchObject({
+      baseRevision: 0, pendingCrossDevicePrompt: false, positionDirty: true, progress: 20,
+    });
+  });
+
   it('keeps meaningful local position when server snapshot is empty at the same revision', async () => {
     writeOfflineReaderData('book-1', localPosition({
       position: 'epubcfi(/6/4)',

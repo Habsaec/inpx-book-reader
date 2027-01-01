@@ -34,13 +34,13 @@ export default function CatalogBrowseLanding({
 
   return (
     <div className="py-2 space-y-6 w-full max-w-[45rem] mx-auto">
-      <div className="grid grid-cols-2 min-[600px]:grid-cols-4 gap-3">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10.5rem),1fr))] gap-3">
         {BROWSE_SHORTCUTS.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
             type="button"
             onClick={() => onBrowseTab?.(id)}
-            className={`inpx-surface-card w-full min-h-[4.25rem] flex items-center gap-3 p-3 text-left ${radii.lg} ${theme.focusRing} ${motion.press} ${motion.colors}`}
+            className={`inpx-surface-card w-full min-h-[4.25rem] flex items-center gap-2 p-3 text-left ${radii.lg} ${theme.focusRing} ${motion.press} ${motion.colors}`}
           >
             <span className={`w-9 h-9 ${radii.md} ${theme.accentMuted} flex items-center justify-center shrink-0`}>
               <Icon className="w-4 h-4" aria-hidden />
@@ -53,7 +53,7 @@ export default function CatalogBrowseLanding({
           <button
             type="button"
             onClick={onOpenCollections}
-            className={`inpx-surface-card w-full min-h-[4.25rem] flex items-center gap-3 p-3 text-left ${radii.lg} ${theme.focusRing} ${motion.press} ${motion.colors}`}
+            className={`inpx-surface-card w-full min-h-[4.25rem] flex items-center gap-2 p-3 text-left ${radii.lg} ${theme.focusRing} ${motion.press} ${motion.colors}`}
           >
             <span className={`w-9 h-9 ${radii.md} ${theme.accentMuted} flex items-center justify-center shrink-0`}>
               <ListOrdered className="w-4 h-4" aria-hidden />

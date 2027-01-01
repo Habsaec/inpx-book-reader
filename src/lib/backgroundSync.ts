@@ -240,7 +240,9 @@ async function executeCycle(req: BackgroundSyncRequest): Promise<BackgroundSyncR
   const activityRefreshNeeded = activityNeedsRefresh(activity, activityState);
   if (activity) applyServerActivitySyncMeta(activity);
 
-  const dirtyIds = selectBooksNeedingSync(bookIds, index?.books ?? null);
+  // Only skip explicitly unresolved IDs for this pass. Keep edits for a later rebind.
+  const unresolved = new Set(index?.unknownIds);
+  const dirtyIds = selectBooksNeedingSync(bookIds.filter(id => !unresolved.has(id)), index?.books ?? null);
 
   const queueProcessed = await processSyncQueue(serverConfig);
 

@@ -955,7 +955,9 @@ function debugLog(hypothesisId, location, message, data) {
       : normalizeStoredFraction((Number(store.progress) || 0) / 100);
     let position = store.position || '';
     const fb2Href = store.fb2Href || null;
-    if ((fb2Href || fraction > 0.01) && position && !/^(?:app:)?ch\d+:p\d+$/.test(String(position))) {
+    // Keep EPUB locations across devices. The reader checks the actual book format.
+    const epubLocation = /^epubcfi\(/i.test(String(position).trim());
+    if ((fb2Href || (fraction > 0.01 && !epubLocation)) && position && !/^(?:app:)?ch\d+:p\d+$/.test(String(position))) {
       position = '';
     }
     return {

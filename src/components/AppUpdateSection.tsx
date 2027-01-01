@@ -24,7 +24,7 @@ function formatMb(bytes: number): string {
 type DownloadPhase = 'none' | 'downloading' | 'done';
 
 /** Настройки → «О приложении»: версия, проверка GitHub-релизов, скачивание APK, установка. */
-export default function AppUpdateSection({ serverConfig }: { serverConfig?: ServerConfig }) {
+export default function AppUpdateSection({ serverConfig, showTitle = true }: { serverConfig?: ServerConfig; showTitle?: boolean }) {
   const snackbar = useSnackbar();
   const [currentVersion, setCurrentVersion] = React.useState('—');
   const [checking, setChecking] = React.useState(false);
@@ -125,7 +125,7 @@ export default function AppUpdateSection({ serverConfig }: { serverConfig?: Serv
 
   return (
     <section className="space-y-3">
-      <h3 className={`${textStyles.sectionLabel} ${theme.text}`}>{t('common.aboutTheApp')}</h3>
+      {showTitle && <h3 className={`${textStyles.sectionLabel} ${theme.text}`}>{t('common.aboutTheApp')}</h3>}
       <div className="flex items-center justify-between gap-3 min-h-12">
         <p className={`${textStyles.body} ${theme.text}`}>{t('appUpdateSection.version')}</p>
         <p className={`${textStyles.body} tabular-nums ${theme.textMuted}`}>v{currentVersion}</p>

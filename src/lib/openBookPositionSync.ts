@@ -1,3 +1,4 @@
+import { isUnknownReaderBook } from './bookRef';
 import {
   fetchReadingPosition,
   isAuthError,
@@ -65,6 +66,7 @@ export async function syncOpenBookPosition(
   bookId: string,
   sessionId: string,
 ): Promise<OpenBookPositionSyncResult> {
+  if (isUnknownReaderBook(config, bookId)) return 'noop';
   ensureOpenBookPositionSession(bookId, sessionId);
   let serverPos: ServerReadingPosition;
   try {

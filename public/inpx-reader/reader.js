@@ -2548,17 +2548,16 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
       const usePage = gotoLastField === 'page' && Number.isFinite(pageVal) && lastPageInfo.total > 0;
       closeGotoDialog();
       if (usePage) {
-        void seekReaderToPage(pageVal);
+        void seekReaderToPage(pageVal).then(commitUserJump);
         return;
       }
       const pct = Number(pctNum?.value ?? pctSl?.value);
-      if (Number.isFinite(pct)) void seekReaderToFraction(progressToFraction(pct));
+      if (Number.isFinite(pct)) void seekReaderToFraction(progressToFraction(pct)).then(commitUserJump);
     });
     gotoOverlay.addEventListener('click', (e) => {
       if (e.target === gotoOverlay) closeGotoDialog();
     });
     $('ft-goto')?.addEventListener('click', openGotoDialog);
-    pctLabel?.addEventListener('click', openGotoDialog);
   }
 
   function shortActionLabel(action) {
@@ -2715,6 +2714,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
         try {
           await seekReaderToFraction(f);
           await waitForLayoutSettled(800);
+          if (token === seekNavToken) commitUserJump();
         } catch { /* */ }
         if (token !== seekNavToken) return;
         seekBarUserActive = false;
@@ -3027,6 +3027,19 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     return /^(?:app:)?ch\d+:p\d+$/.test(String(pos || '').trim());
   }
 
+  // Explicit jumps may intentionally go back one page. Automatic restores and
+  // external previews must still pass through the normal drift/preview guards.
+  function commitUserJump() {
+    const loc = view?.lastLocation;
+    if (!loc || positionSaveSuppression.isSuppressed()) return;
+    const payload = readerPositionFromLocation(loc);
+    if (!payload.position && !(payload.fraction > 0)) return;
+    clearTimeout(syncTimer);
+    previewPositionUntilUserTurn = false;
+    noteUserLayoutAnchor(loc);
+    commitReadingPosition(payload, 'navigation');
+  }
+
   /** view.goTo(target) с повтором — WebView иногда не готов с первого раза. */
   async function goToReaderTarget(target, opts = {}) {
     if (!view || target == null) return false;
@@ -3037,7 +3050,10 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
       }
       try {
         const resolved = await view.goTo(target);
-        if (resolved) return true;
+        if (resolved) {
+          if (opts.userJump) commitUserJump();
+          return true;
+        }
       } catch {
         /* retry */
       }
@@ -3130,7 +3146,10 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     await goToReaderTarget(target, opts);
     await waitForLayoutSettled(800);
     let ok = !annotationStillAtStart();
-    if (!ok && ann?.text) ok = await goToAnnotationQuote(ann.text);
+    if (!ok && ann?.text) {
+      ok = await goToAnnotationQuote(ann.text);
+      if (ok && opts.userJump) commitUserJump();
+    }
     if (!ok) return false;
     document.documentElement.classList.add('annotation-goto-flash');
     clearTimeout(revealAnnFlashTimer);
@@ -3185,7 +3204,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
   async function navigateToReaderPosition(pos, opts = {}) {
     const { closePanelAfter = true, showToast = true, retries = 3 } = opts;
     if (showToast) toast(rt('readerJs.navigating'));
-    const ok = await goToReaderTarget(pos, { retries });
+    const ok = await goToReaderTarget(pos, { retries, userJump: true });
     if (ok && closePanelAfter) closePanel();
     return ok;
   }
@@ -3252,6 +3271,10 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     const savedPages = Number(saved?.paginatorPages);
     const curPage = Number(renderer.page);
     const curPages = Number(renderer.pages);
+    if (savedQuoteIsVisible(saved)) return false;
+    // Page 0 and pages - 1 are spacers. A shorter TTS page can start
+    // halfway down the last full-height page. next() would leave the section.
+    if (!renderer.scrolled && curPages >= 3 && curPage >= curPages - 2) return false;
     if (
       Number.isFinite(savedPage)
       && Number.isFinite(savedPages)
@@ -3284,6 +3307,13 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
       return false;
     }
     return true;
+  }
+
+  function savedQuoteIsVisible(saved) {
+    // A wide browser page may start near the bottom of the phone page.
+    const quote = String(saved?.textQuote || '').replace(/\s+/g, ' ').trim().slice(0, 64);
+    return quote.length >= 12 && Number(saved?.sectionIndex) === view?.lastLocation?.section?.current
+      && view.lastLocation.range?.toString().replace(/\s+/g, ' ').includes(quote) === true;
   }
 
   async function restoreFb2ReadingPosition(saved) {
@@ -3450,7 +3480,8 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
         else if (await nudgeIfLandedOnePageEarly(effectiveSaved)) method = `${method}-nudge`;
       }
       let landed = readingFractionFromLocation(view?.lastLocation);
-      const exactMethod = method === 'textAnchor'
+      const exactMethod = (method === 'cfi' && savedQuoteIsVisible(effectiveSaved))
+        || method === 'textAnchor'
         || method === 'paginatorPage'
         || method === 'textAnchor-nudge';
       if (!exactMethod && frac > 0 && Math.abs(landed - frac) > 0.03) {
@@ -3521,6 +3552,10 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     const saved = readerPositionFromLocation(loc);
     const pos = annotationGoTarget(loc.cfi) || saved.fb2Href || saved.position;
     if (!pos || pendingBookmarks.has(pos)) return;
+    if (bookmarksData.some(bm => bm.position === pos)) {
+      toast(rt('readerJs.bookmarkExists'));
+      return;
+    }
     pendingBookmarks.add(pos);
     const title = fb2TocLabel(loc.tocItem?.label, loc.tocItem?.href) || rtp('readerJs.positionPct', { n: Math.round((loc.fraction ?? 0) * 100) });
     api('POST', '/bookmarks', { position: pos, title }).then(r => {
@@ -3553,7 +3588,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
 
   function goToBookmark(bm) {
     if (!view || !bm?.position) return;
-    void goToReaderTarget(bm.position);
+    void goToReaderTarget(bm.position, { userJump: true });
     closePanel();
   }
 
@@ -3805,6 +3840,22 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     activeSel = { doc, index, range: range.cloneRange(), text, existing: null };
     showSelMenuAt(rectToPage(rect, doc), false);
   }
+  // Short taps suppress Foliate's click, so hit-test in the touched document first.
+  function openTappedAnnotation(doc, touch) {
+    if (ttsChainActive || panelOverlay.classList.contains('is-open')) return false;
+    const layer = view?.renderer?.getContents?.().find(item => item.doc === doc)?.overlayer;
+    const [value, range] = layer?.hitTest?.({ x: touch.clientX, y: touch.clientY }) || [];
+    if (!value || !range) return false;
+    const annotation = annotationsData.find(item => item.cfi === value);
+    if (annotation) openSelMenuForExisting(annotation, range);
+    else {
+      const note = calibreAnnotationsByValue.get(value)?.note;
+      if (!note) return false;
+      toast(note);
+    }
+    return true;
+  }
+
   function openSelMenuForExisting(a, range) {
     if (ttsChainActive) return;
     if (panelOverlay.classList.contains('is-open')) return;
@@ -4008,7 +4059,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     c.querySelectorAll('[data-note-go]').forEach(el => el.addEventListener('click', () => {
       const a = annotationsData.find(x => x.id === Number(el.dataset.noteGo));
       if (a?.cfi && view) {
-        void revealAnnotationAt(a.cfi);
+        void revealAnnotationAt(a.cfi, { userJump: true });
         closePanel();
       }
     }));
@@ -4162,7 +4213,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
     requestAnimationFrame(() => { try { el.scrollIntoView({ block: 'center' }); } catch { /* */ } });
   }
   function updateTocBtnState() { const i = getTocIdx(); if (tocPrevBtn) tocPrevBtn.disabled = i <= 0; if (tocNextBtn) tocNextBtn.disabled = i === -1 || i >= tocData.length - 1; }
-  function goTocIdx(i) { const item = tocData[i]; if (!item || !view) return; view.goTo(item.href).catch(console.error); if (panelOverlay.classList.contains('is-open') && activePanelTab === 'toc') closePanel(); }
+  function goTocIdx(i) { const item = tocData[i]; if (!item || !view) return; void goToReaderTarget(item.href, { userJump: true, retries: 1 }); if (panelOverlay.classList.contains('is-open') && activePanelTab === 'toc') closePanel(); }
 
   function renderTocTab() {
     const c = $('toc-content'); if (!c) return;
@@ -4177,14 +4228,14 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
       h += '</ul>';
       c.innerHTML = h;
       c.querySelectorAll('.toc-item').forEach(el => {
-        const go = () => { if (view) view.goTo(el.dataset.tocHref).catch(console.error); closePanel(); };
+        const go = () => { if (view) void goToReaderTarget(el.dataset.tocHref, { userJump: true, retries: 1 }); closePanel(); };
         el.addEventListener('click', go);
         el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
       });
     } else if (rawToc?.length) {
       c.replaceChildren();
       tocView = createTOCView(rawToc, href => {
-        if (view) view.goTo(href).catch(console.error);
+        if (view) void goToReaderTarget(href, { userJump: true, retries: 1 });
         closePanel();
       });
       tocView.element.classList.add('toc-tree');
@@ -5960,7 +6011,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
       if (!annotationsData.length) return;
       annotationNavIndex = (annotationNavIndex + dir + annotationsData.length) % annotationsData.length;
       const a = annotationsData[annotationNavIndex];
-      if (a?.cfi) void revealAnnotationAt(a.cfi, { retries: 8 });
+      if (a?.cfi) void revealAnnotationAt(a.cfi, { retries: 8, userJump: true });
     }
   });
 
@@ -7786,6 +7837,7 @@ import { collapse, isMalformedLocationCfi } from '/foliate/epubcfi.js';
       const action = S.tapZonesShort?.[zone] || 'toggleChrome';
       screenTapTrack = null;
       e.preventDefault();
+      if (openTappedAnnotation(doc, t)) return;
       runTapAction(action);
     }, { capture: true, passive: false });
 

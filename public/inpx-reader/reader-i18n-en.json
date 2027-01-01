@@ -24,6 +24,7 @@
     "readerJs.enableNightMode": "Switch to night mode",
     "readerJs.settingsReset": "Settings reset",
     "readerJs.autoMarkedRead": "The book is marked as read",
+    "readerJs.bookmarkExists": "This position is already bookmarked",
     "readerJs.bookmarkAdded": "Bookmark added",
     "readerJs.navigating": "Going…",
     "readerJs.currentPos": "Current position",

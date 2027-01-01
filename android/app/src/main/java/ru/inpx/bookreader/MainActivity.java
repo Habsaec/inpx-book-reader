@@ -97,6 +97,17 @@ public class MainActivity extends BridgeActivity {
         handleLaunchIntent(getIntent());
     }
 
+    // SystemUI can restart the task after APK replacement using its original VIEW
+    // without the temporary file grant. This is not a new request from the user.
+    private boolean isReplayedFileAfterUpdate(Intent intent) {
+        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())
+            || !"content".equals(intent.getScheme())
+            || (intent.getFlags() & Intent.FLAG_ACTIVITY_CLEAR_TASK) == 0
+            || (intent.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) return false;
+        android.net.Uri referrer = getReferrer();
+        return referrer != null && "com.android.systemui".equals(referrer.getHost());
+    }
+
     /**
      * Android 13+ shows no foreground-service notification (TTS «Now Playing», download progress)
      * until POST_NOTIFICATIONS is granted. The manifest declaration alone is not enough; ask once
@@ -248,6 +259,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void handleLaunchIntent(Intent intent) {
+        if (isReplayedFileAfterUpdate(intent)) return;
         LaunchIntentPlugin.capture(this, intent);
         if (bridge == null) return;
         PluginHandle handle = bridge.getPlugin("LaunchIntent");

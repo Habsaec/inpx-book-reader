@@ -430,7 +430,7 @@ function buildReaderHtml(lang) {
     // «Перейти» word next to the seek bar that read like its caption.
     out = out.replace(
       /<span class="ft-pct" id="ft-pct">[^<]*<\/span>/,
-      `<button type="button" class="ft-goto-btn" id="ft-goto" title="${A('app.gotoTitle')}" aria-label="${A('app.gotoTitle')}"><span class="ft-pct" id="ft-pct">0%</span></button>`,
+      `<button type="button" class="ft-goto-btn" id="ft-goto" title="${A('app.gotoTitle')}" aria-label="${A('app.gotoTitle')}"><span class="ft-pct" id="ft-pct">0%</span><svg class="ft-goto-icon" aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h13m-6-6 6 6-6 6M21 5v14"/></svg></button>`,
     );
 
     out = out.replace(

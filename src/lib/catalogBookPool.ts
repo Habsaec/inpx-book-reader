@@ -1,7 +1,7 @@
 import type { Book } from '../types';
 import type { CatalogFormatFilter, CatalogHasSeriesFilter } from '../components/catalog/catalogTypes';
 import type { DemoBookSort } from './catalogAggregations';
-import { tn } from '../i18n';
+import { t, tn } from '../i18n';
 
 export interface CatalogBookPoolContext {
   isServerBrowse: boolean;
@@ -62,14 +62,15 @@ export function getActiveBookPool(ctx: CatalogBookPoolContext): Book[] {
     return facetBooks;
   }
   if (selectedAuthor) {
-    return booksList.filter((b) => b.author === selectedAuthor);
+    return booksList.filter((b) => (b.author || t('common.unknownAuthor')) === selectedAuthor);
   }
   if (selectedSeries) {
     return booksList.filter((b) => b.series === selectedSeries);
   }
   if (selectedSubgenre) {
     return booksList.filter(
-      (b) => b.genre === selectedSubgenre.parent && b.subgenre === selectedSubgenre.name,
+      (b) => (b.genre || t('common.genreOther')) === selectedSubgenre.parent &&
+        (b.subgenre || t('common.genreMisc')) === selectedSubgenre.name,
     );
   }
   return booksList;

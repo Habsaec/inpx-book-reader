@@ -24,6 +24,7 @@
     "readerJs.enableNightMode": "Включить ночной режим",
     "readerJs.settingsReset": "Настройки сброшены",
     "readerJs.autoMarkedRead": "Книга отмечена прочитанной",
+    "readerJs.bookmarkExists": "Здесь уже есть закладка",
     "readerJs.bookmarkAdded": "Закладка добавлена",
     "readerJs.navigating": "Переход…",
     "readerJs.currentPos": "Текущая позиция",

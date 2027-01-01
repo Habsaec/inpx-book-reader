@@ -94,7 +94,7 @@ interface SyncSettingsTabProps {
   einkDetected: boolean;
   serverConfig: ServerConfig;
   onChangeServerConfig: (config: Partial<ServerConfig>) => void;
-  onTestConnection: () => void;
+  onTestConnection: (draft?: Pick<ServerConfig, 'url' | 'username' | 'password'>) => void;
   onPairingLogin: (result: {
     url: string;
     username: string;
@@ -166,12 +166,17 @@ export default function SyncSettingsTab({
     setSection(null);
   }, [rootEpoch]);
   /** Connected users see who they are, not a login form; «Сменить» brings the form back. */
-  const [editingAccount, setEditingAccount] = React.useState(false);
+  const [draft, setDraft] = React.useState<Pick<ServerConfig, 'url' | 'username' | 'password'> | null>(null);
+  const form = draft ? { ...serverConfig, ...draft } : serverConfig;
+  const editField = (field: 'url' | 'username' | 'password', value: string) => {
+    if (draft) setDraft({ ...draft, [field]: value });
+    else onChangeServerConfig({ [field]: value });
+  };
   const connected = serverConfig.connectionStatus === 'connected';
   React.useEffect(() => {
-    if (connected) setEditingAccount(false);
-  }, [connected]);
-  const showAccountSummary = connected && !editingAccount;
+    setDraft(null);
+  }, [connected, section, serverConfig.url, serverConfig.username]);
+  const showAccountSummary = connected && !draft;
   const [pickingFolder, setPickingFolder] = React.useState(false);
   const [forgetting, setForgetting] = React.useState(false);
   const [scanning, setScanning] = React.useState(false);
@@ -346,7 +351,8 @@ export default function SyncSettingsTab({
     const active = document.activeElement;
     if (active instanceof HTMLElement) active.blur();
     scrollServerIntoView();
-    onTestConnection();
+    if (draft) onTestConnection(draft);
+    else onTestConnection();
   };
 
   const appearanceOptions: Array<{ id: AppAppearance; label: string; icon: typeof Sun }> = [
@@ -360,19 +366,16 @@ export default function SyncSettingsTab({
     { id: 'system', label: t('syncSettingsTab.system') },
   ];
 
+  const scrollClass = 'flex-1 overflow-y-auto inpx-page-scroll px-[max(1.25rem,calc((100%_-_45rem)/2))] py-4 space-y-8';
   const sectionClass = `space-y-3`;
   const sectionTitle = `${textStyles.sectionLabel} ${theme.text}`;
   const inputClass = `w-full px-4 py-3.5 ${textStyles.body} ${radii.md} ${theme.inputFocus} ${themeInput}`;
 
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-      <div
-        ref={settingsScrollRef}
-        data-large-title={embedded ? '' : undefined}
-        className="flex-1 overflow-y-auto inpx-page-scroll px-[max(1.25rem,calc((100%_-_45rem)/2))] py-4 space-y-8"
-      >
-        {embedded && section == null ? (
-          <>
+      {/* Keep the profile scroll position and expanded history while a settings page covers it. */}
+      {embedded && (
+        <div hidden={section != null} data-large-title={section == null ? '' : undefined} className={scrollClass}>
             {scrollHeader}
             <nav aria-label={t('syncSettingsTab.settings')} className={`border-t ${theme.divider}`}>
               {([
@@ -416,9 +419,14 @@ export default function SyncSettingsTab({
                 </button>
               ))}
             </nav>
-          </>
-        ) : null}
-
+        </div>
+      )}
+      <div
+        ref={settingsScrollRef}
+        hidden={embedded && section == null}
+        data-large-title={embedded && section != null ? '' : undefined}
+        className={scrollClass}
+      >
         {shows('connection') ? (<>
         <section id="settings-server" className={sectionClass}>
           <div className="flex justify-between items-baseline gap-3 select-none">
@@ -450,7 +458,7 @@ export default function SyncSettingsTab({
                 <p className={`mt-2 ${textStyles.caption} ${themeTextMuted}`}>{t('common.server')}</p>
                 <p className={`${textStyles.body} ${theme.text} break-all`}>{serverConfig.url}</p>
               </div>
-              <Button fullWidth variant="secondary" onClick={() => setEditingAccount(true)}>
+              <Button fullWidth variant="secondary" onClick={() => setDraft({ url: serverConfig.url, username: serverConfig.username, password: '' })}>
                 {t('syncSettingsTab.changeTheServerOrAccount')}
               </Button>
               <Button variant="ghost" fullWidth className="!text-[var(--app-danger)]" onClick={() => void handleForgetServer()} loading={forgetting} disabled={forgetting}>
@@ -466,8 +474,8 @@ export default function SyncSettingsTab({
                 id="server-url"
                 type="url"
                 inputMode="url"
-                value={serverConfig.url}
-                onChange={(e) => onChangeServerConfig({ url: e.target.value })}
+                value={form.url}
+                onChange={(e) => editField('url', e.target.value)}
                 placeholder="https://library.example.com"
                 autoCapitalize="off"
                 autoCorrect="off"
@@ -487,8 +495,8 @@ export default function SyncSettingsTab({
                 <input
                   id="server-username"
                   type="text"
-                  value={serverConfig.username || ''}
-                  onChange={(e) => onChangeServerConfig({ username: e.target.value })}
+                  value={form.username || ''}
+                  onChange={(e) => editField('username', e.target.value)}
                   autoComplete="username"
                   className={inputClass}
                 />
@@ -498,8 +506,8 @@ export default function SyncSettingsTab({
                 <input
                   id="server-password"
                   type="password"
-                  value={serverConfig.password || ''}
-                  onChange={(e) => onChangeServerConfig({ password: e.target.value })}
+                  value={form.password || ''}
+                  onChange={(e) => editField('password', e.target.value)}
                   autoComplete="current-password"
                   className={inputClass}
                 />
@@ -520,12 +528,12 @@ export default function SyncSettingsTab({
               </Button>
             )}
 
-            <Button fullWidth onClick={handleConnect} disabled={connecting || !canTestServerConnection(serverConfig)} loading={connecting}>
+            <Button fullWidth onClick={handleConnect} disabled={connecting || !canTestServerConnection(form)} loading={connecting}>
               {connecting ? t('syncSettingsTab.connecting') : t('common.connect')}
             </Button>
 
-            {connected && editingAccount ? (
-              <Button variant="secondary" fullWidth onClick={() => setEditingAccount(false)}>
+            {connected && draft ? (
+              <Button variant="secondary" fullWidth onClick={() => setDraft(null)}>
                 {t('common.cancel')}
               </Button>
             ) : null}
@@ -849,7 +857,7 @@ export default function SyncSettingsTab({
 
         {shows('about') ? (
         <div id="settings-update">
-          <AppUpdateSection serverConfig={serverConfig} />
+          <AppUpdateSection serverConfig={serverConfig} showTitle={!embedded} />
         </div>
         ) : null}
       </div>

@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest';
 import { consumeAppBack } from '../../hooks/useBackHandler';
 import { PageTitleProvider, usePageTitleTop } from '../../ui/pageTitle';
+import LibraryCollections from '../mybooks/LibraryCollections';
 import MyBooksTab from '../MyBooksTab';
 
 function BackButton() {
@@ -50,4 +51,18 @@ it.each([false, true])('returns from a profile collection by toolbar or system B
   rerender(view(2));
   act(() => { expect(consumeAppBack()).toBe(true); });
   expect(actions.onReturnToProfile).toHaveBeenCalledTimes(2);
+});
+
+it('keeps shelf names distinguishable alongside share, export and home controls', () => {
+  const shelves = [1, 2].map(id => ({ id, name: 'Long shelf name with a common prefix ' + id }));
+  const select = vi.fn();
+  const share = vi.fn();
+  render(<LibraryCollections seg="shelves" activeShelfKey={null} highlightCurrent={false}
+    counts={{}} shelves={shelves} onSelect={vi.fn()} onSelectShelf={select}
+    onToggleShelfShared={share} onExportShelfInpx={vi.fn()} onToggleShelfHome={vi.fn()} />);
+  const label = screen.getByText(shelves[1].name);
+  expect(label.classList.contains('truncate')).toBe(false);
+  fireEvent.click(label);
+  expect(select).toHaveBeenCalledWith(shelves[1]);
+  expect(share).not.toHaveBeenCalled();
 });

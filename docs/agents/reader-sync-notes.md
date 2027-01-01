@@ -1,6 +1,6 @@
 # Reader Sync, Prefetch & Native Cache Notes
 
-Cross-device reader regression coverage lives in e2e/cross-device-sync.mjs. When the parent supplies newer bookmarks after the iframe loads, bootstrap.js refreshes the open bookmark panel from the merged local store.
+Cross-device reader regression coverage lives in e2e/cross-device-sync.mjs. The test selects the emulator by ADB serial and connects with Playwright Android WebView support. The iframe GET payload retains EPUB CFIs even above 1% progress when no FB2 href is present. EPUB restore skips the one-page correction and fraction retry if the visible range already contains the saved quote in the same section. When the parent supplies newer bookmarks after the iframe loads, bootstrap.js refreshes the open bookmark panel from the merged local store.
 Saving a position does not advance the revision of an empty bookmark or annotation collection. On the next book sync, matching revisions with missing local entries are repaired from the server.
 The shared reader checksum uses LF for both Windows and Linux checkouts. When the sibling server checkout is present, the guard compares its position sync source and shared modules with the Android copies.
 Next-volume series prefetch (Profile → Хранилище → «Автоподкачка следующего тома», `APP_SETTING_KEYS.seriesPrefetch` = `wifi` | `always` | `off`, default `wifi`): at ≥ 80% progress of an open series volume, `App.tsx` enqueues the resolved next unread volume with `silent: true` (skipping snackbar toasts and notification-shade flashes unless upgraded by an explicit download). Offline, both `#finish-overlay` and close-time `NextInSeriesSheet` fall back to `resolveLocalNextInSeries` over already downloaded books. No new server API.
@@ -64,3 +64,17 @@ Round-90 review notes: `skipPosition` sync now applies the same in-flight prompt
 Web /library/read and Android MyBooksTab group finished books by series by default. Modes are series, author, date (month from /api/library/read items[].readAt) and all (flat). ProfileYearReview and web year/all-time reviews show collapsed series with counts and individually linked volumes using /api/reading-stats/year covers[].series and seriesNo. The preview includes up to 60 books. Missing series go in a separate group.
 
 Android marks the pre-login GET /api/profile probe with X-INPX-Connection-Test: 1 to avoid duplicate Basic and device login events. GET /api/shelves/:id/export-inpx returns 422 BATCH_NO_BOOKS when no book can be exported. Web and Android show a localized error. Partial ZIPs include skipped.txt with a count and up to 50 titles. Unicode indexes use UTF-8 BOM when Windows-1251 would lose data.
+
+If a successful position read returns revision 0 without a timestamp or coordinates after a server reset, keep meaningful dirty local progress, clear the stale prompt and use base revision 0 for the next conditional push. Never infer a reset from a failed fetch or an omitted revision. Regression in positionRevision.test.ts.
+
+Background sync skips per-book requests for IDs still listed in unknownIds after alias resolution. Their local edits remain pending and the next sync checks the index again. An absent index entry alone does not mark a book unknown.
+
+Open, live position polling and close also skip sync for explicit index misses. These are scoped to server URL and username in memory, cleared on a known result and expire after five minutes without an index refresh. Local progress stays available.
+
+Android reader restore never nudges past the last content page of a paginated section. Closing with the TTS panel visible can leave a saved anchor lower on the same full-height page after reopening. Regression in layoutPositionRestore.test.ts.
+
+Android reader bookmark actions compare the exact position against loaded bookmarks before saving. Repeated taps show a localized notice and leave the sync revision unchanged. Different positions in the same chapter remain independent.
+
+Short touch gestures suppress the synthetic click in Android WebView. Hit-test the touched Foliate document before running page tap zones so existing highlights open their edit menu. TTS and unrelated overlays retain normal tap routing.
+
+Explicit jumps from notes, bookmarks, search, contents, page/percentage entry and the progress slider commit the landing position even one page backwards within a chapter. Boot restoration and external annotation previews do not opt into this bypass of the drift guard.

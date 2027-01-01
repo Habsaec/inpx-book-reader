@@ -118,7 +118,30 @@ export default function HomeSearchBar({
   const showEmptySubmit =
     focused && isOnline && trimmedQuery.length >= 2 && !suggestLoading && !hasSuggestions && suggestDoneQuery === trimmedQuery;
   const showSuggest =
-    focused && trimmedQuery.length >= 2 && (hasSuggestions || showEmptySubmit);
+    focused && isOnline && trimmedQuery.length >= 2 && suggestDoneQuery === trimmedQuery &&
+    (hasSuggestions || showEmptySubmit);
+
+  // Android's keyboard can shrink just the visual viewport, leaving vh unchanged.
+  const panelOpen = showHistory || showSuggest;
+  React.useLayoutEffect(() => {
+    const panel = panelRef.current;
+    if (!panelOpen || !panel) return;
+    const viewport = window.visualViewport;
+    const resize = () => {
+      const bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
+      const available = Math.max(0, bottom - panel.getBoundingClientRect().top - 8);
+      panel.style.maxHeight = 'min(20rem, ' + available + 'px)';
+    };
+    resize();
+    viewport?.addEventListener('resize', resize);
+    viewport?.addEventListener('scroll', resize);
+    window.addEventListener('resize', resize);
+    return () => {
+      viewport?.removeEventListener('resize', resize);
+      viewport?.removeEventListener('scroll', resize);
+      window.removeEventListener('resize', resize);
+    };
+  }, [panelOpen, showHistory]);
 
   const close = React.useCallback(() => {
     setFocused(false);
@@ -211,7 +234,7 @@ export default function HomeSearchBar({
       {showHistory ? (
         <div
           ref={panelRef}
-          className={`absolute left-0 right-0 top-full mt-2 z-30 border overflow-hidden ${radii.md} ${theme.dropdown}`}
+          className={`absolute left-0 right-0 top-full mt-2 z-30 border max-h-80 overflow-y-auto ${radii.md} ${theme.dropdown}`}
         >
           <div className={`px-4 py-2.5 flex items-center justify-between ${textStyles.caption} ${theme.textMuted}`}>
             <span>{t('homeSearchBar.recentSearches')}</span>
@@ -229,7 +252,7 @@ export default function HomeSearchBar({
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => submit(item)}
-                className={`flex-1 text-left px-4 min-h-12 flex items-center text-sm ${theme.focusRing}`}
+                className={`flex-1 min-w-0 [overflow-wrap:anywhere] text-left px-4 min-h-12 flex items-center text-sm ${theme.focusRing}`}
               >
                 {item}
               </button>

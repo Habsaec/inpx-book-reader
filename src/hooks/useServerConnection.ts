@@ -343,8 +343,8 @@ export function useServerConnection() {
     });
   }, [isKnownServerTarget]);
 
-  const handleTestConnection = React.useCallback(() => {
-    const prev = serverConfigRef.current;
+  const handleTestConnection = React.useCallback((draft?: Pick<ServerConfig, 'url' | 'username' | 'password'>) => {
+    const prev = { ...serverConfigRef.current, ...draft };
     const fallback =
       normalizeBaseUrl(prev.url) ||
       normalizeBaseUrl(prev.localUrl || '') ||
@@ -354,6 +354,7 @@ export function useServerConnection() {
       setConnectionError(t('serverConnection.enterTheServerAddress'));
       return;
     }
+    if (draft) handleServerConfigChange(draft);
     setConnectionError(null);
     // A test of an address that belongs to another server must probe that address directly
     // (not the old LAN/alternate candidates); clear the old setup only after it succeeds.
@@ -364,7 +365,7 @@ export function useServerConnection() {
       url: normalizeBaseUrl(cur.url) || fallback,
       connectionStatus: 'testing',
     }));
-  }, [isKnownServerTarget]);
+  }, [isKnownServerTarget, handleServerConfigChange]);
 
   const tryAutoReconnect = React.useCallback(() => {
     const prev = serverConfigRef.current;

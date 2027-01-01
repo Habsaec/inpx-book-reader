@@ -101,6 +101,17 @@ describe('BookDetailsSheet', () => {
       id: 'translated', lang: 'en', ext: 'epub', downloadFormats: ['epub'],
     }));
   });
+  it('keeps coauthors separately clickable without a floating comma', () => {
+    const onOpenAuthor = vi.fn();
+    render(<BookDetailsSheet book={{ ...book, authors: ['Ivan Ivanov', 'Petr Petrov'] }}
+      onClose={vi.fn()} serverConfig={serverConfig} isServerConnected={false}
+      downloadedBookIds={[]} downloadingId={null} downloadError={null} onDownload={vi.fn()}
+      onOpenBook={vi.fn()} onOpenAuthor={onOpenAuthor} onOpenSeries={vi.fn()} isAppDark={false} />);
+    expect(screen.queryByText(',')).toBeNull();
+    fireEvent.click(screen.getByText('Petr Petrov'));
+    expect(onOpenAuthor).toHaveBeenCalledWith('Petr Petrov');
+  });
+
   it('shows the book page with facts, annotation, and two actions', async () => {
     render(
       <BookDetailsSheet

@@ -41,7 +41,7 @@ function SentBooks({ config, count, onOpenBook }: {
   }, [config, sentPage, count, expanded]);
 
   return <li>
-    <button type="button" disabled={!error && !(sent?.count ?? count)} aria-expanded={expanded}
+    <button type="button" disabled={!expanded && !error && !count} aria-expanded={expanded}
       className={`w-full min-h-12 px-4 py-3 flex items-center justify-between gap-3 text-left border-t ${theme.divider} ${theme.rowPress} ${theme.focusRing}`}
       onClick={() => setExpanded(!expanded)}>
       <span className={`${textStyles.body} ${theme.textMuted}`}>{t('yearReview.sent')}</span>
@@ -90,7 +90,7 @@ function DownloadedBooks({ config, count, onOpenBook }: {
   }, [config, downloadedPage, count, expanded]);
 
   return <li>
-    <button type="button" disabled={!error && !(downloaded?.count ?? count)} aria-expanded={expanded}
+    <button type="button" disabled={!expanded && !error && !count} aria-expanded={expanded}
       className={`w-full min-h-12 px-4 py-3 flex items-center justify-between gap-3 text-left border-t ${theme.divider} ${theme.rowPress} ${theme.focusRing}`}
       onClick={() => setExpanded(!expanded)}>
       <span className={`${textStyles.body} ${theme.textMuted}`}>{t('yearReview.downloaded')}</span>
@@ -124,7 +124,7 @@ interface ProfileScreenProps {
   isOnline: boolean;
   serverConfig: ServerConfig;
   onChangeServerConfig: (config: Partial<ServerConfig>) => void;
-  onTestConnection: () => void;
+  onTestConnection: (draft?: Pick<ServerConfig, 'url' | 'username' | 'password'>) => void;
   onPairingLogin: (result: {
     url: string;
     username: string;
@@ -264,10 +264,10 @@ export default function ProfileScreen({
 
   const profileHeader = (
     <div>
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-3">
         {initial ? (
           <span
-            className="w-16 h-16 shrink-0 rounded-full inline-flex items-center justify-center font-serif text-[1.625rem] font-semibold bg-[var(--app-accent-soft)] text-[var(--app-accent)]"
+            className="size-14 shrink-0 rounded-full inline-flex items-center justify-center font-serif text-[1.625rem] font-semibold bg-[var(--app-accent-soft)] text-[var(--app-accent)]"
             aria-hidden
           >
             {initial}
@@ -275,10 +275,10 @@ export default function ProfileScreen({
         ) : null}
         <div className="min-w-0 flex-1">
           {name ? (
-            <p className={`font-serif text-[1.375rem] leading-7 font-semibold ${theme.text} truncate`}>{name}</p>
+            <p className={`font-serif text-xl leading-6 font-semibold ${theme.text} [overflow-wrap:anywhere]`}>{name}</p>
           ) : null}
           {nameIsRole ? (
-            <p className={`${textStyles.caption} ${theme.textMuted}`}>{t('common.login')} {username}</p>
+            <p className={`${textStyles.caption} ${theme.textMuted} [overflow-wrap:anywhere]`}>{t('common.login')} {username}</p>
           ) : profile?.user?.role === 'admin' ? (
             <p className={`${textStyles.caption} ${theme.textMuted}`}>{t('profileScreen.administrator')}</p>
           ) : null}
@@ -336,7 +336,8 @@ export default function ProfileScreen({
           </button>
           <div className={`grid transition-[grid-template-rows] duration-300 ease-out ${statsOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}>
             <div className="min-h-0 overflow-hidden">
-              <ul aria-label={t('profileScreen.statistics')}>
+              <ul key={JSON.stringify([serverConfig.url, username])} aria-label={t('profileScreen.statistics')}
+                inert={!statsOpen} aria-hidden={!statsOpen}>
                 {statRows.map((row) => (
                   <li key={row.label}>
                     <button
@@ -353,10 +354,10 @@ export default function ProfileScreen({
                     </button>
                   </li>
                 ))}
-                {statsOpen && isTabActive && isOnline && stats?.sentCount != null && (
+                {statsOpen && isOnline && stats?.sentCount != null && (
                   <SentBooks config={serverConfig} count={stats.sentCount} onOpenBook={onOpenBook} />
                 )}
-                {statsOpen && isTabActive && isOnline && stats?.downloadedCount != null && (
+                {statsOpen && isOnline && stats?.downloadedCount != null && (
                   <DownloadedBooks config={serverConfig} count={stats.downloadedCount} onOpenBook={onOpenBook} />
                 )}
               </ul>

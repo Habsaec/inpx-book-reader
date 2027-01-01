@@ -39,23 +39,23 @@ export function buildLocalAggregations(
   authorSortBy: AuthorSeriesSort,
   seriesSortBy: AuthorSeriesSort,
 ): { authors: LocalAuthorAgg[]; series: LocalSeriesAgg[]; genres: LocalGenreAgg[] } {
-  const authorsMap = new Map<string, { books: Book[]; totalRating: number; totalDownloads: number }>();
-  const seriesMap = new Map<string, { books: Book[]; totalRating: number; totalDownloads: number }>();
-  const genreTree: Record<string, LocalGenreAgg> = {};
+  const authorsMap = new Map<string, { books: Book[]; rated: number; totalRating: number; totalDownloads: number }>();
+  const seriesMap = new Map<string, { books: Book[]; rated: number; totalRating: number; totalDownloads: number }>();
+  const genreTree: Record<string, LocalGenreAgg> = Object.create(null);
 
   for (const book of booksList) {
     const authorName = book.author || t('common.unknownAuthor');
-    const authorData = authorsMap.get(authorName) || { books: [], totalRating: 0, totalDownloads: 0 };
+    const authorData = authorsMap.get(authorName) || { books: [], rated: 0, totalRating: 0, totalDownloads: 0 };
     authorData.books.push(book);
-    authorData.totalRating += book.rating || 4.5;
-    authorData.totalDownloads += book.downloadsCount || 100;
+    if (book.rating) { authorData.totalRating += book.rating; authorData.rated++; }
+    authorData.totalDownloads += book.downloadsCount || 0;
     authorsMap.set(authorName, authorData);
 
     if (book.series) {
-      const seriesData = seriesMap.get(book.series) || { books: [], totalRating: 0, totalDownloads: 0 };
+      const seriesData = seriesMap.get(book.series) || { books: [], rated: 0, totalRating: 0, totalDownloads: 0 };
       seriesData.books.push(book);
-      seriesData.totalRating += book.rating || 4.5;
-      seriesData.totalDownloads += book.downloadsCount || 100;
+      if (book.rating) { seriesData.totalRating += book.rating; seriesData.rated++; }
+      seriesData.totalDownloads += book.downloadsCount || 0;
       seriesMap.set(book.series, seriesData);
     }
 
@@ -63,7 +63,7 @@ export function buildLocalAggregations(
     const childGenre = book.subgenre || t('common.genreMisc');
 
     if (!genreTree[parentGenre]) {
-      genreTree[parentGenre] = { name: parentGenre, count: 0, avgRating: 0, subgenres: {} };
+      genreTree[parentGenre] = { name: parentGenre, count: 0, avgRating: 0, subgenres: Object.create(null) };
     }
     const pGenre = genreTree[parentGenre];
     pGenre.count += 1;
@@ -78,12 +78,15 @@ export function buildLocalAggregations(
 
   for (const parent of Object.values(genreTree)) {
     let totalParentRating = 0;
+    let ratedCount = 0;
     for (const sub of Object.values(parent.subgenres)) {
-      const subSum = sub.books.reduce((sum, b) => sum + (b.rating || 4.5), 0);
-      sub.avgRating = Number((subSum / sub.books.length).toFixed(1));
+      const rated = sub.books.filter(b => b.rating);
+      ratedCount += rated.length;
+      const subSum = rated.reduce((sum, b) => sum + (b.rating || 0), 0);
+      sub.avgRating = Number((subSum / (rated.length || 1)).toFixed(1));
       totalParentRating += subSum;
     }
-    parent.avgRating = Number((totalParentRating / parent.count).toFixed(1));
+    parent.avgRating = Number((totalParentRating / (ratedCount || 1)).toFixed(1));
   }
 
   const sortAuthors = (a: LocalAuthorAgg, b: LocalAuthorAgg) => {
@@ -102,7 +105,7 @@ export function buildLocalAggregations(
     .map(([name, data]) => ({
       name,
       bookCount: data.books.length,
-      avgRating: Number((data.totalRating / data.books.length).toFixed(1)),
+      avgRating: Number((data.totalRating / (data.rated || 1)).toFixed(1)),
       totalDownloads: data.totalDownloads,
       books: data.books,
     }))
@@ -112,7 +115,7 @@ export function buildLocalAggregations(
     .map(([name, data]) => ({
       name,
       bookCount: data.books.length,
-      avgRating: Number((data.totalRating / data.books.length).toFixed(1)),
+      avgRating: Number((data.totalRating / (data.rated || 1)).toFixed(1)),
       totalDownloads: data.totalDownloads,
       books: data.books,
     }))

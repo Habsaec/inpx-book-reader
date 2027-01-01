@@ -365,3 +365,31 @@ describe('open reader annotation sync', () => {
     expect(removed).toEqual(['mark']);
   });
 });
+
+it('keeps the last EPUB page when a TTS anchor sits below its first line', async () => {
+  const source = readText(fileURLToPath(new URL('../../../public/inpx-reader/reader.js', import.meta.url)));
+  const start = source.indexOf('async function nudgeIfLandedOnePageEarly');
+  const end = source.indexOf('async function restoreFb2ReadingPosition', start);
+  const nudge = new Function('view', 'waitForLayoutSettled', 'return ' + source.slice(start, end));
+  const view = {
+    renderer: { page: 5, pages: 7, next: () => { throw new Error('left saved chapter'); } },
+    lastLocation: { section: { current: 1 }, textOffset: 2589 },
+  };
+  expect(await nudge(view, async () => {})({
+    sectionIndex: 1, textOffset: 2921, paginatorPage: 7, paginatorPages: 9,
+  })).toBe(false);
+});
+
+it('keeps a web EPUB paragraph already visible at the bottom of the phone page', async () => {
+  const source = readText(fileURLToPath(new URL('../../../public/inpx-reader/reader.js', import.meta.url)));
+  const start = source.indexOf('async function nudgeIfLandedOnePageEarly');
+  const end = source.indexOf('async function restoreFb2ReadingPosition', start);
+  const nudge = new Function('view', 'waitForLayoutSettled', 'return ' + source.slice(start, end));
+  const view = {
+    renderer: { page: 2, pages: 10, next: () => { throw new Error('left saved chapter'); } },
+    lastLocation: { section: { current: 1 }, textOffset: 708, range: 'Earlier text. Checkpoint 2, paragraph 16.' },
+  };
+  expect(await nudge(view, async () => {})({
+    sectionIndex: 1, textOffset: 1396, textQuote: 'Checkpoint 2, paragraph 16.', paginatorPage: 2, paginatorPages: 6,
+  })).toBe(false);
+});

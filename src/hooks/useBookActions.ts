@@ -52,6 +52,7 @@ import { dropQueuedFavoriteOps, dropQueuedShelfOps, readPersistedShelfIdMap } fr
 import { dropQueuedRemoveHistoryOps, dropQueuedToggleReadOps } from '../lib/syncQueueProcessor';
 import type { StorageDirectory } from '../lib/storageDirectory';
 import { isStoragePermissionError, STORAGE_PERMISSION_REVOKED_MSG } from '../lib/storageDirectory';
+import { isUnknownReaderBook } from '../lib/bookRef';
 import { isLocalOnlyBookId } from '../lib/importExternalBook';
 import { useSnackbar } from '../ui/Snackbar';
 import type { useInpxServer } from './useInpxServer';
@@ -216,7 +217,7 @@ export function useBookActions(opts: {
 
   const syncBookReaderData = React.useCallback(
     async (bookId: string, options?: { includePosition?: boolean; neverPushPosition?: boolean }) => {
-      if (!canReadOnline) return;
+      if (!canReadOnline || isUnknownReaderBook(serverConfig, bookId)) return;
       try {
         const activityState = readReaderActivitySync();
         const activityMeta = await fetchReaderActivitySyncMeta(serverConfig);
@@ -378,7 +379,7 @@ export function useBookActions(opts: {
         initialPosition: explicitPos,
         localFile: { storageUri: loc.storageUri, localFileName: loc.localFileName },
       });
-      if (canReadOnline && !isLocalOnlyBookId(resolved.id)) {
+      if (canReadOnline && !isLocalOnlyBookId(resolved.id) && !isUnknownReaderBook(serverConfig, resolved.id)) {
         const openedBookId = resolved.id;
         void (async () => {
           let syncFailed = false;
@@ -814,7 +815,7 @@ export function useBookActions(opts: {
         return Math.round(Number(local.progress) || 0);
       };
 
-      if (!canReadOnline || isLocalOnlyBookId(bookId)) {
+      if (!canReadOnline || isLocalOnlyBookId(bookId) || isUnknownReaderBook(serverConfig, bookId)) {
         return { progress: localProgress() };
       }
 

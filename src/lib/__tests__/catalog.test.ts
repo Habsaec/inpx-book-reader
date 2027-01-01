@@ -52,6 +52,23 @@ describe('catalogAggregations', () => {
 });
 
 describe('catalogBookPool', () => {
+  it('opens fallback groups and excludes missing ratings from averages', () => {
+    const booksList = [{ ...sampleBooks[0], author: '', genre: '', subgenre: '', rating: 0, downloadsCount: 0 }];
+    const { authors, genres } = buildLocalAggregations(booksList, 'count', 'count');
+    expect(authors[0]).toMatchObject({ avgRating: 0, totalDownloads: 0 });
+    const ctx = {
+      isServerBrowse: false, isSearchActive: false, subTab: 'books' as const, searchInput: '',
+      selectedAuthor: null, selectedSeries: null, selectedSubgenre: null, minRating: 0,
+      formatFilter: 'all' as const, sortBy: 'title' as const, booksList, facetBooks: [],
+      authorGrouped: null, authorOutsideSeries: false,
+    };
+    expect(getActiveBookPool({ ...ctx, selectedAuthor: authors[0].name })).toEqual(booksList);
+    const selectedSubgenre = { parent: genres[0].name, name: Object.keys(genres[0].subgenres)[0] };
+    expect(getActiveBookPool({ ...ctx, selectedSubgenre })).toEqual(booksList);
+    const mixed = buildLocalAggregations([...booksList, { ...booksList[0], rating: 4 }], 'count', 'count');
+    expect(mixed.authors[0].avgRating).toBe(4);
+  });
+
   it('filters by author locally', () => {
     const ctx = {
       isServerBrowse: false,

@@ -38,7 +38,7 @@ describe('reading gestures do not steal the page', () => {
     const reader = readPublic('inpx-reader/reader.js');
     const paginator = readPublic('foliate/paginator.js');
     const tapEnd = sliceFn(reader, '/* Короткий тап: только preventDefault', 'doc.addEventListener(\'touchcancel\'');
-    expect(tapEnd).toContain('e.preventDefault();\n      runTapAction(action);');
+    expect(tapEnd).toContain('e.preventDefault();\n      if (openTappedAnnotation(doc, t)) return;\n      runTapAction(action);');
 
     const onEnd = sliceFn(paginator, '#onTouchEnd(e) {', '#getRectMapper()');
     const prevented = onEnd.indexOf('if (e?.defaultPrevented) return');
@@ -168,4 +168,17 @@ describe('Android brightness at book open', () => {
     expect(writes).toEqual([]);
     if (state) expect(reads).toContain(state);
   });
+});
+
+it('keeps the jump button visible when the status strip replaces the percentage', () => {
+  for (const file of ['index.html', 'index.en.html']) {
+    const button = sliceFn(readPublic('inpx-reader/' + file), 'id="ft-goto"', '</button>');
+    expect(button).toContain('id="ft-pct"');
+    expect(button).toContain('class="ft-goto-icon"');
+  }
+  const css = readPublic('inpx-reader/reader.css');
+  expect(css).toMatch(/\.status-strip-on \.reader-footer \.ft-goto-icon,[^{]+\{\s*display:block/);
+  const source = readPublic('inpx-reader/reader.js');
+  expect(source).toContain("$('ft-goto')?.addEventListener('click', openGotoDialog)");
+  expect(source).not.toContain("pctLabel?.addEventListener('click', openGotoDialog)");
 });

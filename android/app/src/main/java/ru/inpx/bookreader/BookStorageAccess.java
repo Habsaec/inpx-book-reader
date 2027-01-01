@@ -2042,7 +2042,7 @@ public final class BookStorageAccess {
         }
     }
 
-    public static String importContentUri(Context context, String treeUri, String contentUri)
+    public static synchronized String importContentUri(Context context, String treeUri, String contentUri)
         throws Exception {
         Uri uri = Uri.parse(contentUri);
         ContentResolver resolver = context.getContentResolver();
@@ -2079,22 +2079,39 @@ public final class BookStorageAccess {
             nameOnly = displayName.substring(0, dot);
             ext = displayName.substring(dot);
         }
+        byte[] bytes;
+        try (InputStream in = resolver.openInputStream(uri)) {
+            bytes = readStreamBytes(in);
+        }
         String relativePath = "Imports/" + displayName;
         int n = 2;
         /* fileExists handles downloads://, file:// and SAF trees. DocumentFile.fromTreeUri
            throws on the default downloads:// / file:// storage, which made import from a file
            manager fail before anything was written. */
         while (fileExists(context, treeUri, relativePath)) {
+            // MediaStore VIEW URIs can be opaque. Reuse only a byte-identical copy.
+            try (InputStream existing = openStorageInputStream(context, treeUri, relativePath)) {
+                if (existing != null && sameImportContent(existing, bytes)) return relativePath;
+            }
+            if (n > 200) throw new Exception("Too many import name conflicts");
             relativePath = "Imports/" + nameOnly + " (" + n + ")" + ext;
             n++;
-            if (n > 200) break;
-        }
-        byte[] bytes;
-        try (InputStream in = resolver.openInputStream(uri)) {
-            bytes = readStreamBytes(in);
         }
         writeBinaryFile(context, treeUri, relativePath, bytes);
         return relativePath;
+    }
+
+    private static boolean sameImportContent(InputStream existing, byte[] bytes) throws java.io.IOException {
+        byte[] buffer = new byte[16384];
+        int offset = 0;
+        while (offset < bytes.length) {
+            int count = existing.read(buffer, 0, Math.min(buffer.length, bytes.length - offset));
+            if (count <= 0) return false;
+            for (int i = 0; i < count; i++) {
+                if (buffer[i] != bytes[offset++]) return false;
+            }
+        }
+        return existing.read() == -1;
     }
 
     /**
