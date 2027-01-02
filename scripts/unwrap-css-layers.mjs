@@ -133,13 +133,15 @@ export function physicalizeLogicalCss(css) {
       return `${start}: ${parts[0]}; ${end}: ${parts[1]}`;
     });
   }
-  return out;
+  // Chrome 83 drops Tailwind space-y selectors entirely. Preserve modern specificity.
+  return out.replace(/:where\((\.space-y-[\d.\\]+>:not\(:last-child\))\)(\{[^{}]*\})/g,
+    (match, selector, rule) => `${match}@supports not selector(:where(*)){${selector}${rule}}`);
 }
 
 /** Flex `gap` is recognized but not applied until Chrome 84. */
 export function addFlexGapFallback(css) {
   const extra = [];
-  const re = /\.((?:gap-(?:x-|y-)?)(?:\\.[\d]|[\w-])+)\{gap:([^}]+)\}/g;
+  const re = /\.((?:gap-(?:x-|y-)?)(?:\\[\[\].]|[\w-])+)\{gap:([^}]+)\}/g;
   let match = re.exec(css);
   while (match) {
     const sel = `.${match[1]}`;

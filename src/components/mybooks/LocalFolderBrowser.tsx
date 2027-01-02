@@ -80,7 +80,7 @@ export function FolderCells({
 }) {
   if (viewMode === 'grid') {
     return (
-      <div className="grid grid-cols-3 min-[480px]:grid-cols-4 min-[640px]:grid-cols-5 gap-4">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(9rem,100%),1fr))] gap-4">
         {items.map((item) => (
           <div key={item.key} className="min-w-0 flex flex-col items-center gap-1">
             <button
@@ -89,9 +89,9 @@ export function FolderCells({
               className={`min-w-0 w-full flex flex-col items-center gap-2 px-1 py-2 text-center ${radii.button} ${theme.focusRing}`}
             >
               <Folder className={`w-12 h-12 ${theme.accentText}`} aria-hidden />
-              <span className={`w-full line-clamp-2 ${textStyles.caption} ${theme.text}`}>{item.label}</span>
+              <span className={`w-full line-clamp-3 break-all ${textStyles.caption} ${theme.text}`}>{item.label}</span>
               {item.hint ? (
-                <span className={`w-full line-clamp-1 ${textStyles.caption} ${theme.textMuted}`}>{item.hint}</span>
+                <span className={`w-full line-clamp-2 ${textStyles.caption} ${theme.textMuted}`}>{item.hint}</span>
               ) : null}
             </button>
             {item.onHide ? (

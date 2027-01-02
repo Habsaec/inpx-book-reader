@@ -345,6 +345,8 @@ export function useCatalogData({
       listPageRef.current = 1;
       setListPage((p) => (p === 1 ? p : 1));
       setBooksList([]);
+      // The previous query's total must not appear above the new loading state.
+      setListTotal(0);
     }
 
     const reqId = ++dataRequestRef.current;

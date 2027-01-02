@@ -66,7 +66,8 @@ export default function DragSheet({
 
   const panelRef = React.useRef<HTMLDivElement>(null);
   const portalRef = React.useRef<HTMLDivElement>(null);
-  const y = useMotionValue(0);
+  // Derived transforms update on the next frame. Start hidden even before measurement.
+  const y = useMotionValue(window.innerHeight + 32);
   const closedRef = React.useRef(Math.round(window.innerHeight * 0.45));
   const animRef = React.useRef<AnimationPlaybackControls | null>(null);
   const genRef = React.useRef(0);

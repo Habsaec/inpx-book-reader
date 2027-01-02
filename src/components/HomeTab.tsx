@@ -566,7 +566,7 @@ export default function HomeTab({
 
   const closeSectionView = React.useCallback(() => setSectionView(null), []);
   const closeShelf = React.useCallback(() => setOpenShelf(null), []);
-  const closeApps = React.useCallback(() => setAppsOpen(false), []);
+  const closeApps = React.useCallback(() => setAppsOpen(false), [setAppsOpen]);
 
   if (launcher && appsOpen) {
     return (

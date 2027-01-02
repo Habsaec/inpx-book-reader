@@ -200,7 +200,7 @@ export default function LiteBookRow({
             e.stopPropagation();
             onRemove();
           }}
-          className={`shrink-0 ${theme.touchTarget} ${radii.button} flex items-center justify-center text-[var(--app-danger)] hover:bg-[color-mix(in_srgb,var(--app-danger)_10%,transparent)] active:bg-[color-mix(in_srgb,var(--app-danger)_15%,transparent)] ${motion.press} ${theme.focusRing}`}
+          className={`shrink-0 ${theme.touchTarget} ${radii.button} flex items-center justify-center text-[var(--app-danger)] ${theme.chipHover} active:bg-[var(--app-surface-hover)] ${motion.press} ${theme.focusRing}`}
           title={removeLabel}
           aria-label={removeLabel}
         >

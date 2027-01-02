@@ -17,7 +17,8 @@ const EXIT_WINDOW_MS = 4000;
  * Системная кнопка / жест «Назад» (Capacitor) и клавиша Escape в браузере.
  * На корне: первый Back показывает подсказку (`onExitPrompt`), второй за EXIT_WINDOW_MS — выход.
  */
-export function useAppBackButton(onExitPrompt?: () => void, onRootBack?: () => boolean) {
+export function useAppBackButton(onExitPrompt?: () => (() => void) | undefined, onRootBack?: () => boolean) {
+  const dismissPrompt = React.useRef<(() => void) | undefined>(undefined);
   const lastBackAt = React.useRef(0);
   const onExitPromptRef = React.useRef(onExitPrompt);
   onExitPromptRef.current = onExitPrompt;
@@ -29,23 +30,27 @@ export function useAppBackButton(onExitPrompt?: () => void, onRootBack?: () => b
   // означает, что второй Back — не подтверждение выхода.
   const resetExitPrompt = React.useCallback(() => {
     lastBackAt.current = 0;
+    dismissPrompt.current?.();
+    dismissPrompt.current = undefined;
   }, []);
 
   React.useEffect(() => {
     if (!isNativeApp()) return;
 
+    document.addEventListener('pointerdown', resetExitPrompt, true);
+    document.addEventListener('visibilitychange', resetExitPrompt);
     const subPromise = CapApp.addListener('backButton', () => {
       if (consumeAppBack()) {
-        lastBackAt.current = 0;
+        resetExitPrompt();
         return;
       }
       if (onRootBackRef.current?.()) {
-        lastBackAt.current = 0;
+        resetExitPrompt();
         return;
       }
       const now = Date.now();
       if (now - lastBackAt.current < EXIT_WINDOW_MS) {
-        lastBackAt.current = 0;
+        resetExitPrompt();
         // finish() внутри обработчика Back на Android 13+ часто игнорируется.
         window.setTimeout(() => {
           void CapApp.exitApp();
@@ -53,13 +58,15 @@ export function useAppBackButton(onExitPrompt?: () => void, onRootBack?: () => b
         return;
       }
       lastBackAt.current = now;
-      onExitPromptRef.current?.();
+      dismissPrompt.current = onExitPromptRef.current?.();
     });
 
     return () => {
+      document.removeEventListener('pointerdown', resetExitPrompt, true);
+      document.removeEventListener('visibilitychange', resetExitPrompt);
       void subPromise.then((handle) => handle.remove()).catch(() => {});
     };
-  }, []);
+  }, [resetExitPrompt]);
 
   React.useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

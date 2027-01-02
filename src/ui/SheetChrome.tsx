@@ -23,7 +23,7 @@ export function SheetDragHandle() {
   return (
     <SheetGrabRegion className="flex justify-center pt-2 pb-1 shrink-0 cursor-grab active:cursor-grabbing">
       <div
-        className="w-10 h-1 rounded-full bg-[color-mix(in_srgb,var(--app-text)_18%,transparent)]"
+        className="w-10 h-1 rounded-full bg-[var(--app-text)] opacity-[0.18]"
         aria-hidden
       />
     </SheetGrabRegion>

@@ -154,8 +154,9 @@ export default function OnboardingFlow({
   }, [step, storageDirectory, onChangeStorageDirectory]);
 
   React.useEffect(() => {
-    if (connected && step === 1) setStep(2);
-  }, [connected, step]);
+    // Advance on connection, not when Back returns to an already connected account.
+    if (connected) setStep((current) => current === 1 ? 2 : current);
+  }, [connected]);
 
   useBackHandler(() => {
     if (step <= 1) return false;

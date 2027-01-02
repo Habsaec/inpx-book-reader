@@ -86,7 +86,7 @@ function showSnackbar(
   );
 }
 
-const snackbarApi = { show: showSnackbar };
+const snackbarApi = { show: showSnackbar, dismiss: (message: string) => toast.dismiss(message) };
 
 export function useSnackbar() {
   const ready = React.useContext(SnackbarContext);

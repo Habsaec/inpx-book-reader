@@ -550,7 +550,6 @@ export default function BookDetailsSheet({
       ? [t('common.editionYear'), String(publishInfo.publishYear)]
       : [t('common.year'), detail.year ? String(detail.year) : ''],
     [t('bookDetailsSheet.language'), langLabel ?? ''],
-    ['ISBN', publishInfo?.isbn || ''],
   ] as const).filter(([, value]) => Boolean(value));
   const genres = genreLinks(detail);
   const showShelf = Boolean(onAddToShelf || onCreateShelf);
@@ -647,7 +646,7 @@ export default function BookDetailsSheet({
                       {seriesLabel(detail)}{volume ? t('common.vol', { volume }) : ''}
                     </BookSheetMetaLink>
                   ) : null}
-                  {coverRating > 0 || facts.length ? (
+                  {coverRating > 0 ? (
                     <dl className={`mt-3 grid grid-cols-[auto_minmax(0,1fr)] [overflow-wrap:anywhere] items-center gap-x-2 gap-y-1.5 ${textStyles.caption}`}>
                       {coverRating > 0 ? (
                         <>
@@ -655,39 +654,10 @@ export default function BookDetailsSheet({
                           <dd><RatingStars value={coverRating} /></dd>
                         </>
                       ) : null}
-                      {facts.map(([label, value]) => (
-                        <React.Fragment key={label}>
-                          <dt className={themeTextMuted}>{label}</dt>
-                          <dd className={`font-medium ${theme.text}`}>{value}</dd>
-                        </React.Fragment>
-                      ))}
                     </dl>
                   ) : null}
                 </div>
               </div>
-              {onSelectBook && editions.length > 1 && editions.some(e => e.id === book.id) && (
-                <label className={`block mt-4 ${textStyles.captionBold} ${theme.textMuted}`}>
-                  {t('book.editions')} · {editions.length}
-                  <select value={book.id} className={`block w-full min-h-12 px-3 mt-1 rounded-xl ${theme.input} ${textStyles.body}`}
-                    onChange={event => {
-                      const next = editions.find(item => item.id === event.target.value);
-                      if (next && next.id !== book.id) onSelectBook(next);
-                    }}>
-                    {editions.map((item, index) => (
-                      <option key={item.id} value={item.id}>
-                        {['#' + (index + 1), item.ext.toUpperCase(), item.lang?.toUpperCase(), item.date,
-                          item.size ? Math.ceil(item.size / 1024) + ' KB' : '', item.seriesDisplay || item.series, item.seriesNoLabel].filter(Boolean).join(' · ')}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              {myRating != null && (
-                <div className={`mt-3 flex flex-wrap items-center justify-between gap-x-2 ${textStyles.caption} ${themeTextMuted}`}>
-                  <span>{t('bookDetailsSheet.yourRating')}</span>
-                  <MyRatingPicker value={myRating} onChange={changeMyRating} />
-                </div>
-              )}
               {progress > 0 && !finished ? <ReadProgressBar value={progress} showLabel className="w-full mt-4" /> : null}
 
               <div className="mt-5 space-y-2">
@@ -819,6 +789,44 @@ export default function BookDetailsSheet({
                 ) : null}
               </div>
 
+              {/* Late metadata must not push the action buttons out from under a tap. */}
+              {myRating != null && (
+                <div className={`mt-3 flex flex-wrap items-center justify-between gap-x-2 ${textStyles.caption} ${themeTextMuted}`}>
+                  <span>{t('bookDetailsSheet.yourRating')}</span>
+                  <MyRatingPicker value={myRating} onChange={changeMyRating} />
+                </div>
+              )}
+              {facts.length ? (
+                <dl className={`mt-3 grid grid-cols-[auto_minmax(0,1fr)] [overflow-wrap:anywhere] items-center gap-x-2 gap-y-1.5 ${textStyles.caption}`}>
+                  {facts.map(([label, value]) => (
+                    <React.Fragment key={label}>
+                      <dt className={themeTextMuted}>{label}</dt>
+                      <dd className={`font-medium ${theme.text}`}>{value}</dd>
+                    </React.Fragment>
+                  ))}
+                </dl>
+              ) : null}
+              {onSelectBook && editions.length > 1 && editions.some(e => e.id === book.id) && (
+                <label className={`block mt-4 ${textStyles.captionBold} ${theme.textMuted}`}>
+                  {t('book.editions')} · {editions.length}
+                  <select value={book.id} className={`block w-full min-h-12 px-3 mt-1 rounded-xl ${theme.input} ${textStyles.body}`}
+                    onChange={event => {
+                      const next = editions.find(item => item.id === event.target.value);
+                      if (next && next.id !== book.id) onSelectBook(next);
+                    }}>
+                    {editions.map((item, index) => (
+                      <option key={item.id} value={item.id}>
+                        {['#' + (index + 1), item.ext.toUpperCase(), item.lang?.toUpperCase(), item.date,
+                          item.size ? Math.ceil(item.size / 1024) + ' KB' : '', item.seriesDisplay || item.series, item.seriesNoLabel].filter(Boolean).join(' · ')}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {publishInfo?.isbn ? (
+                <p className={`mt-3 break-words ${textStyles.caption} ${themeTextMuted}`}>ISBN {publishInfo.isbn}</p>
+              ) : null}
+
               {showSeriesBlock ? (
                 <div role="tablist" aria-label={t('bookDetailsSheet.bookSections')} className="mt-7 flex gap-6 border-b border-[color:var(--app-border)]">
                   {([
@@ -878,7 +886,7 @@ export default function BookDetailsSheet({
                     {showSeriesBlock ? null : <h4 className={sectionKicker}>{t('common.aboutTheBook')}</h4>}
                     {descriptionIsHtml && description ? (
                       <div
-                        className={`font-serif text-[1.0625rem] leading-[1.6875rem] ${theme.text} select-text prose prose-sm ${isAppDark ? 'prose-invert' : ''} ${descOpen || !descLong ? '' : 'line-clamp-4 overflow-hidden'}`}
+                        className={`font-serif text-[1.0625rem] leading-[1.6875rem] ${theme.text} select-text prose prose-sm ${isAppDark ? 'prose-invert' : ''} ${descOpen || !descLong ? '' : 'max-h-[6.75rem] overflow-hidden'}`}
                         dangerouslySetInnerHTML={{ __html: sanitizeHtml(description) }}
                       />
                     ) : !description && annotationLoading ? (

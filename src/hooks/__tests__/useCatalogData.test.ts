@@ -136,3 +136,16 @@ describe('useCatalogData pause resume', () => {
     expect(searchCatalogMock).toHaveBeenCalledTimes(1);
   });
 });
+
+it('drops the previous total while a different query is loading', async () => {
+  const options: UseCatalogDataOptions = {
+    serverConfig, isServerConnected: true, subTab: 'books', debouncedSearch: 'one', searchInput: 'one',
+    catalogSort: 'title', entitySort: 'name', selectedAuthor: null, selectedSeries: null, selectedSubgenre: null,
+  };
+  searchCatalogMock.mockResolvedValueOnce({ items: [], total: 25, pageSize: 24 });
+  const { result, rerender } = renderHook(useCatalogData, { initialProps: options });
+  await waitFor(() => expect(result.current.listTotal).toBe(25));
+  searchCatalogMock.mockReturnValueOnce(new Promise(() => {}));
+  rerender({ ...options, debouncedSearch: 'two', searchInput: 'two' });
+  expect(result.current.listTotal).toBe(0);
+});

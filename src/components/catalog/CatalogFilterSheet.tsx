@@ -224,7 +224,7 @@ export default function CatalogFilterSheet({
         </div>
 
         <div className="space-y-5 overflow-y-auto flex-1 min-h-0 pb-4">
-          <div className={`${radii.lg} bg-[color-mix(in_srgb,var(--app-text)_4%,var(--app-surface))] p-4 space-y-3`}>
+          <div className={`${radii.lg} ${theme.panel} p-4 space-y-3`}>
             <span className={`block ${textStyles.sectionLabel} ${theme.text}`}>
               {t('common.rating')}
             </span>
@@ -245,7 +245,7 @@ export default function CatalogFilterSheet({
           </div>
 
           {showGenrePicker && (
-          <div className={`${radii.lg} bg-[color-mix(in_srgb,var(--app-text)_4%,var(--app-surface))] p-4 space-y-3`}>
+          <div className={`${radii.lg} ${theme.panel} p-4 space-y-3`}>
             <span className={`block ${textStyles.sectionLabel} ${theme.text}`}>
               {t('common.genres')}
               {draft.genreFilters.length > 0 ? ` (${draft.genreFilters.length})` : ''}
@@ -323,7 +323,7 @@ export default function CatalogFilterSheet({
           </div>
           )}
 
-          <div className={`${radii.lg} bg-[color-mix(in_srgb,var(--app-text)_4%,var(--app-surface))] p-4 space-y-3`}>
+          <div className={`${radii.lg} ${theme.panel} p-4 space-y-3`}>
             <span className={`block ${textStyles.sectionLabel} ${theme.text}`}>
               {t('common.editionYear')}
             </span>
@@ -349,7 +349,7 @@ export default function CatalogFilterSheet({
           </div>
 
           {showHideRead ? (
-            <div className={`${radii.lg} bg-[color-mix(in_srgb,var(--app-text)_4%,var(--app-surface))] p-4 space-y-3`}>
+            <div className={`${radii.lg} ${theme.panel} p-4 space-y-3`}>
               <span className={`block ${textStyles.sectionLabel} ${theme.text}`}>
                 {t('catalogFilterSheet.readBooks')}
               </span>
@@ -377,7 +377,7 @@ export default function CatalogFilterSheet({
             </div>
           ) : null}
 
-          <div className={`${radii.lg} bg-[color-mix(in_srgb,var(--app-text)_4%,var(--app-surface))] p-4 space-y-3`}>
+          <div className={`${radii.lg} ${theme.panel} p-4 space-y-3`}>
             <span className={`block ${textStyles.sectionLabel} ${theme.text}`}>
               {t('catalogFilterSheet.series')}
             </span>
@@ -407,7 +407,7 @@ export default function CatalogFilterSheet({
             </div>
           </div>
 
-          <div className={`${radii.lg} bg-[color-mix(in_srgb,var(--app-text)_4%,var(--app-surface))] p-4 space-y-3`}>
+          <div className={`${radii.lg} ${theme.panel} p-4 space-y-3`}>
             <span className={`block ${textStyles.sectionLabel} ${theme.text}`}>
               {t('catalogFilterSheet.format')}
             </span>
@@ -430,7 +430,7 @@ export default function CatalogFilterSheet({
           </div>
 
           {showSort && (
-            <div className={`${radii.lg} bg-[color-mix(in_srgb,var(--app-text)_4%,var(--app-surface))] p-4 space-y-3`}>
+            <div className={`${radii.lg} ${theme.panel} p-4 space-y-3`}>
               <span className={`block ${textStyles.sectionLabel} ${theme.text}`}>
                 {t('common.sort')}
               </span>

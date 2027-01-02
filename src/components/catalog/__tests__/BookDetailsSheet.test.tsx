@@ -96,6 +96,8 @@ describe('BookDetailsSheet', () => {
       onOpenBook={vi.fn()} onOpenAuthor={vi.fn()} onOpenSeries={vi.fn()} isAppDark={false}
       onSelectBook={onSelectBook} />);
     const picker = await screen.findByRole('combobox');
+    const download = screen.getByRole('button', { name: /Скачать/ });
+    expect(download.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.change(picker, { target: { value: 'translated' } });
     expect(onSelectBook).toHaveBeenCalledWith(expect.objectContaining({
       id: 'translated', lang: 'en', ext: 'epub', downloadFormats: ['epub'],

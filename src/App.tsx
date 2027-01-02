@@ -195,7 +195,7 @@ export default function App() {
   const nextSeriesDismissedRef = React.useRef<Set<string>>(new Set());
   const nextSeriesGenRef = React.useRef(0);
   const downloadedWithFileRef = React.useRef<Book[]>([]);
-  const [showOnboarding, setShowOnboarding] = React.useState(false);
+  const [showOnboarding, setShowOnboarding] = React.useState<boolean | null>(null);
   const [actionsTarget, setActionsTarget] = React.useState<BookActionsTarget | null>(null);
   const [queueSheetOpen, setQueueSheetOpen] = React.useState(false);
   const openSavedBookRef = React.useRef<(book: Book) => void>(() => {});
@@ -255,7 +255,11 @@ export default function App() {
   const goHomeTabRef = React.useRef<() => void>(() => {});
 
   const { resetExitPrompt } = useAppBackButton(
-    () => snackbar.show(t('app.pressAgainToExit'), undefined, 'default', 4000),
+    () => {
+      const message = t('app.pressAgainToExit');
+      snackbar.show(message, undefined, 'default', 4000);
+      return () => snackbar.dismiss(message);
+    },
     () => {
       if (!launcherActiveRef.current) return false;
       // Launcher: Back on another tab goes Home, on Home it does nothing.
@@ -1317,6 +1321,8 @@ export default function App() {
   const storedBooksScannedRef = React.useRef(false);
   React.useEffect(() => {
     if (!libraryReady || !storageDirectoryReady || !storageDirectory?.uri || storedBooksScannedRef.current) return;
+    // Wait until the wizard has finished before asking about old downloads.
+    if (!launcherActive && showOnboarding !== false) return;
     storedBooksScannedRef.current = true;
     void (async () => {
       // A fresh install that already has a library folder in Download/: ask once for the access that
@@ -1337,7 +1343,7 @@ export default function App() {
       await runStoredBooksScan();
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per start, when the library is loaded
-  }, [libraryReady, storageDirectoryReady, storageDirectory?.uri]);
+  }, [libraryReady, storageDirectoryReady, storageDirectory?.uri, launcherActive, showOnboarding]);
   // Profile → Хранилище «Найти скачанные книги» (also asks for access when it is missing).
   React.useEffect(() => {
     const onRescan = () => void runStoredBooksScan({ askAccess: true, announceNone: true });
