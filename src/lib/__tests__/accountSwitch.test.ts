@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { beforeEach, expect, it, vi } from 'vitest';
-import { isPersonalDataOwner, listSavedAccounts, rememberAccount, switchToAccount } from '../accounts';
+import { bindLegacyPersonalOwner, isPersonalDataOwner, listSavedAccounts, rememberAccount, switchToAccount } from '../accounts';
 
 const state = vi.hoisted(() => ({
-  db: new Map(), restore: vi.fn(), unlock: vi.fn(),
+  db: new Map(), clear: vi.fn(), restore: vi.fn(), unlock: vi.fn(),
   saveCredentials: vi.fn(async () => undefined),
   deleteCredentials: vi.fn(async () => undefined),
 }));
@@ -13,7 +13,7 @@ vi.mock('idb-keyval', () => ({
   del: async (k: string) => state.db.delete(k),
 }));
 vi.mock('../localDb', () => ({
-  exportPersonalData: async () => ({ source: true }), clearPersonalData: vi.fn(),
+  exportPersonalData: async () => ({ source: true }), clearPersonalData: state.clear,
   importPersonalData: state.restore, freezeLocalWrites: vi.fn(), unfreezeLocalWrites: state.unlock,
   initLocalDb: vi.fn(), isUsingIndexedDbFallback: () => false,
 }));
@@ -29,6 +29,7 @@ vi.mock('../inpxClient', () => ({ normalizeBaseUrl: (url: string) => url }));
 
 beforeEach(() => {
   localStorage.clear();
+  state.clear.mockClear();
   state.restore.mockClear();
   state.unlock.mockClear();
   state.saveCredentials.mockClear();
@@ -36,6 +37,13 @@ beforeEach(() => {
 });
 
 const current = { url: 'https://one', username: 'alice', deviceToken: 'test', connectionStatus: 'connected' as const };
+it('does not adopt a bare legacy owner on a different server', () => {
+  localStorage.setItem('inpx_personal_owner', 'alice');
+  bindLegacyPersonalOwner(current);
+  expect(isPersonalDataOwner(current)).toBe(true);
+  expect(isPersonalDataOwner({ ...current, url: 'https://two' })).toBe(false);
+});
+
 it('restores the active data and keeps the target snapshot on activation failure', async () => {
   await rememberAccount(current);
   const target = { username: 'alice', url: 'https://two', key: 'alice@https://two', lastUsedAt: 1 };
@@ -48,6 +56,29 @@ it('restores the active data and keeps the target snapshot on activation failure
   expect(state.unlock).toHaveBeenCalledOnce();
   expect(isPersonalDataOwner(current)).toBe(true);
 });
+it('preserves both accounts if restoring target preferences exceeds quota', async () => {
+  await rememberAccount(current);
+  const target = { username: 'bob', url: 'https://two', key: 'bob@https://two', lastUsedAt: 1 };
+  const key = 'inpx_account_snapshot:' + target.key;
+  state.db.set(key, { localStorage: { inpx_home_layout: 'target' } });
+  localStorage.setItem('inpx_home_layout', 'source');
+  const write = localStorage.setItem.bind(localStorage);
+  const failure = vi.spyOn(localStorage, 'setItem').mockImplementation((k, v) => {
+    if (v === 'target') throw Error('quota');
+    write(k, v);
+  });
+  try {
+    await expect(switchToAccount(target, current)).rejects.toThrow('quota');
+    expect(state.db.has(key)).toBe(true);
+    expect(state.clear).not.toHaveBeenCalled();
+    expect(localStorage.getItem('inpx_home_layout')).toBe('source');
+    expect(state.unlock).toHaveBeenCalledOnce();
+    expect(isPersonalDataOwner(current)).toBe(true);
+  } finally {
+    failure.mockRestore();
+  }
+});
+
 it('keeps ownership when adding LAN and switching the active address', async () => {
   await rememberAccount(current);
   const lan = { ...current, localUrl: 'http://lan' };
@@ -125,5 +156,19 @@ it('keeps the previous login when there is no space to update the account list',
     expect(isPersonalDataOwner(current)).toBe(true);
   } finally {
     write.mockRestore();
+  }
+});
+
+it('leaves live data untouched if the source snapshot cannot be saved', async () => {
+  await rememberAccount(current);
+  const target = { username: 'bob', url: 'https://two', key: 'bob@https://two', lastUsedAt: 1 };
+  const failed = vi.spyOn(state.db, 'set').mockImplementationOnce(() => { throw Error('quota'); });
+  try {
+    await expect(switchToAccount(target, current)).rejects.toThrow('quota');
+    expect(state.clear).not.toHaveBeenCalled();
+    expect(state.restore).not.toHaveBeenCalled();
+    expect(state.unlock).toHaveBeenCalledOnce();
+  } finally {
+    failed.mockRestore();
   }
 });

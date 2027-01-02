@@ -144,12 +144,13 @@ export async function migrateBookChaptersPathIfNeeded(
   const legacy = legacyBookChaptersPath(book.id);
   if (legacy !== canonical) candidates.add(legacy);
 
+  let migrated = false;
   for (const from of candidates) {
     if (from === canonical) continue;
-    await migrateTextMetaFile(directory.uri, from, canonical);
+    if (await migrateTextMetaFile(directory.uri, from, canonical)) migrated = true;
   }
 
-  if (book.chaptersPath === canonical) return book;
+  if (!migrated || book.chaptersPath === canonical) return book;
   return { ...book, chaptersPath: canonical };
 }
 

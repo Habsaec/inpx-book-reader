@@ -117,8 +117,14 @@ function legacyOwnerMatches(owner: string, config: AccountIdentity): boolean {
   const me = personalOwnerFor(config);
   if (!me || me === owner) return true;
   const saved = listSavedAccounts().filter((a) => usernameKeyFor(a) === username);
-  if (saved.length === 0) return true;
   return saved.length === 1 && personalOwnerFor(saved[0]) === me;
+}
+
+export function bindLegacyPersonalOwner(stored: AccountIdentity): void {
+  const owner = getPersonalOwner();
+  if (!owner || owner !== usernameKeyFor(stored) || !stored.url) return;
+  if (listSavedAccounts().some(a => usernameKeyFor(a) === owner)) return;
+  setPersonalOwner(personalOwnerFor(stored));
 }
 
 function readJson<T>(key: string, fallback: T): T {
@@ -252,6 +258,7 @@ async function swapPersonalData(fromOwner: string, toOwner: string, targetConfig
   let targetSnapshotKey = `${SNAPSHOT_PREFIX}${toOwner}`;
   let current: PersonalDataSnapshot | null = null;
   let sourceWritten = false;
+  let liveDataTouched = false;
   try {
     current = await exportPersonalData();
     const localPart: Record<string, string> = {};
@@ -268,10 +275,27 @@ async function swapPersonalData(fromOwner: string, toOwner: string, targetConfig
       targetSnapshotKey = SNAPSHOT_PREFIX + legacy;
       target = (await get(targetSnapshotKey)) ?? null;
     }
+    const applyPreferences = (values: Record<string, string>, owner: string) => {
+      for (const key of PERSONAL_LS_KEYS) localStorage.removeItem(key);
+      for (const key of PERSONAL_LS_KEYS) {
+        if (typeof values[key] === 'string') localStorage.setItem(key, values[key]);
+      }
+      if (owner) localStorage.setItem(OWNER_KEY, owner);
+      else localStorage.removeItem(OWNER_KEY);
+    };
+    // Detect quota errors before touching the live DB or activating the new credentials.
+    // Restore synchronously so no old-account timer observes the target settings.
+    const previousOwner = getPersonalOwner();
+    try {
+      applyPreferences(target?.localStorage ?? {}, toOwner);
+    } finally {
+      applyPreferences(localPart, previousOwner);
+    }
     if (sourceSnapshotKey) {
       await set(sourceSnapshotKey, { ...current, localStorage: localPart } satisfies StoredSnapshot);
       sourceWritten = true;
     }
+    liveDataTouched = true;
     await clearPersonalData();
     await importPersonalData(target);
     let done = false;
@@ -279,11 +303,7 @@ async function swapPersonalData(fromOwner: string, toOwner: string, targetConfig
       // localStorage last and synchronously right before the reload: no timer of the old state runs in between.
       restoreLocalStorage: () => {
         clearLegacyReaderLocalStorageSnapshots();
-        for (const key of PERSONAL_LS_KEYS) localStorage.removeItem(key);
-        for (const [key, value] of Object.entries(target?.localStorage ?? {})) {
-          if (PERSONAL_LS_KEYS.includes(key)) localStorage.setItem(key, value);
-        }
-        setPersonalOwner(toOwner);
+        applyPreferences(target?.localStorage ?? {}, toOwner);
       },
       commit: async () => {
         if (done) return;
@@ -307,7 +327,7 @@ async function swapPersonalData(fromOwner: string, toOwner: string, targetConfig
   } catch (err) {
     let restored = false;
     try {
-      if (current) {
+      if (liveDataTouched && current) {
         await clearPersonalData();
         await importPersonalData(current);
         restored = true;

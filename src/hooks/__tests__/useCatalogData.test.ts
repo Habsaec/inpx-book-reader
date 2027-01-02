@@ -3,12 +3,14 @@ import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { ApiError } from '../../lib/inpxClient';
 
+const facetMock = vi.fn();
 const searchCatalogMock = vi.fn();
 
 vi.mock('../../lib/inpxClient', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/inpxClient')>();
   return {
     ...actual,
+    fetchFacetBooks: (...args: unknown[]) => facetMock(...args),
     searchCatalog: (...args: unknown[]) => searchCatalogMock(...args),
   };
 });
@@ -24,6 +26,20 @@ const serverConfig = {
 
 afterEach(() => {
   cleanup();
+});
+
+it('requests only page one when the series filter changes on page two', async () => {
+  const options: UseCatalogDataOptions = {
+    serverConfig, isServerConnected: true, subTab: 'books', debouncedSearch: '', searchInput: '',
+    catalogSort: 'title', entitySort: 'name', selectedAuthor: null, selectedSeries: 'Series', selectedSubgenre: null,
+  };
+  facetMock.mockResolvedValue({ items: [], total: 60, pageSize: 24 });
+  const { result, rerender } = renderHook(useCatalogData, { initialProps: options });
+  await act(async () => { result.current.setFacetPage(2); });
+  expect(facetMock.mock.calls.at(-1)?.[3]).toBe(2);
+  facetMock.mockClear();
+  await act(async () => { rerender({ ...options, minRating: 4 }); });
+  expect(facetMock.mock.calls.map(args => args[3])).toEqual([1]);
 });
 
 describe('useCatalogData auth errors', () => {

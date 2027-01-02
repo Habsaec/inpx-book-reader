@@ -413,8 +413,8 @@ async function pushLocalBookmarks(
   deletedPositions: string[];
   hadFailures: boolean;
 }> {
-  const next = [...bookmarks];
-  const serverPositions = new Set(serverBookmarks.map((b) => b.position));
+  const next = bookmarks.map(item => ({ ...item }));
+  const serverPositions = new Map(serverBookmarks.map(b => [b.position, b]));
   const remainingTombstones = new Set<string>();
   let hadFailures = false;
 
@@ -432,18 +432,16 @@ async function pushLocalBookmarks(
 
   for (const bm of next) {
     if (!bm.position || deletedPositions.has(bm.position)) continue;
-    if (serverPositions.has(bm.position)) {
-      const serverBm = serverBookmarks.find((b) => b.position === bm.position);
-      if (serverBm) {
-        bm.id = serverBm.id;
-        const title = bm.title || '';
-        if (title !== (serverBm.title || '')) {
-          try {
-            await patchReaderBookmarkApi(config, bookId, serverBm.id, title);
-          } catch (e) {
-            if (isAuthError(e)) throw e;
-            hadFailures = true;
-          }
+    const serverBm = serverPositions.get(bm.position);
+    if (serverBm) {
+      bm.id = serverBm.id;
+      const title = bm.title || '';
+      if (title !== (serverBm.title || '')) {
+        try {
+          await patchReaderBookmarkApi(config, bookId, serverBm.id, title);
+        } catch (e) {
+          if (isAuthError(e)) throw e;
+          hadFailures = true;
         }
       }
       continue;
@@ -451,7 +449,7 @@ async function pushLocalBookmarks(
     try {
       const serverId = await addReaderBookmarkApi(config, bookId, bm.position, bm.title || '');
       bm.id = serverId;
-      serverPositions.add(bm.position);
+      serverPositions.set(bm.position, bm);
     } catch (e) {
       if (isAuthError(e)) throw e;
       hadFailures = true;
@@ -476,8 +474,8 @@ async function pushLocalAnnotations(
   deletedCfis: string[];
   hadFailures: boolean;
 }> {
-  const next = [...annotations];
-  const serverCfis = new Set(serverAnnotations.map((a) => a.cfi));
+  const next = annotations.map(item => ({ ...item }));
+  const serverCfis = new Map(serverAnnotations.map(a => [a.cfi, a]));
   const remainingTombstones = new Set<string>();
   let hadFailures = false;
 
@@ -495,7 +493,7 @@ async function pushLocalAnnotations(
 
   for (const ann of next) {
     if (!ann.cfi || deletedCfis.has(ann.cfi)) continue;
-    const serverAnn = serverAnnotations.find((a) => a.cfi === ann.cfi);
+    const serverAnn = serverCfis.get(ann.cfi);
     if (serverAnn) {
       const note = ann.note || '';
       const color = ann.color || 'yellow';
@@ -522,7 +520,7 @@ async function pushLocalAnnotations(
         ann.color || 'yellow',
       );
       ann.id = serverId;
-      serverCfis.add(ann.cfi);
+      serverCfis.set(ann.cfi, ann);
     } catch (e) {
       if (isAuthError(e)) throw e;
       hadFailures = true;
@@ -555,25 +553,40 @@ function mergeInFlightList<T extends { position?: string; cfi?: string }>(
   local: T[],
   fresh: T[],
   keyName: 'position' | 'cfi',
-): T[] {
+  changed: (before: T, after: T) => boolean,
+  edited: string[] | undefined,
+  pushFailed: boolean,
+): { items: T[]; edited?: string[] } {
   const keyOf = (item: T) => String(item[keyName] || '');
-  const localKeys = new Set(local.map(keyOf));
+  const original = new Map(local.map(item => [keyOf(item), item]));
   const freshByKey = new Map(fresh.map((item) => [keyOf(item), item]));
   const used = new Set<string>();
   const out: T[] = [];
   for (const item of synced) {
     const key = keyOf(item);
-    if (freshByKey.has(key)) {
-      out.push(freshByKey.get(key)!);
+    const before = original.get(key);
+    const after = freshByKey.get(key);
+    if (after) {
+      out.push(!before || changed(before, after) ? after : item);
       used.add(key);
-    } else if (!localKeys.has(key)) {
+    } else if (!before) {
       // Server-only entry added by another device during this sync: keep it.
       out.push(item);
     }
     // else: the user removed this local entry while the sync was in flight -> omit it.
   }
-  for (const [key, item] of freshByKey) if (!used.has(key)) out.push(item);
-  return out;
+  // An unchanged local copy must not resurrect a deletion just received from the server.
+  for (const [key, item] of freshByKey) {
+    const before = original.get(key);
+    if (!used.has(key) && (!before || changed(before, item))) out.push(item);
+  }
+  // Drop edits already acknowledged by this push, except when edited again in flight.
+  const pending = pushFailed ? edited : edited?.filter(key => {
+    const before = original.get(key);
+    const after = freshByKey.get(key);
+    return after && (!before || changed(before, after));
+  });
+  return { items: out, edited: pending };
 }
 
 function mergeInFlightTombstones(
@@ -615,13 +628,18 @@ function keepInFlightCollectionEdits(
     parseSyncTs(fresh.bookmarksChangedAt) > parseSyncTs(local.bookmarksChangedAt);
   const keepFreshAnnotations =
     parseSyncTs(fresh.annotationsChangedAt) > parseSyncTs(local.annotationsChangedAt);
+  const bookmarks = keepFreshBookmarks
+    ? mergeInFlightList(synced.bookmarks, local.bookmarks, fresh.bookmarks, 'position',
+        (a, b) => a.title !== b.title, fresh.editedBookmarkPositions, pushFailed.bookmarks)
+    : { items: synced.bookmarks, edited: pushFailed.bookmarks ? local.editedBookmarkPositions : undefined };
+  const annotations = keepFreshAnnotations
+    ? mergeInFlightList(synced.annotations, local.annotations, fresh.annotations, 'cfi',
+        (a, b) => a.note !== b.note || a.color !== b.color || a.text !== b.text,
+        fresh.editedAnnotationCfis, pushFailed.annotations)
+    : { items: synced.annotations, edited: pushFailed.annotations ? local.editedAnnotationCfis : undefined };
   return {
-    bookmarks: keepFreshBookmarks
-      ? mergeInFlightList(synced.bookmarks, local.bookmarks, fresh.bookmarks, 'position')
-      : synced.bookmarks,
-    annotations: keepFreshAnnotations
-      ? mergeInFlightList(synced.annotations, local.annotations, fresh.annotations, 'cfi')
-      : synced.annotations,
+    bookmarks: bookmarks.items,
+    annotations: annotations.items,
     deletedBookmarkPositions: keepFreshBookmarks
       ? mergeInFlightTombstones(synced.deletedBookmarkPositions, local.deletedBookmarkPositions, fresh.deletedBookmarkPositions)
       : synced.deletedBookmarkPositions,
@@ -630,9 +648,9 @@ function keepInFlightCollectionEdits(
       : synced.deletedAnnotationCfis,
     bookmarksChangedAt: keepFreshBookmarks ? fresh.bookmarksChangedAt : synced.bookmarksChangedAt,
     annotationsChangedAt: keepFreshAnnotations ? fresh.annotationsChangedAt : synced.annotationsChangedAt,
-    editedBookmarkPositions: !keepFreshBookmarks && pushFailed.bookmarks ? local.editedBookmarkPositions : undefined,
+    editedBookmarkPositions: bookmarks.edited,
     bookmarksDirty: keepFreshBookmarks || pushFailed.bookmarks,
-    editedAnnotationCfis: !keepFreshAnnotations && pushFailed.annotations ? local.editedAnnotationCfis : undefined,
+    editedAnnotationCfis: annotations.edited,
     annotationsDirty: keepFreshAnnotations || pushFailed.annotations,
   };
 }
@@ -780,10 +798,7 @@ export async function syncOfflineReaderForBook(
 
   if (serverBookmarksNewer) {
     const serverPositions = new Set(serverBookmarks.map((bm) => bm.position));
-    // A collection marked dirty by the previous sync still has an unpushed in-flight edit
-    // even though that sync's push advanced the server rev. Push the whole local list
-    // (including patches for entries that exist on the server), then merge it over the
-    // server list so entries only another device has are preserved.
+    // Prefer tracked edits. Older dirty snapshots can lack individual keys.
     const localPending = local.bookmarksDirty
       ? (editedBookmarks ? bookmarks.filter(item => editedBookmarks.has(item.position)) : bookmarks)
       : localCollectionHasUnpushedChanges(local.bookmarksChangedAt, local.serverBookmarksRev)
@@ -813,7 +828,7 @@ export async function syncOfflineReaderForBook(
     const extras = pushed.bookmarks.filter((bm) => (
       bm.position
       && !deletedBmPositions.has(bm.position)
-      && !kept.some((item) => item.position === bm.position)
+      && !serverPositions.has(bm.position)
     ));
     bookmarks = [...kept, ...extras];
     deletedBookmarkPositions = pushed.deletedPositions;
@@ -864,7 +879,7 @@ export async function syncOfflineReaderForBook(
     const extras = pushed.annotations.filter((ann) => (
       ann.cfi
       && !deletedAnnCfis.has(ann.cfi)
-      && !kept.some((item) => item.cfi === ann.cfi)
+      && !serverCfis.has(ann.cfi)
     ));
     annotations = [...kept, ...extras];
     deletedAnnotationCfis = pushed.deletedCfis;

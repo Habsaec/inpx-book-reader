@@ -863,7 +863,7 @@ describe('offline reader review regressions', () => {
     expect(readOfflineReaderData(id)).toMatchObject({ bookmarks: [], annotations: [] });
   });
 
-  it('does not undo a remote deletion while editing another bookmark and note', async () => {
+  it.each([false, true, 'same-pass', 'prior-edit'])('preserves remote deletions with in-flight edits: %s', async (duringSync) => {
     const id = 'concurrent-edits';
     const old = '2026-01-01T00:00:00Z';
     const newer = '2026-02-01T00:00:00Z';
@@ -874,8 +874,31 @@ describe('offline reader review regressions', () => {
       bookmarksChangedAt: old, serverBookmarksRev: old, serverBookmarkCount: 2,
       annotationsChangedAt: old, serverAnnotationsRev: old, serverAnnotationCount: 2,
     }));
-    updateOfflineReaderBookmarkTitle(id, 1, 'new');
-    updateOfflineReaderAnnotation(id, 1, { note: 'new' });
+    if (duringSync === 'prior-edit') {
+      updateOfflineReaderBookmarkTitle(id, 2, 'sent');
+      updateOfflineReaderAnnotation(id, 2, { note: 'sent' });
+      vi.setSystemTime(Date.now() + 1);
+    }
+    const change = () => {
+      updateOfflineReaderBookmarkTitle(id, 1, 'new');
+      updateOfflineReaderAnnotation(id, 1, { note: 'new' });
+    };
+    if (duringSync === 'same-pass') {
+      vi.mocked(fetchReaderBookSyncMeta).mockImplementationOnce(async () => {
+        change();
+        return syncedMeta({ bookmarksRev: newer, annotationsRev: newer, bookmarkCount: 1, annotationCount: 1 });
+      });
+    } else if (duringSync) {
+      vi.mocked(fetchReaderBookmarks).mockResolvedValue(bookmarks);
+      vi.mocked(fetchReaderAnnotations).mockResolvedValue(annotations);
+      vi.mocked(fetchReaderBookSyncMeta).mockImplementationOnce(async () => {
+        change();
+        return syncedMeta({ bookmarksRev: old, annotationsRev: old, bookmarkCount: 2, annotationCount: 2 });
+      });
+      await syncOfflineReaderForBook(config, id);
+    } else {
+      change();
+    }
     vi.mocked(fetchReaderBookSyncMeta).mockResolvedValue(syncedMeta({
       bookmarksRev: newer, annotationsRev: newer, bookmarkCount: 1, annotationCount: 1,
     }));

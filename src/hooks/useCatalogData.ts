@@ -263,7 +263,9 @@ export function useCatalogData({
     }
   }, [subTab]);
 
+  const facetResetPending = React.useRef(false);
   React.useEffect(() => {
+    facetResetPending.current = true;
     setFacetPage(1);
   }, [
     selectedAuthor,
@@ -495,6 +497,8 @@ export function useCatalogData({
   }, [serverConfig.url, serverConfig.connectionStatus]);
 
   React.useEffect(() => {
+    if (facetResetPending.current && facetPage !== 1) return;
+    facetResetPending.current = false;
     if (!selectedAuthor && !selectedSeries && !selectedSubgenre) {
       setFacetBooks([]);
       setAuthorGrouped(null);

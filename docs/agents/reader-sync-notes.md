@@ -1,5 +1,7 @@
 # Reader Sync, Prefetch & Native Cache Notes
 
+When edits arrive during sync, compare the fresh bookmark titles and annotation text, notes and colors with the initial snapshot. Apply only changes to the merged server list. Keep the keys of pending edits and retain previously submitted keys on push failure. A successful push must not queue unchanged keys again. Work on copies when assigning server IDs so that the initial snapshot stays unchanged.
+
 Android builds run scripts/build-reader-webview.mjs after Vite. Public reader modules bypass Vite, so esbuild lowers their syntax in dist only for WebView 83. Source assets and sync checksums remain shared with the server. reader-polyfills.js supplies replaceChildren for elements and shadow roots. Foliate TTS uses a punctuation-based sentence fallback when Intl.Segmenter is absent (WebView 83). PDF.js still needs a modern WebView.
 
 Cross-device reader regression coverage lives in e2e/cross-device-sync.mjs. The test selects the emulator by ADB serial and connects with Playwright Android WebView support. The iframe GET payload retains EPUB CFIs even above 1% progress when no FB2 href is present. EPUB restore skips the one-page correction and fraction retry if the visible range already contains the saved quote in the same section. When the parent supplies newer bookmarks after the iframe loads, bootstrap.js refreshes the open bookmark panel from the merged local store.

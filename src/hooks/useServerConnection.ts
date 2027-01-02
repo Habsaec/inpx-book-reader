@@ -1,4 +1,5 @@
 import React from 'react';
+import { bindLegacyPersonalOwner } from '../lib/accounts';
 import { App as CapApp } from '@capacitor/app';
 import { isAndroid, isNativeApp } from '../lib/platform';
 import {
@@ -26,6 +27,7 @@ import { t } from '../i18n';
 
 export function useServerConnection() {
   const [serverConfig, setServerConfig] = React.useState<ServerConfig>(initialServerConfig);
+  React.useEffect(() => { bindLegacyPersonalOwner(initialServerConfig()); }, []);
   const [serverConfigReady, setServerConfigReady] = React.useState(false);
   const [connectionError, setConnectionError] = React.useState<string | null>(null);
   const connectionVerifyIdRef = React.useRef(0);
