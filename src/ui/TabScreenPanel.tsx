@@ -1,5 +1,7 @@
 import React from 'react';
 
+import { BackScopeActive } from '../hooks/useBackHandler';
+
 interface TabScreenPanelProps {
   active: boolean;
   children: React.ReactNode;
@@ -13,7 +15,7 @@ export default function TabScreenPanel({ active, children, className = '' }: Tab
       className={`flex-1 min-h-0 flex flex-col h-full overflow-hidden ${active ? '' : 'hidden'} ${className}`}
       aria-hidden={active ? undefined : true}
     >
-      {children}
+      <BackScopeActive.Provider value={active}>{children}</BackScopeActive.Provider>
     </div>
   );
 }

@@ -24,7 +24,12 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 @CapacitorPlugin(name = "BookStorage")
 public class BookStoragePlugin extends Plugin {
 
-    private final ExecutorService downloadExecutor = Executors.newSingleThreadExecutor();
+    /** Must match MAX_CONCURRENT_DOWNLOADS in downloadQueue.ts: otherwise the second native download queues. */
+    private final ExecutorService downloadExecutor = Executors.newFixedThreadPool(2, r -> {
+        Thread thread = new Thread(r, "inpx-download");
+        thread.setPriority(Thread.NORM_PRIORITY - 1);
+        return thread;
+    });
     private final ExecutorService listExecutor = Executors.newFixedThreadPool(2, r -> {
         Thread thread = new Thread(r, "inpx-dir-list");
         thread.setPriority(Thread.NORM_PRIORITY - 1);

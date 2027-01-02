@@ -135,13 +135,14 @@ export function listSavedAccounts(): SavedAccount[] {
   return Array.isArray(list) ? list.filter((a) => a && a.key && a.username) : [];
 }
 
-function writeSavedAccounts(list: SavedAccount[]): void {
+function writeSavedAccounts(list: SavedAccount[]): boolean {
   try {
     localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(list));
   } catch {
-    /* storage unavailable */
+    return false;
   }
   window.dispatchEvent(new Event('inpx-accounts'));
+  return true;
 }
 
 export function getPersonalOwner(): string {
@@ -194,8 +195,15 @@ export async function rememberAccount(config: ServerConfig): Promise<void> {
     alternateUrls: config.alternateUrls,
     lastUsedAt: Date.now(),
   };
-  writeSavedAccounts([entry, ...listSavedAccounts().filter((a) => a.key !== key)]);
+  // Editing LAN aliases changes the credential key, but keeps the same login at the primary URL.
+  const others = listSavedAccounts().filter((a) => a.key !== key);
+  const obsolete = others.filter((a) =>
+    normalizeBaseUrl(a.url) === entry.url && usernameKeyFor(a) === usernameKeyFor(entry));
+  if (!writeSavedAccounts([entry, ...others.filter((a) => !obsolete.includes(a))])) return;
   if (ownsLive) setPersonalOwner(owner);
+  for (const previous of obsolete) {
+    await deleteAccountCredentials(previous.key).catch(() => undefined);
+  }
 }
 
 /** Forgets a saved account: its secrets and its personal-data snapshot (not the current one's data). */

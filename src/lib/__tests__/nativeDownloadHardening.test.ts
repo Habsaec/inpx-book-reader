@@ -45,6 +45,7 @@ function javaMethod(source: string, name: string): string {
 const access = read(`../../../${JAVA_DIR}BookStorageAccess.java`);
 const plugin = read(`../../../${JAVA_DIR}BookStoragePlugin.java`);
 const nativeDownload = read('../nativeDownload.ts');
+const downloadQueue = read('../downloadQueue.ts');
 
 describe('native download hardening', () => {
   it('rejects 206 partial responses instead of saving fragments', () => {
@@ -120,5 +121,18 @@ describe('native download hardening', () => {
     expect(body).toContain('const throwIfAborted = () => {');
     expect(body.indexOf('throwIfAborted();')).toBeLessThan(body.indexOf('BookStorage.downloadUrlToStorage'));
     expect((body.match(/new DOMException\('Aborted', 'AbortError'\)/g) || []).length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('runs as many native downloads concurrently as the JS queue allows', () => {
+    const maxMatch = downloadQueue.match(/export const MAX_CONCURRENT_DOWNLOADS\s*=\s*(\d+)/);
+    expect(maxMatch).not.toBeNull();
+    const maxConcurrent = Number(maxMatch![1]);
+    expect(maxConcurrent).toBeGreaterThan(1);
+
+    expect(plugin).not.toMatch(/downloadExecutor\s*=\s*Executors\.newSingleThreadExecutor/);
+    const poolMatch = plugin.match(/downloadExecutor\s*=\s*Executors\.newFixedThreadPool\(\s*(\d+)\s*,/);
+    expect(poolMatch).not.toBeNull();
+    expect(Number(poolMatch![1])).toBe(maxConcurrent);
+    expect(plugin).toContain('inpx-download');
   });
 });

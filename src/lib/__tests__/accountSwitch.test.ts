@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
-import { expect, it, vi } from 'vitest';
-import { isPersonalDataOwner, rememberAccount, switchToAccount } from '../accounts';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { isPersonalDataOwner, listSavedAccounts, rememberAccount, switchToAccount } from '../accounts';
 
 const state = vi.hoisted(() => ({
   db: new Map(), restore: vi.fn(), unlock: vi.fn(),
+  saveCredentials: vi.fn(async () => undefined),
+  deleteCredentials: vi.fn(async () => undefined),
 }));
 vi.mock('idb-keyval', () => ({
   get: async (k: string) => state.db.get(k),
@@ -18,15 +20,23 @@ vi.mock('../localDb', () => ({
 vi.mock('../offlineReaderStore', () => ({ flushOfflineReaderStore: async () => {} }));
 vi.mock('../secureServerConfig', () => ({
   loadAccountCredentials: async () => ({ deviceToken: 'test' }),
-  saveAccountCredentials: vi.fn(),
+  saveAccountCredentials: state.saveCredentials,
+  deleteAccountCredentials: state.deleteCredentials,
   activateAccountCredentials: async () => { throw Error('activation'); },
 }));
 vi.mock('../platform', () => ({ isNativeApp: () => false }));
 vi.mock('../inpxClient', () => ({ normalizeBaseUrl: (url: string) => url }));
 
+beforeEach(() => {
+  localStorage.clear();
+  state.restore.mockClear();
+  state.unlock.mockClear();
+  state.saveCredentials.mockClear();
+  state.deleteCredentials.mockClear();
+});
+
 const current = { url: 'https://one', username: 'alice', deviceToken: 'test', connectionStatus: 'connected' as const };
 it('restores the active data and keeps the target snapshot on activation failure', async () => {
-  localStorage.clear();
   await rememberAccount(current);
   const target = { username: 'alice', url: 'https://two', key: 'alice@https://two', lastUsedAt: 1 };
   expect(isPersonalDataOwner(target)).toBe(false);
@@ -39,10 +49,81 @@ it('restores the active data and keeps the target snapshot on activation failure
   expect(isPersonalDataOwner(current)).toBe(true);
 });
 it('keeps ownership when adding LAN and switching the active address', async () => {
-  localStorage.clear();
   await rememberAccount(current);
   const lan = { ...current, localUrl: 'http://lan' };
   expect(isPersonalDataOwner(lan)).toBe(true);
   await rememberAccount(lan);
   expect(isPersonalDataOwner({ ...lan, url: lan.localUrl })).toBe(true);
+});
+
+it('replaces the previous entry when adding a local URL and deletes only its stale credentials', async () => {
+  await rememberAccount(current);
+  expect(listSavedAccounts().map((a) => a.key)).toEqual(['alice@https://one']);
+
+  await rememberAccount({ ...current, localUrl: 'http://lan' });
+
+  const saved = listSavedAccounts();
+  expect(saved).toHaveLength(1);
+  expect(saved[0]).toMatchObject({
+    key: 'alice@http://lan',
+    username: 'alice',
+    url: 'https://one',
+    localUrl: 'http://lan',
+  });
+  expect(state.saveCredentials).toHaveBeenLastCalledWith('alice@http://lan', expect.objectContaining({ localUrl: 'http://lan' }));
+  expect(state.deleteCredentials.mock.calls).toEqual([['alice@https://one']]);
+});
+
+it('replaces the previous entry when editing the local URL and deletes only the old key', async () => {
+  await rememberAccount({ ...current, localUrl: 'http://lan-one' });
+  expect(listSavedAccounts().map((a) => a.key)).toEqual(['alice@http://lan-one']);
+
+  await rememberAccount({ ...current, localUrl: 'http://lan-two' });
+
+  const saved = listSavedAccounts();
+  expect(saved).toHaveLength(1);
+  expect(saved[0]).toMatchObject({
+    key: 'alice@http://lan-two',
+    username: 'alice',
+    url: 'https://one',
+    localUrl: 'http://lan-two',
+  });
+  expect(state.deleteCredentials.mock.calls).toEqual([['alice@http://lan-one']]);
+});
+
+it('leaves accounts with a different username or active URL and their credentials untouched', async () => {
+  const bob = { url: 'https://one', username: 'bob', deviceToken: 'test', connectionStatus: 'connected' as const };
+  const aliceOtherServer = { ...current, url: 'https://two' };
+  await rememberAccount(current);
+  await rememberAccount(bob);
+  await rememberAccount(aliceOtherServer);
+  state.deleteCredentials.mockClear();
+
+  await rememberAccount({ ...current, localUrl: 'http://lan' });
+
+  const keys = listSavedAccounts().map((a) => a.key);
+  expect(keys).toHaveLength(3);
+  expect(keys[0]).toBe('alice@http://lan');
+  expect(keys).toEqual(expect.arrayContaining(['bob@https://one', 'alice@https://two']));
+  expect(keys).not.toContain('alice@https://one');
+  const bobEntry = listSavedAccounts().find((a) => a.key === 'bob@https://one');
+  expect(bobEntry).toMatchObject({ username: 'bob', url: 'https://one' });
+  const otherServerEntry = listSavedAccounts().find((a) => a.key === 'alice@https://two');
+  expect(otherServerEntry).toMatchObject({ username: 'alice', url: 'https://two' });
+  expect(state.deleteCredentials.mock.calls).toEqual([['alice@https://one']]);
+});
+
+it('keeps the previous login when there is no space to update the account list', async () => {
+  await rememberAccount(current);
+  const write = vi.spyOn(localStorage, 'setItem').mockImplementationOnce(() => {
+    throw new DOMException('Storage full', 'QuotaExceededError');
+  });
+  try {
+    await rememberAccount({ ...current, localUrl: 'http://lan' });
+    expect(listSavedAccounts().map((a) => a.key)).toEqual(['alice@https://one']);
+    expect(state.deleteCredentials).not.toHaveBeenCalled();
+    expect(isPersonalDataOwner(current)).toBe(true);
+  } finally {
+    write.mockRestore();
+  }
 });

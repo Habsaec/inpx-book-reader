@@ -40,27 +40,70 @@ final class OnyxEpdRefresh {
     static synchronized boolean fullRefresh(View view) {
         ensureInit();
         if (!supported) return false;
-        lastError = "";
-        try {
-            if (repaintEverything != null && gcMode >= 0) {
-                repaintEverything.invoke(null, gcMode);
-                return true;
-            }
-            if (view != null && invalidateInt != null && gcMode >= 0) {
-                invalidateInt.invoke(view, gcMode);
-                return true;
-            }
-            if (view != null && epdInvalidate != null && epdGcEnum != null) {
-                epdInvalidate.invoke(null, view, epdGcEnum);
-                return true;
-            }
-            lastError = "no refresh method";
-            return false;
-        } catch (Throwable t) {
-            lastError = t.getClass().getSimpleName() + ": " + t.getMessage();
-            Log.w(TAG, "fullRefresh failed", t);
-            return false;
+        String error = executeRefresh(view, repaintEverything, gcMode,
+            invalidateInt, epdInvalidate, epdGcEnum);
+        if (error == null) {
+            lastError = "";
+            return true;
         }
+        lastError = error;
+        Log.w(TAG, error);
+        return false;
+    }
+
+    /**
+     * Reflection helper (package-private for JVM tests). Tries repaintEverything first
+     * (passing the receiver so both instance and static methods work — Java ignores the
+     * receiver for static methods), then falls back to invalidate(int) and SDK
+     * EpdController.invalidate(View, UpdateMode). Each strategy has its own try/catch so a
+     * throwing strategy still falls through.
+     *
+     * @return {@code null} on success, otherwise an informative error string.
+     */
+    static String executeRefresh(Object view,
+                                 Method repaintEverything,
+                                 int gcMode,
+                                 Method invalidateInt,
+                                 Method epdInvalidate,
+                                 Object epdGcEnum) {
+        StringBuilder failures = new StringBuilder();
+        if (repaintEverything != null && gcMode >= 0) {
+            try {
+                repaintEverything.invoke(view, gcMode);
+                return null;
+            } catch (Throwable t) {
+                appendFailure(failures, "repaintEverything", t);
+            }
+        }
+        if (view != null && invalidateInt != null && gcMode >= 0) {
+            try {
+                invalidateInt.invoke(view, gcMode);
+                return null;
+            } catch (Throwable t) {
+                appendFailure(failures, "invalidate", t);
+            }
+        }
+        if (view != null && epdInvalidate != null && epdGcEnum != null) {
+            try {
+                epdInvalidate.invoke(null, view, epdGcEnum);
+                return null;
+            } catch (Throwable t) {
+                appendFailure(failures, "epdInvalidate", t);
+            }
+        }
+        if (failures.length() > 0) {
+            return failures.toString();
+        }
+        return "no refresh method";
+    }
+
+    private static void appendFailure(StringBuilder failures, String strategy, Throwable t) {
+        if (t instanceof java.lang.reflect.InvocationTargetException && t.getCause() != null) {
+            t = t.getCause();
+        }
+        if (failures.length() > 0) failures.append("; ");
+        failures.append(strategy).append(": ")
+            .append(t.getClass().getSimpleName()).append(": ").append(t.getMessage());
     }
 
     private static void ensureInit() {
@@ -122,9 +165,9 @@ final class OnyxEpdRefresh {
             Log.w(TAG, "View methods", t);
         }
 
-        if (gcMode < 0 || (repaintEverything == null && invalidateInt == null)) {
-            tryLoadSdkEpdController();
-        }
+        // A vendor method can exist yet reject the call on this firmware.
+        // Discover the SDK fallback even when reflection found the View methods.
+        tryLoadSdkEpdController();
 
         supported = (gcMode >= 0 && (repaintEverything != null || invalidateInt != null))
             || (epdInvalidate != null && epdGcEnum != null);

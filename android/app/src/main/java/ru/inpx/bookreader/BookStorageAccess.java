@@ -1127,7 +1127,7 @@ public final class BookStorageAccess {
         pruneEmptyFileParents(root, file.getParentFile());
     }
 
-    private static DocumentFile resolveSafPath(DocumentFile root, String relativePath, boolean create) {
+    private static synchronized DocumentFile resolveSafPath(DocumentFile root, String relativePath, boolean create) {
         if (root == null || relativePath == null || relativePath.isEmpty()) {
             return null;
         }

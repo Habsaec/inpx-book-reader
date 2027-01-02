@@ -2,6 +2,8 @@ import React from 'react';
 
 type BackHandler = () => boolean;
 
+export const BackScopeActive = React.createContext(true);
+
 const stack: BackHandler[] = [];
 
 /** Вызвать зарегистрированные обработчики (последний добавленный — первый). */
@@ -14,8 +16,10 @@ export function consumeAppBack(): boolean {
 
 /** Регистрирует обработчик «Назад». Верните true, если событие обработано. */
 export function useBackHandler(handler: () => boolean, enabled = true) {
+  const active = React.useContext(BackScopeActive);
+  // Keep the registration order when switching tabs, including nested dialogs.
   const handlerRef = React.useRef(handler);
-  handlerRef.current = handler;
+  handlerRef.current = active ? handler : () => false;
 
   React.useEffect(() => {
     if (!enabled) return;

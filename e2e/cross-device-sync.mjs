@@ -95,16 +95,16 @@ try {
   assert.ok(android, 'Selected Android emulator found');
   const view = await android.webView({ pkg: 'ru.inpx.bookreader' }, { timeout: 20_000 });
   const mobile = await view.page();
-  await mobile.locator('body').waitFor({ state: 'visible' });
+  await mobile.locator('#root > *:visible').first().waitFor();
   if (await mobile.locator(frameSelector).isVisible()) {
     await closeAndroidReader(mobile.frameLocator(frameSelector), mobile);
   }
 
   const books = [
-    { ext: 'fb2', id: E2E_FB2_ID, title: E2E_FB2_TITLE, author: 'Fixture sync' },
-    { ext: 'epub', id: E2E_EPUB_ID, title: E2E_EPUB_TITLE, author: 'Sync fixture' }
+    { ext: 'fb2', id: E2E_FB2_ID, title: E2E_FB2_TITLE },
+    { ext: 'epub', id: E2E_EPUB_ID, title: E2E_EPUB_TITLE }
   ];
-  for (const { id, title, author } of books.filter(({ ext }) => !format || ext === format)) {
+  for (const { id, title } of books.filter(({ ext }) => !format || ext === format)) {
     const readerUrl = new URL(`/read/${encodeURIComponent(id)}`, server).href;
     const api = (name) => web.request.get(new URL(`/api/books/${encodeURIComponent(id)}/${name}`, server).href);
     const readApi = async (name) => {
@@ -133,18 +133,15 @@ try {
       await mobile.getByRole('button', { name: /^(back|назад)$/i }).filter({ visible: true }).last().click();
     }
     if (!await localBook.isVisible()) {
-      const authorGroup = mobile.getByRole('button', { name: new RegExp(`^${author}`, 'i') }).first();
-      const noSeries = mobile.getByRole('button', { name: /^(no series|без серии)/i }).first();
-      if (!await authorGroup.isVisible() && !await noSeries.isVisible()) {
+      const search = mobile.getByPlaceholder(/найти в моих книгах|find in my books/i).filter({ visible: true }).first();
+      if (!await search.isVisible()) {
+        await mobile.getByRole('button', { name: /^(my books|мои книги)$/i }).click();
         const downloaded = mobile.getByRole('button', { name: /^(downloaded|скачанные)/i }).first();
-        if (!await downloaded.isVisible()) {
-          await mobile.getByRole('button', { name: /^(my books|мои книги)$/i, exact: true }).click();
-        }
-        await downloaded.or(authorGroup).or(localBook).first().waitFor();
-        if (await downloaded.isVisible()) await downloaded.click();
+        await downloaded.or(search).first().waitFor();
+        if (!await search.isVisible()) await downloaded.click();
       }
-      if (await authorGroup.isVisible()) await authorGroup.click();
-      if (await noSeries.isVisible()) await noSeries.click();
+      await search.fill(title);
+      await localBook.waitFor();
     }
     if (!await read.last().isVisible()) await localBook.evaluate((element) => element.click());
     await mobile.locator(frameSelector).or(read.last()).first().waitFor({ timeout: 20_000 });
@@ -170,6 +167,9 @@ try {
     adb('shell', 'svc', 'data', 'disable');
     await expectEventually(() => !emulatorCanReachServer(), 'Android server is unreachable while offline', 10_000);
     const offlineChapter = await jumpTo(reader, 2);
+    // Even an empty anchor can keep the detached reader document alive on WebView 83.
+    assert.equal(await reader.locator('button#finish-next-link, button#finish-to-book-link').count(), 2);
+    assert.equal(await reader.locator('.toc-tree a').count(), 0);
     const offlineBookmark = reader.locator('#bookmarks-content .bm-item-title').filter({ hasText: offlineChapter });
     const bookmarksBeforeOffline = await readApi('bookmarks');
     await reader.locator('#btn-bookmark-add').evaluate((button) => button.click());
@@ -181,13 +181,40 @@ try {
     assert.equal((await readApi('position')).revision, revisionBeforeOffline, 'Offline Android position must remain local');
     assert.deepEqual(await readApi('bookmarks'), bookmarksBeforeOffline, 'Offline bookmark must remain local');
 
+    // A second client adds a bookmark while the phone still has unsent changes.
+    const postFromWeb = (name, body) => web.evaluate(async ({ id, name, body }) => {
+      const response = await fetch('/api/books/' + encodeURIComponent(id) + '/' + name, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]')?.content || '',
+        },
+        body: JSON.stringify(body),
+      });
+      return { status: response.status, data: await response.json() };
+    }, { id, name, body });
+    const concurrent = await postFromWeb('bookmarks', {
+      position: bookmarksBeforeOffline.at(-1).position, title: 'Concurrent web bookmark',
+    });
+    assert.equal(concurrent.status, 200);
+    const concurrentId = concurrent.data.id;
+    assert.ok(concurrentId);
     reconnect();
     await expectEventually(emulatorCanReachServer, 'Android server is reachable after reconnect', 20_000);
     await expectEventually(async () => (await readApi('position')).revision !== revisionBeforeOffline, 'Android position did not sync after reconnect', 90_000);
     await expectEventually(async () => (await readApi('bookmarks')).some((item) =>
       item.title === offlineChapter && !bookmarksBeforeOffline.some(({ id }) => id === item.id)),
       'Android bookmark did not sync after reconnect', 90_000);
-    const androidParagraph = paragraphMarker(await readApi('position'));
+    assert.ok((await readApi('bookmarks')).some((item) => String(item.id) === String(concurrentId)),
+      'Android sync lost the concurrent web bookmark');
+    const synced = await readApi('position');
+    const stale = await postFromWeb('position', {
+      positionVersion: 4, baseRevision: revisionBeforeOffline,
+      position: webPosition.position, fraction: webPosition.fraction,
+    });
+    assert.equal(stale.status, 409, 'Stale web write should conflict with the Android save');
+    assert.equal((await readApi('position')).revision, synced.revision);
+    const androidParagraph = paragraphMarker(synced);
     await web.goto(readerUrl);
     await web.locator('foliate-view').waitFor();
     const webPrompt = web.locator('.reader-cross-device-accept');
