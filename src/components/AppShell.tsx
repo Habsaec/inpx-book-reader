@@ -296,7 +296,7 @@ function ShellFrame({
       </div>
       {inlineSearch && !isOnline && onSearchDownloads ? (
         <button type="button" onClick={onSearchDownloads}
-          className={`mx-5 mb-3 min-h-12 flex items-center gap-3 px-4 ${theme.chip} ${radii.button} ${theme.focusRing}`}>
+          className={`mx-5 mb-3 min-h-12 flex items-center gap-3 px-4 inpx-search-field ${theme.input} ${radii.button} ${theme.focusRing}`}>
           <Search className="w-5 h-5" aria-hidden />
           {t('localBookFilter.findInMyBooks')}
         </button>
@@ -321,7 +321,7 @@ function ShellFrame({
         ref={tabRef}
         id="mobile-tab-navigation"
         className="inpx-chrome inpx-chrome-bottom absolute inset-x-0 bottom-0 z-30 px-2 pt-1.5 flex justify-around items-stretch select-none min-[600px]:justify-center min-[600px]:gap-4"
-        style={{ paddingBottom: 'max(0.5rem, var(--safe-bottom))' }}
+        style={{ paddingBottom: 'var(--app-tab-inset)' }}
       >
         {(launcherTabs ? [...TABS.slice(0, 3), LAUNCHER_APPS_TAB] : TABS).map((tab) => {
           const Icon = tab.icon;
@@ -358,7 +358,7 @@ function ShellFrame({
             >
               <span
                 className={`inline-flex items-center justify-center w-14 h-8 ${radii.full} ${motionTokens.colors} ${
-                  isActive ? 'bg-[var(--app-accent-soft)] text-[var(--app-accent)]' : ''
+                  isActive ? 'text-[var(--app-accent)]' : ''
                 }`}
               >
                 <Icon

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="splash_background">#14130f</color>
-    <color name="splash_background_light">#f4efe6</color>
-    <color name="splash_background_dark">#14130f</color>
+    <color name="splash_background">#211e1b</color>
+    <color name="splash_background_light">#fbf6ec</color>
+    <color name="splash_background_dark">#211e1b</color>
 </resources>

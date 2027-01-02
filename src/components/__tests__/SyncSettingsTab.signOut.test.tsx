@@ -45,6 +45,8 @@ vi.mock('../SleepScreenSettings', () => ({ default: () => null }));
 vi.mock('../StoredBooksSettings', () => ({ default: () => null }));
 vi.mock('../AppUpdateSection', () => ({ default: () => null }));
 
+import * as client from '../../lib/inpxClient';
+import { setDownloadFormat } from '../../lib/downloadFormatPreference';
 import SyncSettingsTab from '../SyncSettingsTab';
 
 const serverConfig = {
@@ -95,6 +97,26 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   localStorage.clear();
+});
+
+it('shows the web preference and restores it if saving the selected download format fails', async () => {
+  const save = vi.spyOn(client, 'saveUserPreferences').mockRejectedValue(new Error('offline'));
+  setDownloadFormat('azw3');
+  try {
+    renderSettings();
+    fireEvent.click(await screen.findByRole('button', { name: /Хранилище/ }));
+    const select = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Формат скачивания' });
+    expect(select.value).toBe('azw3');
+    expect(Array.from(select.options, o => o.value)).toEqual(['azw3', '', 'epub2', 'epub3', 'kepub3', 'fb2zip']);
+    fireEvent.change(select, { target: { value: 'fb2zip' } });
+    expect(save).toHaveBeenCalledWith(serverConfig, { downloadFormat: 'fb2zip' });
+    await waitFor(() => expect(select.value).toBe('azw3'));
+    expect(select.disabled).toBe(false);
+  } finally {
+    cleanup();
+    save.mockRestore();
+    setDownloadFormat('');
+  }
 });
 
 describe('SyncSettingsTab sign-out', () => {

@@ -74,12 +74,12 @@ function Row({
       type="button"
       aria-current={current || undefined}
       onClick={onClick}
-      className={`w-full min-h-14 flex items-center gap-3.5 px-0.5 text-left border-b ${theme.divider} ${
+      className={`w-full min-h-12 py-2 flex items-center gap-4 px-0.5 text-left border-b ${theme.divider} ${
         current ? 'bg-[var(--app-accent-soft)]' : theme.rowPress
       } ${theme.focusRing} ${motion.press}`}
     >
-      <Icon className={`w-5 h-5 shrink-0 ${accent || current ? theme.accentText : theme.textMuted}`} aria-hidden />
-      <span className={`flex-1 min-w-0 truncate ${textStyles.bodyBold} ${accent ? theme.accentText : theme.text}`}>{label}</span>
+      <Icon className={`w-5 h-5 shrink-0 ${theme.accentText}`} aria-hidden />
+      <span className={`flex-1 min-w-0 truncate text-[0.9375rem] font-medium ${accent ? theme.accentText : theme.text}`}>{label}</span>
       {typeof count === 'number' ? (
         <span className={`shrink-0 ${textStyles.caption} tabular-nums ${theme.textMuted}`}>{count}</span>
       ) : null}
@@ -121,9 +121,9 @@ function ShelfRow({
       {shelf.kind === 'smart' ? (
         <Search className={`w-5 h-5 shrink-0 ${theme.accentText}`} aria-label={t('common.smartShelf')} />
       ) : (
-        <Library className={`w-5 h-5 shrink-0 ${current ? theme.accentText : theme.textMuted}`} aria-hidden />
+        <Library className={`w-5 h-5 shrink-0 ${theme.accentText}`} aria-hidden />
       )}
-      <span className={`flex-1 min-w-0 [overflow-wrap:anywhere] ${textStyles.bodyBold} ${theme.text}`}>{shelf.name}{shelf.owner ? <span className={'block ' + textStyles.caption + ' ' + theme.textMuted}>{shelf.owner}</span> : null}</span>
+      <span className={`flex-1 min-w-0 [overflow-wrap:anywhere] text-[0.9375rem] font-medium ${theme.text}`}>{shelf.name}{shelf.owner ? <span className={'block ' + textStyles.caption + ' ' + theme.textMuted}>{shelf.owner}</span> : null}</span>
       <span className={`shrink-0 ${textStyles.caption} tabular-nums ${theme.textMuted}`}>{shelf.bookCount ?? 0}</span>
       <ChevronRight className={`w-5 h-5 shrink-0 ${theme.textMuted}`} aria-hidden />
     </button>
@@ -162,7 +162,7 @@ function Group({ title, hint, children }: { title: string; hint?: string; childr
   return (
     <section className="mt-7 first:mt-2">
       <div className="mb-1.5">
-        <h2 className={`${textStyles.captionBold} ${theme.textMuted}`}>{title}</h2>
+        <h2 className={`${textStyles.microCaps} ${theme.accentText}`}>{title}</h2>
         {/* Own line: beside the title it was cut off in the narrow tablet column. */}
         {hint ? <p className={`${textStyles.caption} ${theme.textMuted}`}>{hint}</p> : null}
       </div>

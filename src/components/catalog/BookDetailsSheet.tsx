@@ -185,7 +185,7 @@ function BookSheetMetaLink({
       aria-label={ariaLabel}
       onClick={onClick}
       className={`inline-flex items-center min-h-12 max-w-full text-left cursor-pointer ${radii.sm} ${theme.focusRing} ${motionTokens.press} ${
-        `underline decoration-2 decoration-[color:var(--app-border)] underline-offset-[3px] ${muted ? `${textStyles.caption} font-normal ${theme.textMuted}` : `${textStyles.bodyBold} ${theme.text}`}`
+        `underline decoration-2 decoration-[color:var(--app-border)] underline-offset-[3px] ${muted ? `${textStyles.caption} font-normal ${theme.textMuted}` : `${textStyles.bodyBold} ${theme.accentText}`}`
       }`}
     >
       <span className="min-w-0">{children}</span>
@@ -656,9 +656,9 @@ export default function BookDetailsSheet({
                       ) : null}
                     </dl>
                   ) : null}
+                  {progress > 0 && !finished ? <ReadProgressBar value={progress} showLabel className="w-full mt-4" /> : null}
                 </div>
               </div>
-              {progress > 0 && !finished ? <ReadProgressBar value={progress} showLabel className="w-full mt-4" /> : null}
 
               <div className="mt-5 space-y-2">
                 {downloadError && (

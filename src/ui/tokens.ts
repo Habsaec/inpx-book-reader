@@ -1,4 +1,4 @@
-/** Design tokens — UI text in Inter, titles and book names in Literata. */
+/** Design tokens — UI and grid labels in Inter, headings and featured titles in Literata. */
 
 const typeSecondary = 'text-[0.8125rem] leading-[1.125rem]';
 const typeBody = 'text-base leading-6';
@@ -7,23 +7,23 @@ export const textStyles = {
   /** Secondary — 13/18 */
   micro: typeSecondary,
   microBold: `${typeSecondary} font-semibold`,
-  microCaps: `${typeSecondary} font-semibold uppercase tracking-wide`,
+  microCaps: 'text-[0.6875rem] leading-4 font-bold uppercase tracking-[0.12em]',
   label: typeSecondary,
   labelBold: `${typeSecondary} font-semibold`,
   labelCaps: `${typeSecondary} font-semibold uppercase tracking-wide`,
-  tabLabel: `${typeSecondary} font-medium`,
+  tabLabel: 'text-xs leading-4',
   caption: typeSecondary,
   captionBold: `${typeSecondary} font-semibold`,
   /** Body — 16/24 */
   body: typeBody,
   bodyBold: `${typeBody} font-semibold`,
-  /** Screen title — serif 30/38 */
-  title: 'font-serif text-[1.875rem] leading-[2.375rem] font-semibold tracking-[-0.01em]',
-  display: 'font-serif text-[1.875rem] leading-[2.375rem] font-semibold tracking-[-0.01em]',
-  /** Book title in tiles and rows — serif 15/20 */
-  bookTitle: 'font-serif text-[0.9375rem] leading-5 font-semibold min-w-0 max-w-full [overflow-wrap:break-word] hyphens-manual',
-  /** Book title on the hero card and book page — serif 25/31 */
-  bookTitleHero: 'font-serif text-[1.5625rem] leading-[1.9375rem] font-semibold min-w-0 max-w-full [overflow-wrap:break-word] hyphens-manual',
+  /** Screen title — serif 28/38 */
+  title: 'font-serif text-[1.75rem] leading-[2.375rem] font-semibold tracking-[-0.025em]',
+  display: 'font-serif text-[1.75rem] leading-[2.375rem] font-semibold tracking-[-0.025em]',
+  /** Book title in tiles and rows — Inter 14/20 */
+  bookTitle: 'text-sm leading-5 font-semibold min-w-0 max-w-full [overflow-wrap:break-word] hyphens-manual',
+  /** Book title on the hero card and book page — serif 28/35 */
+  bookTitleHero: 'font-serif text-[1.75rem] leading-[2.1875rem] tracking-[-0.025em] font-semibold min-w-0 max-w-full [overflow-wrap:break-word] hyphens-manual',
   /** Section title — serif 21/28 */
   sectionLabel: 'font-serif text-[1.3125rem] leading-7 font-semibold',
   statNumber: 'font-serif text-[1.75rem] leading-8 font-semibold tabular-nums',
@@ -39,7 +39,7 @@ export const spacing = {
   gapMd: 'gap-3',
   gapLg: 'gap-4',
   gapXl: 'gap-6',
-  shelfY: 'space-y-8',
+  shelfY: 'space-y-6',
 } as const;
 
 export const radii = {

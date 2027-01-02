@@ -1,6 +1,6 @@
 import { isFolderLocalBookId } from '../lib/importExternalBook';
 import React from 'react';
-import { BookOpen, AlertCircle, ChevronRight, Download, ExternalLink, MoreVertical, Play, Loader2, PinOff } from 'lucide-react';
+import { BookOpen, AlertCircle, ChevronRight, Download, ExternalLink, MoreVertical, Loader2, PinOff } from 'lucide-react';
 import { isAppReaderFormat } from '../lib/bookFormats';
 import { theme } from '../lib/appTheme';
 import { InpxProfile, mapServerBook, fetchLibraryView, fetchHomeShelves, isAuthError, isUnreachableServerError } from '../lib/inpxClient';
@@ -75,7 +75,7 @@ function HeroActionIcon({ kind }: { kind: BookPrimaryKind }) {
   if (kind === 'downloading') return <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden />;
   if (kind === 'download') return <Download className="w-4 h-4 shrink-0" aria-hidden />;
   if (kind === 'open-external') return <ExternalLink className="w-4 h-4 shrink-0" aria-hidden />;
-  return <Play className="w-4 h-4 fill-current shrink-0" aria-hidden />;
+  return <BookOpen className="w-[1.125rem] h-[1.125rem] shrink-0" aria-hidden />;
 }
 
 /** Wide Home (landscape tablets): two more books in progress sit beside «Продолжить чтение». */
@@ -691,12 +691,12 @@ export default function HomeTab({
       <div className={sideRecent.length > 0 ? 'grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-10 items-start' : ''}>
       {hero && heroBook && heroAction ? (
         <section
-          className={`inpx-hero-card relative flex w-full min-w-0 max-w-full gap-[1.125rem] p-4 ${radii.lg}`}
+          className={`inpx-hero-card relative flex w-full min-w-0 max-w-full items-center gap-5 min-[400px]:gap-6 pb-6`}
           aria-label={t('homeTab.continueReading', { hero: displayBookTitle(hero) })}
         >
           <button
             type="button"
-            className={`w-28 min-[600px]:w-[9.5rem] shrink-0 self-start select-none touch-manipulation ${theme.focusRing} ${motion.press} disabled:opacity-70`}
+            className={`w-[36%] max-w-[8.125rem] min-[600px]:max-w-[9.5rem] shrink-0 select-none touch-manipulation ${theme.focusRing} ${motion.press} disabled:opacity-70`}
             disabled={heroAction.disabled}
             aria-label={`${heroAction.kind === 'reread' ? t('homeTab.readAgain') : heroAction.label}: ${displayBookTitle(hero)}`}
             {...heroPress}
@@ -740,7 +740,7 @@ export default function HomeTab({
                 {heroSeriesName}{heroVolume ? t('homeTab.vol', { heroVolume }) : ''}
               </p>
             ) : null}
-            <div className="mt-auto pt-3 space-y-3">
+            <div className="mt-auto pt-4 space-y-4">
               {heroAction.kind === 'downloading' ? (
                 <div className="flex w-full items-center gap-2">
                   <div
@@ -767,7 +767,7 @@ export default function HomeTab({
                 type="button"
                 disabled={heroAction.disabled}
                 onClick={handleHeroTap}
-                className={`min-h-12 px-5 ${radii.button} ${textStyles.bodyBold} inline-flex items-center gap-2 ${theme.accentBg} disabled:opacity-60 ${motion.press} ${theme.focusRing}`}
+                className={`w-full min-h-12 px-2 ${radii.button} text-sm font-semibold justify-center inline-flex items-center gap-2 ${theme.accentBg} disabled:opacity-60 ${motion.press} ${theme.focusRing}`}
               >
                 <HeroActionIcon kind={heroAction.kind} />
                 {heroAction.kind === 'reread' ? t('homeTab.readAgain') : heroAction.label}

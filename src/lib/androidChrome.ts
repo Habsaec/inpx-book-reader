@@ -39,7 +39,7 @@ async function applyStatusBar(bg: string, darkBg: boolean): Promise<void> {
 
 function applyAppArgs(): Promise<void> {
   const { isDark, eink, bg } = appArgs;
-  const color = eink ? '#ffffff' : bg || (isDark ? '#14130f' : '#f4efe6');
+  const color = eink ? '#ffffff' : bg || (isDark ? '#211e1b' : '#fbf6ec');
   return applyStatusBar(color, isDark && !eink);
 }
 

@@ -42,8 +42,8 @@ export default function CatalogBrowseLanding({
             onClick={() => onBrowseTab?.(id)}
             className={`inpx-surface-card w-full min-h-[4.25rem] flex items-center gap-2 p-3 text-left ${radii.lg} ${theme.focusRing} ${motion.press} ${motion.colors}`}
           >
-            <span className={`w-9 h-9 ${radii.md} ${theme.accentMuted} flex items-center justify-center shrink-0`}>
-              <Icon className="w-4 h-4" aria-hidden />
+            <span className={`w-6 h-6 ${theme.accentText} flex items-center justify-center shrink-0`}>
+              <Icon className="w-[1.375rem] h-[1.375rem]" aria-hidden />
             </span>
             <span className={`flex-1 min-w-0 [overflow-wrap:anywhere] ${textStyles.bodyBold} ${theme.text}`}>{label}</span>
             <ChevronRight className={`w-4 h-4 shrink-0 ${theme.textMuted}`} aria-hidden />
@@ -55,8 +55,8 @@ export default function CatalogBrowseLanding({
             onClick={onOpenCollections}
             className={`inpx-surface-card w-full min-h-[4.25rem] flex items-center gap-2 p-3 text-left ${radii.lg} ${theme.focusRing} ${motion.press} ${motion.colors}`}
           >
-            <span className={`w-9 h-9 ${radii.md} ${theme.accentMuted} flex items-center justify-center shrink-0`}>
-              <ListOrdered className="w-4 h-4" aria-hidden />
+            <span className={`w-6 h-6 ${theme.accentText} flex items-center justify-center shrink-0`}>
+              <ListOrdered className="w-[1.375rem] h-[1.375rem]" aria-hidden />
             </span>
             <span className={`flex-1 min-w-0 [overflow-wrap:anywhere] ${textStyles.bodyBold} ${theme.text}`}>{t('common.collections')}</span>
             <ChevronRight className={`w-4 h-4 shrink-0 ${theme.textMuted}`} aria-hidden />
@@ -69,7 +69,7 @@ export default function CatalogBrowseLanding({
           <h3 className={`${textStyles.sectionLabel} ${theme.text}`}>
             {t('catalogBrowseLanding.recent')}
           </h3>
-          <div className={`inpx-surface-card ${radii.lg} overflow-hidden divide-y ${theme.divider}`}>
+          <div className={`overflow-hidden divide-y ${theme.divider}`}>
             {recent.map((item) => {
               const isAuthor = item.kind === 'author';
               const label = isAuthor
@@ -81,10 +81,10 @@ export default function CatalogBrowseLanding({
                   key={`${item.kind}:${item.name}`}
                   type="button"
                   onClick={() => (isAuthor ? onOpenAuthor?.(item.name) : onOpenSeries?.(item.name))}
-                  className={`w-full min-h-14 flex items-center gap-3 px-3.5 py-2.5 text-left ${theme.rowPress} ${theme.focusRing} ${motion.press}`}
+                  className={`w-full min-h-16 flex items-center gap-4 py-2.5 text-left ${theme.rowPress} ${theme.focusRing} ${motion.press}`}
                 >
-                  <span className={`w-8 h-8 ${radii.md} ${theme.panel} flex items-center justify-center shrink-0`}>
-                    <KindIcon className={`w-4 h-4 ${theme.textMuted}`} aria-hidden />
+                  <span className={`w-6 h-6 flex items-center justify-center shrink-0`}>
+                    <KindIcon className={`w-5 h-5 ${theme.accentText}`} aria-hidden />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className={`block truncate ${textStyles.bodyBold} ${theme.text}`}>{label}</span>

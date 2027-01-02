@@ -203,7 +203,7 @@ export default function HomeSearchBar({
           disabled={!isOnline}
           autoFocus={autoFocus}
           autoComplete="off"
-          className={`w-full min-w-0 min-h-12 ${radii.button} pl-12 pr-14 py-3.5 ${textStyles.body} ${theme.inputFocus} ${theme.input} disabled:opacity-60`}
+          className={`w-full min-w-0 min-h-12 inpx-search-field ${radii.button} pl-12 pr-14 py-3 text-sm ${theme.inputFocus} ${theme.input} disabled:opacity-60`}
         />
         {suggestLoading ? (
           <Loader2

@@ -294,21 +294,21 @@ export default function ProfileScreen({
             type="button"
             onClick={() => setAccountsOpen(true)}
             aria-haspopup="dialog"
-            className={`shrink-0 min-h-12 px-3 inline-flex items-center gap-1.5 ${radii.button} ${textStyles.captionBold} ${theme.chip} ${theme.chipHover} ${theme.focusRing} ${motion.press}`}
+            className={`shrink-0 min-h-12 px-3 inline-flex items-center gap-1.5 ${radii.button} ${textStyles.captionBold} ${theme.accentText} ${theme.chipHover} ${theme.focusRing} ${motion.press}`}
           >
             <Users className="w-4 h-4" aria-hidden />
             {t('profileScreen.change')}
           </button>
         ) : null}
       </div>
-      <ul className="profile-counts mt-5 grid grid-flow-col auto-cols-fr gap-3">
+      <ul className={`profile-counts mt-5 grid grid-flow-col auto-cols-fr ${theme.panel} ${radii.lg}`}>
         {statTiles.map((tile) => (
           <li key={tile.label}>
             <button
               type="button"
               disabled={!onOpenLibrary}
               onClick={() => onOpenLibrary?.(tile.seg)}
-              className={`w-full h-full p-3 text-left ${radii.lg} ${theme.card} ${theme.rowPress} ${theme.focusRing} ${motion.press}`}
+              className={`w-full h-full p-3 text-left ${radii.lg} ${theme.rowPress} ${theme.focusRing} ${motion.press}`}
             >
               <span className={`block ${textStyles.statNumber} ${theme.text}`}>{tile.value}</span>
               <span className={`block ${textStyles.caption} ${theme.textMuted} leading-tight`}>{tile.label}</span>

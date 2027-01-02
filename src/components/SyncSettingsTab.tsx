@@ -186,6 +186,7 @@ export default function SyncSettingsTab({
   const { viewMode: booksViewMode, setViewMode: setBooksViewMode } = useCatalogViewMode('books');
   const snackbar = useSnackbar();
   const downloadFormat = useDownloadFormat();
+  const [savingFormat, setSavingFormat] = React.useState(false);
   const serverDownloadFormats = useServerDownloadFormats();
   const homeLayout = useHomeLayout();
   const [homeRecent, setHomeRecent] = React.useState(getHomeRecentMode);
@@ -407,7 +408,7 @@ export default function SyncSettingsTab({
                   onClick={() => setSection(id)}
                   className={`w-full min-h-16 flex items-center gap-3.5 px-0.5 text-left border-b ${theme.divider} ${theme.rowPress} ${theme.focusRing} ${motion.press}`}
                 >
-                  <Icon className={`w-5 h-5 shrink-0 ${themeTextMuted}`} aria-hidden />
+                  <Icon className={`w-5 h-5 shrink-0 ${theme.accentText}`} aria-hidden />
                   <span className="flex-1 min-w-0">
                     <span className={`block ${textStyles.bodyBold} ${theme.text}`}>{SECTION_TITLES[id]}</span>
                     {hint ? (
@@ -765,18 +766,21 @@ export default function SyncSettingsTab({
         <section className={sectionClass}>
           <h3 className={sectionTitle}>{t('syncSettingsTab.filesAndSettings')}</h3>
           {connected ? (
-            <SettingsChoice
-              label={t('syncSettingsTab.downloadFormat')}
-              hint={downloadFormatHint(downloadFormat, serverDownloadFormats)}
-              options={APP_DOWNLOAD_FORMAT_OPTIONS.map(([id, label]) => ({
-                id: id || 'source',
-                label: isDownloadFormatOffOnServer(id, serverDownloadFormats)
-                  ? t('syncSettingsTab.downloadFormatOffLabel', { format: label })
-                  : label,
-                selected: downloadFormat === id,
-                onSelect: () => {
+            <div className={`py-3 space-y-2 border-b ${theme.divider}`}>
+              <label htmlFor="download-format" className={`block ${textStyles.body} ${theme.text}`}>
+                {t('syncSettingsTab.downloadFormat')}
+              </label>
+              <select
+                id="download-format"
+                aria-describedby="download-format-hint"
+                className={`block w-full min-w-0 min-h-12 px-3 ${radii.button} ${theme.input} ${theme.inputFocus} ${textStyles.body}`}
+                value={downloadFormat}
+                disabled={savingFormat}
+                onChange={event => {
+                  const id = event.currentTarget.value;
                   if (downloadFormat === id) return;
                   const previous = downloadFormat;
+                  setSavingFormat(true);
                   setDownloadFormat(id);
                   void saveUserPreferences(serverConfig, { downloadFormat: id })
                     .then((prefs) => {
@@ -786,10 +790,25 @@ export default function SyncSettingsTab({
                     .catch(() => {
                       setDownloadFormat(previous);
                       snackbar.show(t('syncSettingsTab.couldNotSaveTheFormat'), undefined, 'error');
-                    });
-                },
-              }))}
-            />
+                    })
+                    .finally(() => setSavingFormat(false));
+                }}
+              >
+                {!APP_DOWNLOAD_FORMAT_OPTIONS.some(([id]) => id === downloadFormat) ? (
+                  <option value={downloadFormat} disabled>{downloadFormatLabel(downloadFormat)}</option>
+                ) : null}
+                {APP_DOWNLOAD_FORMAT_OPTIONS.map(([id, label]) => (
+                  <option key={id} value={id}>
+                    {isDownloadFormatOffOnServer(id, serverDownloadFormats)
+                      ? t('syncSettingsTab.downloadFormatOffLabel', { format: label })
+                      : label}
+                  </option>
+                ))}
+              </select>
+              <p id="download-format-hint" className={`${textStyles.caption} ${theme.textMuted}`}>
+                {downloadFormatHint(downloadFormat, serverDownloadFormats)}
+              </p>
+            </div>
           ) : null}
           <SettingsChoice
             label={t('syncSettingsTab.folderNames')}

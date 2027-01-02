@@ -29,7 +29,7 @@ export default function ReadProgressBar({ value, showLabel = true, className = '
         />
       </div>
       {showLabel && (
-        <span className={`${textStyles.microBold} tabular-nums shrink-0 ${theme.textMuted}`}>{pct}%</span>
+        <span className={`${textStyles.microBold} tabular-nums shrink-0 ${theme.accentText}`}>{pct}%</span>
       )}
     </div>
   );

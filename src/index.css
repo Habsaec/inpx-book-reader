@@ -2,6 +2,9 @@
 @import "@fontsource-variable/literata/wght.css";
 @import "tailwindcss";
 
+/* Older Android WebViews ignore Tailwind's @property initial value. */
+:root { --tw-border-style: solid; }
+
 /* Touch WebView keeps :hover after a tap. Hover styles only for a real pointer. */
 @custom-variant hover {
   @media (hover: hover) and (pointer: fine) {
@@ -96,102 +99,104 @@ body {
   --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--inpx-native-safe-bottom, 0px));
   --safe-left: max(env(safe-area-inset-left, 0px), var(--inpx-native-safe-left, 0px));
   --safe-right: max(env(safe-area-inset-right, 0px), var(--inpx-native-safe-right, 0px));
-  --app-tab-bar-height: calc(4.5rem + max(0.5rem, var(--safe-bottom)));
+  --app-tab-inset: max(0.5rem, var(--safe-bottom));
+  --app-tab-bar-height: calc(4.5rem + var(--app-tab-inset));
+}
+
+/* The floating Android tablet taskbar extends above the gesture inset. */
+@media (min-width: 600px) and (min-height: 600px) {
+  :root { --app-tab-inset: max(96px, var(--safe-bottom)); }
 }
 
 /* «Ночь»: warm dark paper, light ink. */
 :root,
 html[data-theme="dark"] {
-  --app-bg: #14110e;
+  --app-bg: #211e1b;
   --app-shell-bg: var(--app-bg);
-  --app-surface: #1a1612;
-  --app-surface-elevated: #221d18;
-  --app-surface-hover: #241f19;
-  --app-shell: #14110e;
-  --app-text: #f2ebe0;
-  --app-muted: #a89884;
+  --app-surface: #211e1b;
+  --app-surface-elevated: #332d28;
+  --app-surface-hover: #40362e;
+  --app-shell: #211e1b;
+  --app-text: #f6ead7;
+  --app-muted: #c5b6a6;
   --app-text-secondary: var(--app-muted);
-  --app-accent: #c4a35a;
-  --app-accent-hover: #d4b56e;
-  --app-accent-soft: #332a1a;
-  --app-link: #d4b06a;
-  --app-link-hover: #e8c984;
-  --app-button-fg: #1a1612;
-  --app-border: #38332b;
-  --app-border-strong: #5a5246;
-  --app-field-bg: #1f1c17;
-  --app-card-bg: #1f1c17;
-  --app-card-bg-hover: #2a261f;
-  --app-panel-soft: #1f1c17;
-  --app-topbar-bg: #14110e;
-  --app-topbar-border: #38332b;
-  --app-placeholder: #8e8676;
+  --app-accent: #efb486;
+  --app-accent-hover: #f8c59f;
+  --app-accent-soft: #493629;
+  --app-link: #efb486;
+  --app-link-hover: #f8c59f;
+  --app-button-fg: #372213;
+  --app-border: #433a33;
+  --app-border-strong: #796958;
+  --app-field-bg: #332d28;
+  --app-card-bg: #332d28;
+  --app-card-bg-hover: #40362e;
+  --app-panel-soft: #332d28;
+  --app-topbar-bg: #211e1b;
+  --app-topbar-border: #433a33;
+  --app-placeholder: #c5b6a6;
   --app-cover-border: rgb(255 255 255 / 0.12);
   --app-cover-bg: #241f19;
   --app-cover-shadow: 0 2px 6px rgb(0 0 0 / 0.45), 0 8px 18px -6px rgb(0 0 0 / 0.5);
   --app-cover-shadow-hero: 0 4px 12px rgb(0 0 0 / 0.5), 0 14px 28px -8px rgb(0 0 0 / 0.6);
-  --app-hero-bg: linear-gradient(135deg, color-mix(in srgb, var(--app-accent) 9%, var(--app-card-bg)) 0%, var(--app-card-bg) 62%);
-  --app-hero-border: color-mix(in srgb, var(--app-accent) 26%, var(--app-border));
-  --app-progress-track: #38332b;
+  --app-progress-track: #54483f;
   --app-danger: #f2827a;
-  --app-frame-border: #38332b;
+  --app-frame-border: #433a33;
   --app-success: #7cc58e;
   --app-warning: #e0b25c;
   --app-offline: #e0b25c;
-  --app-star: #e0b25c;
+  --app-star: #efb486;
   --app-radius-sm: 6px;
   --app-radius-md: 10px;
   --app-radius-lg: 12px;
-  --app-radius-button: 10px;
+  --app-radius-button: 9px;
   --app-shadow-sm: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 1px 2px rgb(0 0 0 / 0.35);
   --app-shadow-md: 0 8px 24px rgb(0 0 0 / 0.45);
   --app-shadow-lg: 0 12px 32px rgb(0 0 0 / 0.5);
 }
 
-/* «Бумага»: warm paper, ink-black text, one oxblood accent. */
+/* «Бумага»: warm paper, ink-black text, one terracotta accent. */
 html[data-theme="light"] {
-  --app-bg: #f3ebe0;
+  --app-bg: #fbf6ec;
   --app-shell-bg: var(--app-bg);
-  --app-surface: #fff9f0;
-  --app-surface-elevated: #fff9f0;
-  --app-surface-hover: #f5ebdc;
-  --app-shell: #f3ebe0;
-  --app-text: #1f1810;
-  --app-muted: #6b5a48;
+  --app-surface: #fbf6ec;
+  --app-surface-elevated: #fffaf2;
+  --app-surface-hover: #f0e7d8;
+  --app-shell: #fbf6ec;
+  --app-text: #32251e;
+  --app-muted: #6d5c50;
   --app-text-secondary: var(--app-muted);
-  --app-accent: #8a6230;
-  --app-accent-hover: #6e4c24;
-  --app-accent-soft: #eadcc8;
-  --app-link: #7a5218;
-  --app-link-hover: #5c3c10;
-  --app-button-fg: #fffdf8;
-  --app-border: #d9cebb;
-  --app-border-strong: #b9ab93;
-  --app-field-bg: #fbf8f2;
-  --app-card-bg: #fbf8f2;
-  --app-card-bg-hover: #efe8db;
-  --app-panel-soft: #ebe4d6;
-  --app-topbar-bg: #f3ebe0;
-  --app-topbar-border: #d9cebb;
-  --app-placeholder: #6b6357; /* ≥4.5:1 on bg, surface and panel-soft (WCAG AA) */
+  --app-accent: #8a4829;
+  --app-accent-hover: #72371e;
+  --app-accent-soft: #efdfca;
+  --app-link: #8a4829;
+  --app-link-hover: #72371e;
+  --app-button-fg: #ffffff;
+  --app-border: #e4d8c6;
+  --app-border-strong: #b39b84;
+  --app-field-bg: #f0e7d8;
+  --app-card-bg: #f2e9db;
+  --app-card-bg-hover: #eaddcc;
+  --app-panel-soft: #f2e9db;
+  --app-topbar-bg: #fbf6ec;
+  --app-topbar-border: #e4d8c6;
+  --app-placeholder: #6d5c50; /* ≥4.5:1 on bg, surface and panel-soft (WCAG AA) */
   --app-cover-border: rgb(29 27 24 / 0.18);
   --app-cover-bg: #e4dccb;
-  --app-cover-shadow: 0 1px 3px rgb(32 24 14 / 0.14), 0 6px 14px -6px rgb(32 24 14 / 0.22);
-  --app-cover-shadow-hero: 0 3px 10px rgb(32 24 14 / 0.16), 0 12px 24px -8px rgb(32 24 14 / 0.26);
-  --app-hero-bg: linear-gradient(135deg, color-mix(in srgb, var(--app-accent) 7%, var(--app-surface)) 0%, var(--app-surface) 64%);
-  --app-hero-border: color-mix(in srgb, var(--app-accent) 24%, var(--app-border));
-  --app-progress-track: #d9cebb;
+  --app-cover-shadow: 1px 2px 2px #4e291e33, 3px 6px 10px -2px #57371d4a;
+  --app-cover-shadow-hero: 1px 2px 2px #4e291e40, 4px 8px 14px -3px #57371d59;
+  --app-progress-track: #e1d4c3;
   --app-danger: #b3261e;
-  --app-frame-border: #d9cebb;
+  --app-frame-border: #e4d8c6;
   --app-frame-notch: #d9cebb;
   --app-success: #2f6b3a;
   --app-warning: #8a5a00;
   --app-offline: #8a5a00;
-  --app-star: #b7791f;
+  --app-star: #8a4829;
   --app-radius-sm: 6px;
   --app-radius-md: 10px;
   --app-radius-lg: 12px;
-  --app-radius-button: 10px;
+  --app-radius-button: 9px;
   --app-shadow-sm: 0 1px 2px rgb(32 24 14 / 0.07), 0 4px 10px -6px rgb(32 24 14 / 0.12);
   --app-shadow-md: 0 8px 24px rgb(29 27 24 / 0.14);
   --app-shadow-lg: 0 12px 32px rgb(29 27 24 / 0.18);
@@ -204,7 +209,7 @@ html[data-theme="light"] {
   display: block;
   isolation: isolate;
   overflow: visible;
-  border-radius: 3px 6px 6px 3px;
+  border-radius: 2px 5px 5px 2px;
   background: var(--app-cover-bg);
   box-shadow: var(--app-cover-shadow);
   container-type: inline-size;
@@ -213,7 +218,15 @@ html[data-theme="light"] {
   user-select: none;
 }
 /* Keep long action labels legible, with a balanced 2 × 2 layout for four actions. */
-.book-quick-actions > button { flex-basis: 6.25rem; }
+.book-quick-actions > button {
+  flex-basis: max(5.25rem, 20%);
+  justify-content: flex-start;
+  padding-inline: 0.125rem;
+  font-size: 0.75rem;
+}
+.book-quick-actions > button > svg { color: var(--app-accent); }
+.book-quick-actions > button:first-child:nth-last-child(6),
+.book-quick-actions > button:first-child:nth-last-child(6) ~ button { flex-basis: 33.333%; }
 @media (max-width: 23rem) {
   .profile-counts {
     grid-auto-flow: row;
@@ -452,19 +465,28 @@ html[data-eink='1'] .inpx-eink-only-rating {
   display: inline-flex;
 }
 
-/* Home hero card & borderless tonal surfaces (crisp 1px border on E-Ink only) */
+/* Let the cover carry the elevation. Keep a solid backing over server artwork. */
+html[data-ui-bg="1"] .inpx-hero-card,
+html[data-ui-bg="1"] .inpx-surface-card {
+  background: var(--app-card-bg);
+}
+html:not([data-eink="1"]) #mobile-tab-navigation button[aria-current="page"] svg {
+  fill: var(--app-accent-soft);
+}
 .inpx-hero-card {
-  background: var(--app-hero-bg, var(--app-card-bg));
-  border: none;
-  box-shadow: var(--app-shadow-sm);
+  border-bottom: 1px solid var(--app-border);
+}
+html[data-eink="1"] .inpx-hero-card,
+html[data-ui-bg="1"] .inpx-hero-card { padding: 1rem; }
+html:not([data-eink="1"]) .inpx-search-field:not(:focus) { border-color: transparent; }
+@media (min-width: 23.01rem) {
+  .profile-counts > li + li { border-left: 1px solid var(--app-border); }
 }
 .inpx-hero-card .book-cover {
   box-shadow: var(--app-cover-shadow-hero, var(--app-cover-shadow));
 }
 .inpx-surface-card {
-  background: var(--app-card-bg);
-  border: none;
-  box-shadow: var(--app-shadow-sm);
+  border: 1px solid var(--app-border);
 }
 @media (hover: hover) and (pointer: fine) {
   button.inpx-surface-card:hover {

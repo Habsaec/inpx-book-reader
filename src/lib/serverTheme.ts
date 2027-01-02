@@ -453,11 +453,11 @@ function relativeLuminance(hex: string): number | null {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-const APP_SURFACE_DARK = '#111113';
-const APP_SURFACE_LIGHT = '#ffffff';
+const APP_SURFACE_DARK = '#211e1b';
+const APP_SURFACE_LIGHT = '#fbf6ec';
 /** index.css page colors: the base under a translucent server page color. */
-const APP_BG_DARK = '#14130f';
-const APP_BG_LIGHT = '#f4efe6';
+const APP_BG_DARK = '#211e1b';
+const APP_BG_LIGHT = '#fbf6ec';
 const MIN_ACCENT_CONTRAST = 4.5;
 
 export function contrastRatio(a: string, b: string): number | null {

@@ -35,7 +35,7 @@ export const theme = {
   divider: 'border-[color:var(--app-border)]',
   dropdown: 'bg-[var(--app-surface)] border border-[color:var(--app-border)]',
   dropdownItem: 'hover:bg-[var(--app-surface-hover)] border-[color:var(--app-border)]',
-  tabActive: 'text-[var(--app-text)] font-bold',
+  tabActive: 'text-[var(--app-accent)] font-semibold',
   tabInactive: 'text-[var(--app-muted)]',
   segActive: 'text-[var(--app-bg)] font-semibold border border-transparent',
   segInactive: 'text-[var(--app-text)] font-medium bg-[var(--app-surface)] border border-[color:var(--app-border)]',
