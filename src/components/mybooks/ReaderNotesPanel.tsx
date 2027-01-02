@@ -27,7 +27,7 @@ interface ReaderNotesPanelProps {
   downloadedBookIds?: string[];
   onOpenAnnotation: (bookId: string, cfi: string, book: ReturnType<typeof annotationToBook>) => void;
   onRemoveAnnotation?: (bookId: string, annId: number) => void | Promise<void>;
-  onUpdateAnnotation?: (bookId: string, annId: number, patch: { note?: string; color?: string }) => void | Promise<void>;
+  onUpdateAnnotation?: (bookId: string, annId: number, patch: { note?: string; color?: string }) => void | boolean | Promise<void | boolean>;
   onGoBack?: () => void;
 }
 
@@ -69,9 +69,9 @@ export default function ReaderNotesPanel({
     setEditColor(an.color || 'yellow');
   };
 
-  const saveEdit = () => {
+  const saveEdit = async () => {
     if (!editing || !onUpdateAnnotation) return;
-    void onUpdateAnnotation(editing.bookId, editing.id, { note: editNote.trim(), color: editColor });
+    if (await onUpdateAnnotation(editing.bookId, editing.id, { note: editNote.trim(), color: editColor }) === false) return;
     setEditing(null);
   };
 

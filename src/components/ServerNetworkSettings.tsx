@@ -139,8 +139,8 @@ export default function ServerNetworkSettings({
 
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className={textStyles.bodyBold}>{t('serverNetworkSettings.automaticUrlSwitching')}</p>
-          <p className={`${textStyles.caption} ${theme.textMuted} mt-0.5`}>
+          <p id="server-auto-switch-label" className={textStyles.bodyBold}>{t('serverNetworkSettings.automaticUrlSwitching')}</p>
+          <p id="server-auto-switch-desc" className={`${textStyles.caption} ${theme.textMuted} mt-0.5`}>
             {t('serverNetworkSettings.connectLocallyOnTheChosen')}
           </p>
         </div>
@@ -148,6 +148,8 @@ export default function ServerNetworkSettings({
           type="button"
           role="switch"
           aria-checked={Boolean(serverConfig.autoSwitch)}
+          aria-labelledby="server-auto-switch-label"
+          aria-describedby="server-auto-switch-desc"
           onClick={() => {
             impactLight();
             onChangeServerConfig({ autoSwitch: !serverConfig.autoSwitch });
@@ -188,6 +190,7 @@ export default function ServerNetworkSettings({
             {editing === 'ssid' ? (
               <EditField
                 id="edit-ssid"
+                label={t('serverNetworkSettings.networkName')}
                 value={draft}
                 placeholder="inWlan"
                 inputMode="text"
@@ -207,6 +210,7 @@ export default function ServerNetworkSettings({
             {editing === 'localUrl' ? (
               <EditField
                 id="edit-local-url"
+                label={t('common.serverAddress')}
                 value={draft}
                 placeholder="http://192.168.1.10:3000"
                 inputMode="url"
@@ -288,6 +292,7 @@ export default function ServerNetworkSettings({
                     {editing === index ? (
                       <EditField
                         id={`edit-alt-${index}`}
+                        label={t('serverNetworkSettings.alternateAddress')}
                         value={draft}
                         placeholder="https://server.tailxxxxx.ts.net"
                         inputMode="url"
@@ -305,6 +310,7 @@ export default function ServerNetworkSettings({
             {editing === 'new' ? (
               <EditField
                 id="edit-new-alt"
+                label={t('serverNetworkSettings.alternateAddress')}
                 value={draft}
                 placeholder="https://server.tailxxxxx.ts.net"
                 inputMode="url"
@@ -358,6 +364,7 @@ function SettingsRow({
 
 function EditField({
   id,
+  label,
   value,
   placeholder,
   inputMode,
@@ -367,6 +374,7 @@ function EditField({
   onCancel,
 }: {
   id: string;
+  label: string;
   value: string;
   placeholder: string;
   inputMode: React.HTMLAttributes<HTMLInputElement>['inputMode'];
@@ -379,6 +387,7 @@ function EditField({
     <div className="space-y-2">
       <input
         id={id}
+        aria-label={label}
         autoFocus
         value={value}
         placeholder={placeholder}

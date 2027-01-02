@@ -48,6 +48,7 @@ function hasPendingBookmarks(bookId: string): boolean {
     data.serverBookmarkCount != null
     && data.serverBookmarkCount >= 0
     && data.serverBookmarkCount === data.bookmarks.length
+    && parseSyncTs(data.serverBookmarksRev) === 0
   ) {
     return false;
   }
@@ -66,6 +67,7 @@ function hasPendingAnnotations(bookId: string): boolean {
     data.serverAnnotationCount != null
     && data.serverAnnotationCount >= 0
     && data.serverAnnotationCount === data.annotations.length
+    && parseSyncTs(data.serverAnnotationsRev) === 0
   ) {
     return false;
   }

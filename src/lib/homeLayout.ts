@@ -31,6 +31,7 @@ export interface HomeLayout {
 }
 
 const STORAGE_KEY = 'inpx_home_layout';
+const PENDING_STORAGE_KEY = 'inpx_home_layout_pending';
 const KNOWN = new Set<string>(HOME_SECTION_IDS);
 
 function idList(value: unknown): HomeSectionId[] {
@@ -123,6 +124,57 @@ function subscribe(listener: () => void): () => void {
 
 export function useHomeLayout(): HomeLayout {
   return React.useSyncExternalStore(subscribe, () => value, () => value);
+}
+
+export function sameHomeLayout(a: unknown, b: unknown): boolean {
+  return JSON.stringify(normalizeHomeLayout(a)) === JSON.stringify(normalizeHomeLayout(b));
+}
+
+function readPendingMap(): Record<string, unknown> {
+  try {
+    const raw = localStorage.getItem(PENDING_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function writePendingMap(map: Record<string, unknown>): void {
+  try {
+    if (Object.keys(map).length === 0) localStorage.removeItem(PENDING_STORAGE_KEY);
+    else localStorage.setItem(PENDING_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    /* storage unavailable — keep the in-memory layout */
+  }
+}
+
+/** Unpushed local home-layout edit of an account (`username@server`), if any. */
+export function getPendingHomeLayout(account: string): HomeLayout | null {
+  if (!account) return null;
+  const map = readPendingMap();
+  if (!Object.prototype.hasOwnProperty.call(map, account)) return null;
+  return normalizeHomeLayout(map[account]);
+}
+
+export function setPendingHomeLayout(account: string, layout: unknown): void {
+  if (!account) return;
+  const map = readPendingMap();
+  map[account] = normalizeHomeLayout(layout);
+  writePendingMap(map);
+}
+
+/** Clears the pending edit; with `expected`, only when it is still the same layout. */
+export function clearPendingHomeLayout(account: string, expected?: unknown): boolean {
+  if (!account) return false;
+  const map = readPendingMap();
+  if (!Object.prototype.hasOwnProperty.call(map, account)) return false;
+  if (expected !== undefined && !sameHomeLayout(map[account], expected)) return false;
+  delete map[account];
+  writePendingMap(map);
+  return true;
 }
 
 export function isHomeSectionVisible(layout: HomeLayout, id: HomeSectionId): boolean {

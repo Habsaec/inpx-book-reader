@@ -27,6 +27,7 @@ import QuickAction from './QuickAction';
 import FantlabReviewsSection from './FantlabReviewsSection';
 import type { UiShelf } from '../../lib/inpxClient';
 import { t } from '../../i18n';
+import { useModalFocus } from '../../ui/useModalFocus';
 
 function formatBookSize(bytes?: number): string | null {
   const n = Number(bytes) || 0;
@@ -121,7 +122,7 @@ function MyRatingPicker({ value, onChange }: { value: number; onChange: (next: n
               impactLight();
               onChange(n === value ? 0 : n);
             }}
-            className={`min-w-10 min-h-10 inline-flex items-center justify-center ${radii.sm} ${theme.focusRing} ${motionTokens.press}`}
+            className={`min-w-12 min-h-12 inline-flex items-center justify-center ${radii.sm} ${theme.focusRing} ${motionTokens.press}`}
           >
             <Star
               className={`w-5 h-5 ${on ? 'fill-[var(--app-star)] text-[var(--app-star)]' : 'text-[var(--app-placeholder)]'}`}
@@ -183,7 +184,7 @@ function BookSheetMetaLink({
       type="button"
       aria-label={ariaLabel}
       onClick={onClick}
-      className={`inline-flex items-center min-h-9 max-w-full text-left cursor-pointer ${radii.sm} ${theme.focusRing} ${motionTokens.press} ${
+      className={`inline-flex items-center min-h-12 max-w-full text-left cursor-pointer ${radii.sm} ${theme.focusRing} ${motionTokens.press} ${
         `underline decoration-2 decoration-[color:var(--app-border)] underline-offset-[3px] ${muted ? `${textStyles.caption} font-normal ${theme.textMuted}` : `${textStyles.bodyBold} ${theme.text}`}`
       }`}
     >
@@ -351,6 +352,11 @@ export default function BookDetailsSheet({
   }, [liveBook?.id]);
 
   useOverlayBackHandler(Boolean(liveBook), goBack);
+  const sheetRef = React.useRef<HTMLDivElement>(null);
+  useModalFocus(Boolean(liveBook), sheetRef, sheetRef, {
+    initialFocus: 'dialog',
+    onEscape: goBack,
+  });
   const [annotation, setAnnotation] = React.useState<string | null>(null);
   const [annotationIsHtml, setAnnotationIsHtml] = React.useState(false);
   const [annotationLoading, setAnnotationLoading] = React.useState(false);
@@ -555,7 +561,12 @@ export default function BookDetailsSheet({
 
   return createPortal(
     <div
-      className={`fixed inset-0 z-[450] flex flex-col overflow-hidden bg-[var(--app-bg)] ${theme.text}`}
+      ref={sheetRef}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="catalog-book-sheet-title"
+      tabIndex={-1}
+      className={`fixed inset-0 z-[450] flex flex-col overflow-hidden bg-[var(--app-bg)] outline-none ${theme.text}`}
       style={{
         paddingTop: 'var(--safe-top)',
         paddingBottom: 'var(--safe-bottom)',

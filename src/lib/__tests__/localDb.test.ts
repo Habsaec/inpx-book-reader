@@ -273,6 +273,7 @@ describe('localDb migration', () => {
     await initLocalDb();
     await upsertBook({ id: 'keep', title: 'Keep', author: 'A', ext: 'fb2' });
     await upsertBook({ id: 'gone', title: 'Gone', author: 'B', ext: 'fb2' });
+    await upsertBook({ id: 'local:import:gone', title: 'Imported', author: '', ext: 'epub' });
     await persistLibrarySnapshot({
       books: [{ id: 'keep', title: 'Keep', author: 'A', ext: 'fb2' }],
       progress: [],

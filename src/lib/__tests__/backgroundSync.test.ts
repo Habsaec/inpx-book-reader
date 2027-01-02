@@ -9,6 +9,7 @@ import { __resetOfflineReaderCacheForTests, writeOfflineReaderData } from '../of
 import type { ServerConfig } from '../../types';
 
 vi.mock('../inpxClient', () => ({
+  normalizeBaseUrl: (url: string) => url.replace(/\/+$/, ''),
   fetchReaderSyncIndex: vi.fn(async () => ({
     activity: {
       readBooksRev: '2026-01-01T00:00:00.000Z',

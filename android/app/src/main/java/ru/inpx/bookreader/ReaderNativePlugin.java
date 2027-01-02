@@ -34,6 +34,7 @@ import java.util.concurrent.Executors;
 public class ReaderNativePlugin extends Plugin {
 
     private TtsPlaybackManager ttsManager;
+    private TtsPlaybackManager.UtteranceCallback ttsCallback;
     private TtsMotionWatcher motionWatcher;
     private static ReaderNativePlugin instance;
     private static volatile boolean volumeKeysCaptureEnabled = false;
@@ -95,7 +96,10 @@ public class ReaderNativePlugin extends Plugin {
         super.load();
         instance = this;
         ttsManager = TtsPlaybackManager.getInstance(getContext());
-        ttsManager.setUtteranceCallback((type, utteranceId, start, end) -> forwardTtsEventToReader(type, utteranceId, start, end));
+        ttsCallback = (type, utteranceId, start, end) -> {
+            if (instance == this) forwardTtsEventToReader(type, utteranceId, start, end);
+        };
+        ttsManager.setUtteranceCallback(ttsCallback);
         disableWebViewTextZoom();
     }
 
@@ -136,10 +140,22 @@ public class ReaderNativePlugin extends Plugin {
     protected void handleOnDestroy() {
         volumeKeysCaptureEnabled = false;
         pageKeysCaptureEnabled = false;
-        if (motionWatcher != null) motionWatcher.stop();
+        if (motionWatcher != null) {
+            motionWatcher.stop();
+            motionWatcher = null;
+        }
+        if (ttsManager != null && ttsCallback != null) {
+            ttsManager.clearUtteranceCallback(ttsCallback);
+            ttsCallback = null;
+        }
         FrontLightSwipe.setEnabled(false);
         coverExecutor.shutdownNow();
-        if (instance == this) instance = null;
+        if (instance == this) {
+            instance = null;
+            if (ttsManager != null && (getActivity() == null || !getActivity().isChangingConfigurations())) {
+                ttsManager.stop();
+            }
+        }
         super.handleOnDestroy();
     }
 
@@ -205,6 +221,7 @@ public class ReaderNativePlugin extends Plugin {
     }
 
     private void forwardTtsEventToReader(String type, String utteranceId, int start, int end) {
+        if (instance != this) return;
         JSObject data = new JSObject();
         data.put("utteranceId", utteranceId);
         boolean range = "ttsRange".equals(type);

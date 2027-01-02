@@ -232,4 +232,35 @@ describe('BookDetailsSheet', () => {
     expect(screen.getByText('1 января 2021')).toBeTruthy();
     expect(screen.getByText('Сильно.')).toBeTruthy();
   });
+
+  it('exposes the sheet as a modal dialog and traps focus', () => {
+    const { container } = render(
+      <BookDetailsSheet
+        book={book}
+        onClose={vi.fn()}
+        serverConfig={serverConfig}
+        isServerConnected={false}
+        downloadedBookIds={[]}
+        downloadingId={null}
+        downloadError={null}
+        onDownload={vi.fn()}
+        onOpenBook={vi.fn()}
+        isAppDark={false}
+        onOpenAuthor={vi.fn()}
+        onOpenSeries={vi.fn()}
+      />,
+    );
+
+    const dialog = screen.getByRole('dialog', { name: 'Сделка' });
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(document.activeElement).toBe(dialog);
+    expect(container.hasAttribute('inert')).toBe(true);
+
+    const buttons = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button:not([disabled])'));
+    const first = buttons[0];
+    const last = buttons[buttons.length - 1];
+    last.focus();
+    fireEvent.keyDown(last, { key: 'Tab' });
+    expect(document.activeElement).toBe(first);
+  });
 });

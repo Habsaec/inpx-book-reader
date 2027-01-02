@@ -842,6 +842,89 @@ describe('offline reader review regressions', () => {
     expect(after.dismissedServerRevision).toBeNull();
   });
 
+  it('does not republish a synced bookmark or note deleted remotely', async () => {
+    const id = 'removed-on-web';
+    const old = '2026-01-01T00:00:00Z';
+    const newer = '2026-02-01T00:00:00Z';
+    writeOfflineReaderData(id, localBase({
+      bookmarks: [{ id: 5, position: 'A', title: 'Bookmark' }],
+      annotations: [{ id: 8, cfi: 'B', text: 'Quote', note: 'Note', color: 'yellow' }],
+      bookmarksChangedAt: old, serverBookmarksRev: old, serverBookmarkCount: 1,
+      annotationsChangedAt: old, serverAnnotationsRev: old, serverAnnotationCount: 1,
+    }));
+    vi.mocked(fetchReaderBookSyncMeta).mockResolvedValue(syncedMeta({
+      bookmarksRev: newer, annotationsRev: newer, bookmarkCount: 0, annotationCount: 0,
+    }));
+    vi.mocked(fetchReaderBookmarks).mockResolvedValue([]);
+    vi.mocked(fetchReaderAnnotations).mockResolvedValue([]);
+    await syncOfflineReaderForBook(config, id);
+    expect(addReaderBookmarkApi).not.toHaveBeenCalled();
+    expect(addReaderAnnotationApi).not.toHaveBeenCalled();
+    expect(readOfflineReaderData(id)).toMatchObject({ bookmarks: [], annotations: [] });
+  });
+
+  it('does not undo a remote deletion while editing another bookmark and note', async () => {
+    const id = 'concurrent-edits';
+    const old = '2026-01-01T00:00:00Z';
+    const newer = '2026-02-01T00:00:00Z';
+    const bookmarks = ['A', 'B'].map((position, id) => ({ id: id + 1, position, title: 'old' }));
+    const annotations = ['C', 'D'].map((cfi, id) => ({ id: id + 1, cfi, text: 'q', note: 'old', color: 'yellow' }));
+    writeOfflineReaderData(id, localBase({
+      bookmarks, annotations,
+      bookmarksChangedAt: old, serverBookmarksRev: old, serverBookmarkCount: 2,
+      annotationsChangedAt: old, serverAnnotationsRev: old, serverAnnotationCount: 2,
+    }));
+    updateOfflineReaderBookmarkTitle(id, 1, 'new');
+    updateOfflineReaderAnnotation(id, 1, { note: 'new' });
+    vi.mocked(fetchReaderBookSyncMeta).mockResolvedValue(syncedMeta({
+      bookmarksRev: newer, annotationsRev: newer, bookmarkCount: 1, annotationCount: 1,
+    }));
+    vi.mocked(fetchReaderBookmarks).mockResolvedValue(bookmarks.slice(0, 1));
+    vi.mocked(fetchReaderAnnotations).mockResolvedValue(annotations.slice(0, 1));
+    await syncOfflineReaderForBook(config, id);
+    expect(addReaderBookmarkApi).not.toHaveBeenCalled();
+    expect(addReaderAnnotationApi).not.toHaveBeenCalled();
+    expect(readOfflineReaderData(id)).toMatchObject({ bookmarks: [{ title: 'new' }], annotations: [{ note: 'new' }] });
+  });
+
+  it('queues edits even if collection counts did not change', () => {
+    const id = 'offline-edit';
+    writeOfflineReaderData(id, localBase({
+      bookmarks: [{ id: 5, position: 'A', title: 'Old' }],
+      annotations: [{ id: 8, cfi: 'B', text: 'Quote', note: 'Old', color: 'yellow' }],
+      serverBookmarkCount: 1, serverAnnotationCount: 1,
+    }));
+    updateOfflineReaderBookmarkTitle(id, 5, 'New');
+    updateOfflineReaderAnnotation(id, 8, { note: 'New', color: 'green' });
+    expect(readOfflineReaderData(id)).toMatchObject({ bookmarksDirty: true, annotationsDirty: true });
+    expect(bookHasPendingSync(id)).toBe(true);
+  });
+
+  it('retries deletion of the last bookmark and annotation after a temporary outage', async () => {
+    const bookId = 'delete-last-retry';
+    const cfi = 'epubcfi(/6/2)';
+    writeOfflineReaderData(bookId, localBase({
+      bookmarks: [], annotations: [], bookmarksDirty: true, annotationsDirty: true,
+      deletedBookmarkPositions: [cfi], deletedAnnotationCfis: [cfi],
+    }));
+    vi.mocked(fetchReaderBookmarks).mockResolvedValue([{ id: 5, position: cfi, title: 'Bookmark' }]);
+    vi.mocked(fetchReaderAnnotations).mockResolvedValue([{ id: 8, cfi, text: 'Quote', note: 'Note', color: 'yellow' }]);
+    vi.mocked(deleteReaderBookmarkApi).mockRejectedValueOnce(new Error('HTTP 503')).mockResolvedValue(undefined);
+    vi.mocked(deleteReaderAnnotationApi).mockRejectedValueOnce(new Error('HTTP 503')).mockResolvedValue(undefined);
+
+    await syncOfflineReaderForBook(config, bookId);
+    expect(readOfflineReaderData(bookId)).toMatchObject({
+      bookmarks: [], annotations: [], deletedBookmarkPositions: [cfi], deletedAnnotationCfis: [cfi],
+    });
+    expect(bookHasPendingSync(bookId)).toBe(true);
+    await syncOfflineReaderForBook(config, bookId);
+    expect(deleteReaderBookmarkApi).toHaveBeenCalledTimes(2);
+    expect(deleteReaderAnnotationApi).toHaveBeenCalledTimes(2);
+    expect(readOfflineReaderData(bookId)).toMatchObject({
+      bookmarks: [], annotations: [], deletedBookmarkPositions: [], deletedAnnotationCfis: [],
+    });
+  });
+
   it('marks a failed bookmark title patch dirty so the next full sync retries it', async () => {
     const bookId = 'failed-bookmark-title-retry';
     const changedAt = '2026-12-19T01:00:00.000Z';

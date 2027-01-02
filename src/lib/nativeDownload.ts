@@ -117,16 +117,22 @@ export async function downloadBookToStorageNative(
     void BookStorage.cancelStorageDownload({ jobId }).catch(() => {});
   };
   signal?.addEventListener('abort', onAbort);
+  const throwIfAborted = () => {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  };
 
   try {
+    throwIfAborted();
     // Avoid dual native streams if a previous attempt for the same jobId is still alive.
     await BookStorage.cancelStorageDownload({ jobId }).catch(() => {});
+    throwIfAborted();
     let result: {
       bytesWritten: number;
       digestSha256: string;
     };
     const treeUri = directory.uri;
     result = await withServerBusyRetry(async () => {
+      throwIfAborted();
       try {
         return await BookStorage.downloadUrlToStorage({
           url,
@@ -136,6 +142,7 @@ export async function downloadBookToStorageNative(
           headers,
         });
       } catch (err) {
+        if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
         rethrowNativeDownloadError(err);
       }
     }, signal);

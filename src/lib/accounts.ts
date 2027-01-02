@@ -21,6 +21,7 @@ import {
   importPersonalData,
   initLocalDb,
   isUsingIndexedDbFallback,
+  unfreezeLocalWrites,
   type PersonalDataSnapshot,
 } from './localDb';
 import { flushOfflineReaderStore } from './offlineReaderStore';
@@ -55,6 +56,7 @@ const PERSONAL_LS_KEYS = [
   'inpx_recent_browse_v1',
   'inpx_download_format',
   'inpx_home_layout',
+  'inpx_home_layout_pending',
 ];
 
 const LEGACY_READER_LS_PREFIX = 'inpx_offline_reader_';
@@ -74,14 +76,49 @@ interface StoredSnapshot extends PersonalDataSnapshot {
   localStorage?: Record<string, string>;
 }
 
-/** Owner of the personal data: the user name (the server URL changes with LAN / remote switching). */
-export function personalOwnerFor(config: Pick<ServerConfig, 'username'>): string {
+type AccountIdentity = Pick<ServerConfig, 'username'>
+  & Partial<Pick<ServerConfig, 'url' | 'localUrl' | 'alternateUrls'>>;
+
+function usernameKeyFor(config: Pick<ServerConfig, 'username'>): string {
   return String(config.username || '').trim().toLowerCase();
+}
+
+/**
+ * Stable server identity for personal data. Configured LAN / alternate addresses survive active
+ * URL auto-switching; the current URL is only a fallback. Same username on another server gets
+ * another owner/snapshot instead of mixing personal data.
+ */
+function serverIdentityFor(config: Partial<Pick<ServerConfig, 'url' | 'localUrl' | 'alternateUrls'>>): string {
+  const configured = [config.localUrl, ...(config.alternateUrls || [])]
+    .map((url) => normalizeBaseUrl(String(url || '')))
+    .filter(Boolean);
+  if (configured.length) return [...new Set(configured)].sort().join(',');
+  return normalizeBaseUrl(String(config.url || ''));
+}
+
+/** Owner of the personal data: username @ stable server identity (not the active LAN/remote URL). */
+export function personalOwnerFor(config: AccountIdentity): string {
+  const username = usernameKeyFor(config);
+  if (!username) return '';
+  const server = serverIdentityFor(config);
+  return server ? `${username}@${server}` : username;
 }
 
 export function accountKeyFor(config: Pick<ServerConfig, 'username' | 'url' | 'localUrl'>): string {
   const server = normalizeBaseUrl(config.localUrl || config.url) || normalizeBaseUrl(config.url);
-  return `${personalOwnerFor(config)}@${server}`;
+  const username = usernameKeyFor(config);
+  return server ? `${username}@${server}` : username;
+}
+
+/** Old builds stored only the username in `inpx_personal_owner`; adopt it only for its own server. */
+function legacyOwnerMatches(owner: string, config: AccountIdentity): boolean {
+  const username = usernameKeyFor(config);
+  if (!username || owner !== username) return false;
+  const me = personalOwnerFor(config);
+  if (!me || me === owner) return true;
+  const saved = listSavedAccounts().filter((a) => usernameKeyFor(a) === username);
+  if (saved.length === 0) return true;
+  return saved.length === 1 && personalOwnerFor(saved[0]) === me;
 }
 
 function readJson<T>(key: string, fallback: T): T {
@@ -127,10 +164,16 @@ function setPersonalOwner(owner: string): void {
  * True when the live personal data may be synced under `config`. An unclaimed set (first run,
  * upgrade from a single-account build) is adopted by whoever connects first.
  */
-export function isPersonalDataOwner(config: Pick<ServerConfig, 'username'>): boolean {
+export function isPersonalDataOwner(config: AccountIdentity): boolean {
   const owner = getPersonalOwner();
   const me = personalOwnerFor(config);
-  return !owner || !me || owner === me;
+  if (!owner || !me || owner === me) return true;
+  if (legacyOwnerMatches(owner, config)) return true;
+  // Changing the LAN/alternate list while connected keeps the live account.
+  return Boolean(config.url) && listSavedAccounts().some((a) =>
+    personalOwnerFor(a) === owner && usernameKeyFor(a) === usernameKeyFor(config)
+    && normalizeBaseUrl(a.url) === normalizeBaseUrl(config.url || ''));
+
 }
 
 /** Remembers a connected account (list + Keystore secrets) for the switcher. */
@@ -138,6 +181,7 @@ export async function rememberAccount(config: ServerConfig): Promise<void> {
   const owner = personalOwnerFor(config);
   if (!owner || !config.url) return;
   if (!config.deviceToken && !config.password) return;
+  const ownsLive = isPersonalDataOwner(config);
   const key = accountKeyFor(config);
   await saveAccountCredentials(key, config);
   const entry: SavedAccount = {
@@ -151,16 +195,24 @@ export async function rememberAccount(config: ServerConfig): Promise<void> {
     lastUsedAt: Date.now(),
   };
   writeSavedAccounts([entry, ...listSavedAccounts().filter((a) => a.key !== key)]);
-  if (!getPersonalOwner()) setPersonalOwner(owner);
+  if (ownsLive) setPersonalOwner(owner);
 }
 
 /** Forgets a saved account: its secrets and its personal-data snapshot (not the current one's data). */
 export async function forgetSavedAccount(account: SavedAccount): Promise<void> {
   writeSavedAccounts(listSavedAccounts().filter((a) => a.key !== account.key));
   await deleteAccountCredentials(account.key).catch(() => undefined);
-  const owner = account.username.trim().toLowerCase();
-  const stillUsed = listSavedAccounts().some((a) => a.username.trim().toLowerCase() === owner);
-  if (!stillUsed && owner !== getPersonalOwner()) await del(`${SNAPSHOT_PREFIX}${owner}`).catch(() => undefined);
+  const currentOwner = getPersonalOwner();
+  const snapshotOwner = personalOwnerFor(account);
+  const snapshotKeys = new Set([snapshotOwner, accountKeyFor(account)].filter(Boolean));
+  for (const key of snapshotKeys) {
+    if (key !== currentOwner) await del(`${SNAPSHOT_PREFIX}${key}`).catch(() => undefined);
+  }
+  const legacyOwner = usernameKeyFor(account);
+  const stillUsed = listSavedAccounts().some((a) => usernameKeyFor(a) === legacyOwner);
+  if (!stillUsed && legacyOwner && legacyOwner !== currentOwner) {
+    await del(`${SNAPSHOT_PREFIX}${legacyOwner}`).catch(() => undefined);
+  }
 }
 
 export async function forgetAccountForConfig(config: ServerConfig): Promise<void> {
@@ -171,9 +223,15 @@ export async function forgetAccountForConfig(config: ServerConfig): Promise<void
 
 /**
  * Moves the live personal data into the snapshot of `fromOwner` and loads `toOwner`'s snapshot.
- * Local writes stay frozen afterwards: the caller reloads the app.
+ * Local writes stay frozen until the caller commits (reloads the app) or rolls back on failure.
  */
-async function swapPersonalData(fromOwner: string, toOwner: string): Promise<{ restoreLocalStorage: () => void }> {
+interface PersonalDataSwap {
+  restoreLocalStorage: () => void;
+  commit: () => Promise<void>;
+  rollback: () => Promise<void>;
+}
+
+async function swapPersonalData(fromOwner: string, toOwner: string, targetConfig: ServerConfig): Promise<PersonalDataSwap> {
   await initLocalDb();
   // On the IndexedDB fallback the live set is not the one in SQLite: a swap would store the
   // wrong data as `fromOwner` and drop `toOwner`'s SQLite snapshot without importing it.
@@ -182,34 +240,96 @@ async function swapPersonalData(fromOwner: string, toOwner: string): Promise<{ r
   }
   await flushOfflineReaderStore();
   freezeLocalWrites();
-  const current = await exportPersonalData();
-  const localPart: Record<string, string> = {};
-  for (const key of PERSONAL_LS_KEYS) {
-    const value = localStorage.getItem(key);
-    if (value != null) localPart[key] = value;
-  }
-  if (fromOwner) {
-    await set(`${SNAPSHOT_PREFIX}${fromOwner}`, { ...current, localStorage: localPart } satisfies StoredSnapshot);
-  }
-  const target = ((await get(`${SNAPSHOT_PREFIX}${toOwner}`)) ?? null) as StoredSnapshot | null;
-  await clearPersonalData();
-  await importPersonalData(target);
-  await del(`${SNAPSHOT_PREFIX}${toOwner}`);
-  // localStorage last and synchronously right before the reload: no timer of the old state runs in between.
-  return {
-    restoreLocalStorage: () => {
-      clearLegacyReaderLocalStorageSnapshots();
-      for (const key of PERSONAL_LS_KEYS) localStorage.removeItem(key);
-      for (const [key, value] of Object.entries(target?.localStorage ?? {})) {
-        if (PERSONAL_LS_KEYS.includes(key)) localStorage.setItem(key, value);
+  const sourceSnapshotKey = fromOwner ? `${SNAPSHOT_PREFIX}${fromOwner}` : '';
+  let targetSnapshotKey = `${SNAPSHOT_PREFIX}${toOwner}`;
+  let current: PersonalDataSnapshot | null = null;
+  let sourceWritten = false;
+  try {
+    current = await exportPersonalData();
+    const localPart: Record<string, string> = {};
+    for (const key of PERSONAL_LS_KEYS) {
+      const value = localStorage.getItem(key);
+      if (value != null) localPart[key] = value;
+    }
+    let target = ((await get(targetSnapshotKey)) ?? null) as StoredSnapshot | null;
+    // Older builds stored one snapshot per username. Never guess between two servers.
+    const legacy = usernameKeyFor(targetConfig);
+    const candidates = listSavedAccounts().filter(a => usernameKeyFor(a) === legacy);
+    if (!target && legacy && legacy !== fromOwner && !fromOwner.startsWith(legacy + '@')
+        && candidates.length === 1 && personalOwnerFor(candidates[0]) === toOwner) {
+      targetSnapshotKey = SNAPSHOT_PREFIX + legacy;
+      target = (await get(targetSnapshotKey)) ?? null;
+    }
+    if (sourceSnapshotKey) {
+      await set(sourceSnapshotKey, { ...current, localStorage: localPart } satisfies StoredSnapshot);
+      sourceWritten = true;
+    }
+    await clearPersonalData();
+    await importPersonalData(target);
+    let done = false;
+    return {
+      // localStorage last and synchronously right before the reload: no timer of the old state runs in between.
+      restoreLocalStorage: () => {
+        clearLegacyReaderLocalStorageSnapshots();
+        for (const key of PERSONAL_LS_KEYS) localStorage.removeItem(key);
+        for (const [key, value] of Object.entries(target?.localStorage ?? {})) {
+          if (PERSONAL_LS_KEYS.includes(key)) localStorage.setItem(key, value);
+        }
+        setPersonalOwner(toOwner);
+      },
+      commit: async () => {
+        if (done) return;
+        done = true;
+        // Keep the target snapshot until activation succeeds.
+        await del(targetSnapshotKey);
+      },
+      rollback: async () => {
+        if (done) return;
+        done = true;
+        try {
+          await clearPersonalData();
+          await importPersonalData(current);
+          if (sourceWritten) await del(sourceSnapshotKey).catch(() => undefined);
+        } finally {
+          unfreezeLocalWrites();
+          await flushOfflineReaderStore().catch(() => undefined);
+        }
+      },
+    };
+  } catch (err) {
+    let restored = false;
+    try {
+      if (current) {
+        await clearPersonalData();
+        await importPersonalData(current);
+        restored = true;
       }
-      setPersonalOwner(toOwner);
-    },
-  };
+    } catch {
+      /* keep the source snapshot below for recovery */
+    } finally {
+      unfreezeLocalWrites();
+    }
+    if (sourceWritten && restored) await del(sourceSnapshotKey).catch(() => undefined);
+    throw err;
+  }
 }
 
 function reloadApp(): void {
   window.location.reload();
+}
+
+async function activateSwapAndReload(swap: PersonalDataSwap | null, config: ServerConfig): Promise<void> {
+  try {
+    await activateAccountCredentials(config);
+  } catch (err) {
+    await swap?.rollback().catch(() => undefined);
+    throw err;
+  }
+  if (swap) {
+    await swap.commit().catch(() => undefined);
+    swap.restoreLocalStorage();
+  }
+  reloadApp();
 }
 
 /**
@@ -233,13 +353,14 @@ export async function switchToAccount(account: SavedAccount, current: ServerConf
     localUrl: account.localUrl,
     alternateUrls: account.alternateUrls,
   };
-  const fromOwner = getPersonalOwner() || personalOwnerFor(current);
+  const storedOwner = getPersonalOwner();
+  const currentOwner = legacyOwnerMatches(storedOwner, current)
+    ? personalOwnerFor(current)
+    : storedOwner || personalOwnerFor(current);
   const toOwner = personalOwnerFor(target);
   writeSavedAccounts(listSavedAccounts().map((a) => (a.key === account.key ? { ...a, lastUsedAt: Date.now() } : a)));
-  const swap = fromOwner === toOwner ? null : await swapPersonalData(fromOwner, toOwner);
-  await activateAccountCredentials(target);
-  swap?.restoreLocalStorage();
-  reloadApp();
+  const swap = currentOwner === toOwner ? null : await swapPersonalData(currentOwner, toOwner, target);
+  await activateSwapAndReload(swap, target);
 }
 
 /**
@@ -255,9 +376,11 @@ export async function ensurePersonalDataOwner(config: ServerConfig): Promise<boo
     return false;
   }
   if (owner === me) return false;
-  const swap = await swapPersonalData(owner, me);
-  await activateAccountCredentials(config);
-  swap.restoreLocalStorage();
-  reloadApp();
+  if (isPersonalDataOwner(config)) {
+    setPersonalOwner(me);
+    return false;
+  }
+  const swap = await swapPersonalData(owner, me, config);
+  await activateSwapAndReload(swap, config);
   return true;
 }

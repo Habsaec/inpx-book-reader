@@ -165,11 +165,12 @@ public class TtsForegroundService extends Service {
         // start from an old notification/widget must never resurrect a zombie Now Playing
         // (and its 4-hour WakeLock).
         if (!snap.active) {
-            boolean live = TtsPlaybackManager.getInstance(this).isSessionActive();
+            TtsPlaybackManager manager = TtsPlaybackManager.getInstance(this);
+            boolean live = manager.isSessionActive();
             TtsMediaState.update(
                 snap.title.isEmpty() ? UiLocale.str(this, R.string.tts_title) : snap.title,
                 snap.artist,
-                live,
+                live && !manager.isPaused(),
                 live
             );
             snap = TtsMediaState.snapshot();
@@ -203,9 +204,12 @@ public class TtsForegroundService extends Service {
             TtsPlaybackManager.getInstance(this).pause();
             TtsMediaState.update(before.title, before.artist, false, true);
         } else if (ACTION_STOP.equals(action)) {
+            // Emit first: stop() releases the background WebView visibility
+            // (setTtsBackgroundPlayback(false)), so the JS handler must run while
+            // Chromium still keeps the page alive (same ordering as Pause).
+            ReaderNativePlugin.emitTtsMediaAction("stop");
             TtsPlaybackManager.getInstance(this).stop();
             TtsMediaState.update("", "", false, false);
-            ReaderNativePlugin.emitTtsMediaAction("stop");
             stopForeground(true);
             stopSelf();
             return;
@@ -432,7 +436,15 @@ public class TtsForegroundService extends Service {
     }
 
     @Override
+    public void onTaskRemoved(android.content.Intent rootIntent) {
+        TtsPlaybackManager.getInstance(this).stop();
+        stopSelf();
+        super.onTaskRemoved(rootIntent);
+    }
+
+    @Override
     public void onDestroy() {
+        TtsPlaybackManager.abandonAudioFocusIfCreated();
         unregisterBecomingNoisyReceiver();
         releaseMediaButtonTrack();
         releaseWakeLock();
@@ -442,6 +454,21 @@ public class TtsForegroundService extends Service {
             mediaSession = null;
         }
         super.onDestroy();
+    }
+
+    /** Refresh the notification without changing playback state (used after focus loss). */
+    static void requestRefresh(Context context) {
+        Intent refresh = new Intent(context, TtsForegroundService.class);
+        refresh.setAction(ACTION_REFRESH);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(refresh);
+            } else {
+                context.startService(refresh);
+            }
+        } catch (RuntimeException e) {
+            Log.w("InpxTts", "Cannot refresh playback service", e);
+        }
     }
 
     @Override

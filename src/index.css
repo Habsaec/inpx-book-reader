@@ -770,7 +770,7 @@ html[data-eink="1"] [role="button"],
 html[data-eink="1"] input,
 html[data-eink="1"] select,
 html[data-eink="1"] textarea {
-  min-height: 2.75rem;
+  min-height: 3rem;
 }
 
 /* Pill switch: keep its own size. Generic button rules stretch it and wipe the track. */
@@ -1034,5 +1034,4 @@ html[data-eink="1"] .inpx-snackbar button {
   color: #000 !important;
   border: 2px solid #000 !important;
 }
-
 

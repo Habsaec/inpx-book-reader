@@ -488,10 +488,15 @@ export function useBookActions(opts: {
             uri: book.storageUri || storageDirectory?.uri,
           };
           await removeBookFromDirectory(bookDirectory, book.localFileName, book.chaptersPath);
-          await removeCoverFromDirectory(bookDirectory, bookId);
+          await removeCoverFromDirectory(bookDirectory, bookId).catch(() => {});
         }
         setDownloadedBooks((prev) => prev.filter((b) => b.id !== bookId));
         downloadQueue.remove(bookId);
+        return true;
+      } catch (error) {
+        snackbar.show(isStoragePermissionError(error) ? STORAGE_PERMISSION_REVOKED_MSG
+          : t('bookActions.couldNotDeleteFile'), undefined, 'error');
+        return false;
       } finally {
         setRemovingBookIds((prev) => {
           const next = new Set(prev);
@@ -500,7 +505,7 @@ export function useBookActions(opts: {
         });
       }
     },
-    [downloadedBooks, setDownloadedBooks, storageDirectory],
+    [downloadedBooks, setDownloadedBooks, storageDirectory, snackbar],
   );
 
   const handleRemoveBook = React.useCallback(
@@ -532,11 +537,12 @@ export function useBookActions(opts: {
       });
       // false = cancelled: the caller keeps its selection.
       if (!ok) return false;
+      let removedAll = true;
       for (const id of ids) {
         if (removingBookIds.has(id)) continue;
-        await performRemoveBook(id);
+        if (!await performRemoveBook(id)) removedAll = false;
       }
-      return true;
+      return removedAll;
     },
     [dialog, performRemoveBook, removingBookIds],
   );

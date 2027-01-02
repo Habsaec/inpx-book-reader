@@ -70,3 +70,45 @@ it('requeues a download when reconnect happens before the offline abort rejectio
   expect(job?.error).toBeNull();
   expect(job?.finishedAt).toBeNull();
 });
+
+it('restores a paused download after a long offline restart even if connectivity returned before IDB loaded', async () => {
+  vi.resetModules();
+  const { get } = await import('idb-keyval');
+  const { downloadQueue, downloadQueueServerKey, DOWNLOAD_OFFLINE_MSG } = await import('../downloadQueue');
+  const serverConfig = { url: 'http://library', username: 'reader', connectionStatus: 'connected' as const };
+  const book = { id: 'restart', title: 'Restart', author: 'A', ext: 'fb2' };
+  const paused = { id: book.id, book, status: 'error', error: DOWNLOAD_OFFLINE_MSG, finishedAt: Date.now() - 120000 };
+  vi.mocked(get).mockResolvedValueOnce({ serverKey: downloadQueueServerKey(serverConfig), jobs: [
+    paused, { ...paused, id: 'failed', error: 'disk full' },
+  ] });
+  fetchMock.mockClear().mockImplementationOnce(() => new Promise(() => {}));
+  const loading = downloadQueue.hydrate();
+  downloadQueue.configure({ serverConfig, storageDirectory: { uri: 'file:///books', label: 'Internal' },
+    canDownload: true, onComplete: async () => undefined });
+  await loading;
+  expect(downloadQueue.getJob(book.id)?.status).toBe('downloading');
+  expect(downloadQueue.getJob('failed')).toBeUndefined();
+  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+});
+
+it('merges a queued job when another download started during storage read', async () => {
+  vi.resetModules();
+  const { get } = await import('idb-keyval');
+  const { downloadQueue, downloadQueueServerKey } = await import('../downloadQueue');
+  const serverConfig = { url: 'http://library', username: 'reader', connectionStatus: 'connected' as const };
+  const book = { id: 'existing', title: 'Old', author: 'A', ext: 'fb2' };
+  let release!: () => void;
+  vi.mocked(get).mockImplementationOnce(() => new Promise<any>(resolve => {
+    release = () => resolve({ serverKey: downloadQueueServerKey(serverConfig), jobs: [{ id: book.id, book, status: 'queued' }] });
+  }));
+  fetchMock.mockClear().mockImplementation(() => new Promise(() => {}));
+  downloadQueue.configure({ serverConfig, storageDirectory: { uri: 'file:///books', label: 'Internal' },
+    canDownload: true, onComplete: async () => undefined });
+  const loading = downloadQueue.hydrate();
+  downloadQueue.enqueue({ ...book, id: 'new' });
+  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+  release();
+  await loading;
+  expect(downloadQueue.getJob('existing')?.status).toBe('downloading');
+  expect(downloadQueue.getJob('new')?.status).toBe('downloading');
+});

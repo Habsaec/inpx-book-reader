@@ -197,6 +197,7 @@ export const ru = {
   'bookActions.theLocalFileIsUnavailable': 'Локальный файл недоступен — скачайте книгу заново.',
   'bookActions.theBookFileWasNot': 'Файл книги не найден на устройстве. Проверьте папку хранения в профиле или скачайте заново.',
   'bookActions.theBook': 'книгу',
+  'bookActions.couldNotDeleteFile': 'Не удалось удалить файл книги. Проверьте доступ к папке.',
   'bookActions.deleteFromTheDevice': 'Удалить с устройства?',
   'bookActions.theFileWillBeDeleted': 'Файл «{{title}}» будет удалён. Прогресс, закладки, заметки и полки сохранятся.',
   'bookActions.deleteTheFiles': 'Удалить файлы?',
@@ -646,8 +647,9 @@ export const ru = {
   'readerBookmarksPanel.noBookmarksYet': 'Закладок пока нет',
   'readerBookmarksPanel.markPlacesInTheText': 'Отмечайте места в тексте во время чтения.',
   'readerBookmarksPanel.bookmarkName': 'Название закладки',
-  'readerBookmarksPanel.addAName': 'Добавить название',
   'readerBookmarksPanel.deleteTheBookmark': 'Удалить закладку',
+  'readerBookmarksPanel.editBookmarkName': 'Изменить название закладки',
+  'readerBookmarksPanel.openBookmark': 'Открыть закладку «{{label}}»',
 
   'readerNotesPanel.couldNotCopy': 'Не удалось скопировать',
   'readerNotesPanel.noNotesYet': 'Заметок пока нет',
@@ -724,6 +726,7 @@ export const ru = {
   'serverNetworkSettings.down': 'Ниже',
   'serverNetworkSettings.deleteTheAddress': 'Удалить адрес',
   'serverNetworkSettings.addAnAddress': 'Добавить адрес',
+  'serverNetworkSettings.alternateAddress': 'Альтернативный адрес',
   'serverNetworkSettings.edit': 'Изменить {{label}}',
 
   'serverUrl.connectingOverHttpWithoutEncryption': 'Подключение по HTTP без шифрования. Логин и пароль могут быть перехвачены в публичной сети. Рекомендуется HTTPS.',

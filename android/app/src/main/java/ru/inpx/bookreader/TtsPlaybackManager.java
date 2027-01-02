@@ -3,6 +3,8 @@ package ru.inpx.bookreader;
 import android.content.Context;
 import android.content.Intent;
 import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -13,11 +15,13 @@ import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
 import android.util.Log;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * TTS всегда следует системному движку из настроек телефона
@@ -36,8 +40,22 @@ public final class TtsPlaybackManager implements TextToSpeech.OnInitListener {
 
     private final Context appContext;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final AudioManager audioManager;
+    private final Object audioFocusLock = new Object();
+    private Object audioFocusRequest;
+    private boolean audioFocusHeld = false;
+    private boolean audioFocusRequested = false;
+    private final AudioManager.OnAudioFocusChangeListener audioFocusListener = focusChange -> {
+        if (focusChange == AudioManager.AUDIOFOCUS_LOSS
+            || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+            || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+            handler.post(this::handleAudioFocusLoss);
+        }
+        // AUDIOFOCUS_GAIN must never auto-resume: the user resumes explicitly.
+    };
     private TextToSpeech tts;
     private boolean ready = false;
+    private boolean initFailed = false;
     private volatile boolean sessionActive = false;
     private volatile boolean speaking = false;
     /** Пауза: tts.stop() сбрасывает очередь движка, события остановки игнорируются, resume() проигрывает `pending` заново. */
@@ -54,6 +72,8 @@ public final class TtsPlaybackManager implements TextToSpeech.OnInitListener {
     private static final class Pending {
         final String text;
         final float volume;
+        /** Internal engine id for this request; old callbacks are ignored once it changes. */
+        String engineId = "";
 
         Pending(String text, float volume) {
             this.text = text;
@@ -68,12 +88,16 @@ public final class TtsPlaybackManager implements TextToSpeech.OnInitListener {
     private final LinkedHashMap<String, Pending> pending = new LinkedHashMap<>();
     private String boundEngine = "";
     private Runnable pendingStopService;
-    private UtteranceCallback utteranceCallback;
+    private volatile UtteranceCallback utteranceCallback;
     private final List<Runnable> readyWaiters = new ArrayList<>();
     private int initGeneration = 0;
+    private int engineUtteranceSeq = 0;
+    /** Bumped on play/stop transitions so deferred resume callbacks cannot speak stale phrases. */
+    private final AtomicInteger playbackGeneration = new AtomicInteger();
 
     private TtsPlaybackManager(Context context) {
         appContext = context.getApplicationContext();
+        audioManager = (AudioManager) appContext.getSystemService(Context.AUDIO_SERVICE);
         TtsMediaState.attach(appContext);
         recreateWithSystemDefault();
     }
@@ -87,6 +111,13 @@ public final class TtsPlaybackManager implements TextToSpeech.OnInitListener {
 
     public void setUtteranceCallback(UtteranceCallback callback) {
         utteranceCallback = callback;
+    }
+
+    /** Clear only our callback so a new plugin instance is never detached by an old one. */
+    public void clearUtteranceCallback(UtteranceCallback callback) {
+        if (callback != null && utteranceCallback == callback) {
+            utteranceCallback = null;
+        }
     }
 
     public boolean isSessionActive() {
@@ -115,7 +146,7 @@ public final class TtsPlaybackManager implements TextToSpeech.OnInitListener {
                 : preferred.equals(boundEngine);
 
             // Уже на нужном движке (или init ещё идёт) — ждём ready, не пересоздаём.
-            if (matches && tts != null) {
+            if (matches && tts != null && !initFailed) {
                 if (ready) {
                     if (onReady != null) onReady.run();
                 } else if (onReady != null) {
@@ -125,12 +156,13 @@ public final class TtsPlaybackManager implements TextToSpeech.OnInitListener {
             }
 
             // Во время речи не рвём сессию — отдаём текущий инстанс.
-            if (speaking || paused) {
+            if ((speaking || paused) && tts != null && !initFailed) {
                 if (ready && onReady != null) onReady.run();
                 else if (onReady != null) readyWaiters.add(onReady);
                 return;
             }
 
+            // initFailed (or no instance): the next request retries engine creation.
             if (onReady != null) {
                 readyWaiters.add(onReady);
             }
@@ -143,7 +175,8 @@ public final class TtsPlaybackManager implements TextToSpeech.OnInitListener {
         final int gen = initGeneration;
         handler.post(() -> {
             if (gen != initGeneration) return;
-            ready = status == TextToSpeech.SUCCESS;
+            ready = status == TextToSpeech.SUCCESS && tts != null;
+            initFailed = !ready;
             if (ready && tts != null) {
                 if (boundEngine.isEmpty()) {
                     boundEngine = resolvePreferredEngine();
@@ -168,17 +201,16 @@ public final class TtsPlaybackManager implements TextToSpeech.OnInitListener {
                     public void onStart(String utteranceId) {
                         handler.post(() -> {
                             if (paused) return;
-                            synchronized (pending) {
-                                if (!pending.containsKey(utteranceId)) return;
-                            }
+                            String externalId = activeUtteranceId(utteranceId);
+                            if (externalId == null) return;
                             speaking = true;
-                            emitEvent("ttsStart", utteranceId);
+                            emitEvent("ttsStart", externalId);
                         });
                     }
 
                     @Override
                     public void onDone(String utteranceId) {
-                        handler.post(() -> finishUtterance(utteranceId, "ttsEnd"));
+                        handler.post(() -> finishUtteranceForEngine(utteranceId, "ttsEnd"));
                     }
 
                     /** Android 8+: слово, которое движок начинает произносить (подсветка слова в читалке). */
@@ -186,13 +218,15 @@ public final class TtsPlaybackManager implements TextToSpeech.OnInitListener {
                     public void onRangeStart(String utteranceId, int start, int end, int frame) {
                         handler.post(() -> {
                             if (paused) return;
-                            emitEvent("ttsRange", utteranceId, start, end);
+                            String externalId = activeUtteranceId(utteranceId);
+                            if (externalId == null) return;
+                            emitEvent("ttsRange", externalId, start, end);
                         });
                     }
 
                     @Override
                     public void onError(String utteranceId) {
-                        handler.post(() -> finishUtterance(utteranceId, "ttsError"));
+                        handler.post(() -> finishUtteranceForEngine(utteranceId, "ttsError"));
                     }
 
                     @Override
@@ -203,9 +237,10 @@ public final class TtsPlaybackManager implements TextToSpeech.OnInitListener {
 
                     @Override
                     public void onStop(String utteranceId, boolean interrupted) {
-                        // Our pause/stop already retained or cleared pending. Any other
-                        // interruption is a failure, never proof the sentence was read.
-                        handler.post(() -> finishUtterance(utteranceId, "ttsError"));
+                        // pause()/stop() invalidate engine ids, so their delayed callbacks are
+                        // ignored. Any other interruption is a failure, never proof the sentence
+                        // was read.
+                        handler.post(() -> finishUtteranceForEngine(utteranceId, "ttsError"));
                     }
                 });
             }
@@ -233,17 +268,53 @@ public final class TtsPlaybackManager implements TextToSpeech.OnInitListener {
         if (empty) scheduleStopService();
     }
 
+    /** Map an engine callback id back to the current pending utterance, or null if stale. */
+    private String activeUtteranceId(String engineId) {
+        if (engineId == null || engineId.isEmpty()) return null;
+        synchronized (pending) {
+            for (Map.Entry<String, Pending> e : pending.entrySet()) {
+                if (engineId.equals(e.getValue().engineId)) return e.getKey();
+            }
+        }
+        return null;
+    }
+
+    private void finishUtteranceForEngine(String engineId, String event) {
+        if (paused) return;
+        String externalId = null;
+        boolean empty;
+        synchronized (pending) {
+            for (Iterator<Map.Entry<String, Pending>> it = pending.entrySet().iterator(); it.hasNext();) {
+                Map.Entry<String, Pending> e = it.next();
+                if (engineId != null && engineId.equals(e.getValue().engineId)) {
+                    externalId = e.getKey();
+                    it.remove();
+                    break;
+                }
+            }
+            if (externalId == null) return;
+            empty = pending.isEmpty();
+        }
+        speaking = !empty;
+        if (event != null) emitEvent(event, externalId);
+        if (empty) scheduleStopService();
+    }
+
     /** @param queueAdd true — после уже отданных фраз (QUEUE_ADD), false — вместо них (QUEUE_FLUSH) */
     public void speak(String text, String utteranceId, float speechRate, float speechPitch, String voice, String lang, float speechVolume, boolean queueAdd) {
         if (text == null || text.trim().isEmpty()) return;
         final String id = utteranceId != null ? utteranceId : ("u" + System.currentTimeMillis());
+        playbackGeneration.incrementAndGet();
         cancelPendingStopService();
         sessionActive = true;
-        ReaderNativePlugin.setTtsBackgroundPlayback(true);
-        if (!startForegroundService()) {
-            stop();
-            emitEvent("ttsError", id);
-            return;
+        final boolean wasPaused = paused;
+        if (!wasPaused) {
+            ReaderNativePlugin.setTtsBackgroundPlayback(true);
+            if (!startForegroundService()) {
+                stop();
+                emitEvent("ttsError", id);
+                return;
+            }
         }
 
         if (speechRate > 0) {
@@ -265,7 +336,6 @@ public final class TtsPlaybackManager implements TextToSpeech.OnInitListener {
             if (!queueAdd) pending.clear();
             pending.put(id, new Pending(text, itemVolume));
         }
-        paused = false;
 
         ensureSystemDefault(() -> {
             synchronized (pending) {
@@ -278,16 +348,28 @@ public final class TtsPlaybackManager implements TextToSpeech.OnInitListener {
             applyVoice();
             tts.setSpeechRate(rate);
             tts.setPitch(pitch);
+            if (!requestAudioFocus()) {
+                abandonAudioFocus();
+                finishUtterance(id, "ttsError");
+                return;
+            }
             speakNow(text, id, itemVolume, queueAdd);
         });
     }
 
     private void speakNow(String text, String id, float itemVolume, boolean queueAdd) {
+        final String engineId;
+        synchronized (pending) {
+            Pending item = pending.get(id);
+            if (item == null) return;
+            engineId = id + "#" + (++engineUtteranceSeq);
+            item.engineId = engineId;
+        }
         int mode = queueAdd ? TextToSpeech.QUEUE_ADD : TextToSpeech.QUEUE_FLUSH;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             Bundle params = new Bundle();
             params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, itemVolume);
-            if (tts.speak(text, mode, params, id) == TextToSpeech.ERROR) {
+            if (tts.speak(text, mode, params, engineId) == TextToSpeech.ERROR) {
                 Log.w("InpxTts", "Speech request rejected by engine");
                 finishUtterance(id, "ttsError");
             }
@@ -297,7 +379,9 @@ public final class TtsPlaybackManager implements TextToSpeech.OnInitListener {
     }
 
     public void stop() {
+        playbackGeneration.incrementAndGet();
         cancelPendingStopService();
+        abandonAudioFocus();
         sessionActive = false;
         ReaderNativePlugin.setTtsBackgroundPlayback(false);
         paused = false;
@@ -319,6 +403,8 @@ public final class TtsPlaybackManager implements TextToSpeech.OnInitListener {
      * service. Restarting a foreground service from the lock screen is denied
      * by Android even though the user already started the reading session. */
     public void cancelSpeech() {
+        abandonAudioFocus();
+        playbackGeneration.incrementAndGet();
         paused = false;
         speaking = false;
         synchronized (pending) {
@@ -330,11 +416,22 @@ public final class TtsPlaybackManager implements TextToSpeech.OnInitListener {
     }
 
     public void pause() {
-        if (tts == null || paused) return;
-        synchronized (pending) {
-            if (pending.isEmpty()) return;
+        if (paused) {
+            abandonAudioFocus();
+            return;
         }
+        if (!sessionActive) {
+            abandonAudioFocus();
+            return;
+        }
+        synchronized (pending) {
+            // tts.stop() below ends these engine requests; forget their ids so delayed
+            // onStop/onError callbacks are ignored even if pause is followed by resume.
+            for (Pending item : pending.values()) item.engineId = "";
+        }
+        playbackGeneration.incrementAndGet();
         paused = true;
+        abandonAudioFocus();
         ReaderNativePlugin.setTtsBackgroundPlayback(false);
         speaking = false;
         handler.post(() -> {
@@ -347,9 +444,14 @@ public final class TtsPlaybackManager implements TextToSpeech.OnInitListener {
     /** Проиграть очередь заново с прерванной фразы: она — первая в `pending`. */
     public void resume() {
         if (!paused) return;
+        final int generation = playbackGeneration.incrementAndGet();
         final List<Map.Entry<String, Pending>> items;
         synchronized (pending) {
-            if (pending.isEmpty()) return;
+            if (pending.isEmpty()) {
+                // Nothing retained to replay; clear the pause so a fresh speak can start.
+                paused = false;
+                return;
+            }
             items = new ArrayList<>(pending.entrySet());
         }
         paused = false;
@@ -363,21 +465,54 @@ public final class TtsPlaybackManager implements TextToSpeech.OnInitListener {
         }
         sessionActive = true;
         ensureSystemDefault(() -> {
-            if (!ready || tts == null || paused) return;
+            if (generation != playbackGeneration.get() || paused || !sessionActive) return;
+            if (!ready || tts == null) {
+                paused = true;
+                ReaderNativePlugin.setTtsBackgroundPlayback(false);
+                for (Map.Entry<String, Pending> e : items) emitEvent("ttsError", e.getKey());
+                return;
+            }
+            synchronized (pending) {
+                for (Map.Entry<String, Pending> e : items) {
+                    if (pending.get(e.getKey()) != e.getValue()) return;
+                }
+            }
+            if (!requestAudioFocus()) {
+                abandonAudioFocus();
+                failResume(items);
+                return;
+            }
             applyVoice();
             tts.setSpeechRate(rate);
             tts.setPitch(pitch);
             boolean first = true;
             for (Map.Entry<String, Pending> e : items) {
+                synchronized (pending) {
+                    if (!pending.containsKey(e.getKey())) continue;
+                }
                 speakNow(e.getValue().text, e.getKey(), e.getValue().volume, !first);
                 first = false;
             }
         });
     }
 
+    private void failResume(List<Map.Entry<String, Pending>> items) {
+        paused = true;
+        ReaderNativePlugin.setTtsBackgroundPlayback(false);
+        TtsMediaState.Snapshot snap = TtsMediaState.snapshot();
+        if (snap.active) {
+            TtsMediaState.update(snap.title, snap.artist, false, true);
+            TtsForegroundService.requestRefresh(appContext);
+        }
+        for (Map.Entry<String, Pending> e : items) emitEvent("ttsError", e.getKey());
+    }
+
     public void shutdown() {
         stop();
+        initGeneration++;
+        utteranceCallback = null;
         handler.post(() -> {
+            readyWaiters.clear();
             if (tts != null) {
                 tts.shutdown();
                 tts = null;
@@ -435,6 +570,7 @@ public final class TtsPlaybackManager implements TextToSpeech.OnInitListener {
             tts = null;
         }
         ready = false;
+        initFailed = false;
         appliedVoiceKey = "";
         String preferred = resolvePreferredEngine();
         boundEngine = preferred;
@@ -511,13 +647,107 @@ public final class TtsPlaybackManager implements TextToSpeech.OnInitListener {
         } catch (Exception ignored) { /* */ }
     }
 
+    /** Request media-speech focus before handing a phrase to the engine. */
+    @SuppressWarnings("NewApi")
+    private boolean requestAudioFocus() {
+        synchronized (audioFocusLock) {
+            if (audioFocusHeld) return true;
+            if (audioManager == null) return true;
+            int result;
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    if (audioFocusRequest == null) {
+                        AudioAttributes attrs = new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build();
+                        audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                            .setAudioAttributes(attrs)
+                            .setWillPauseWhenDucked(true)
+                            .setOnAudioFocusChangeListener(audioFocusListener, handler)
+                            .build();
+                    }
+                    audioFocusRequested = true;
+                    result = audioManager.requestAudioFocus((AudioFocusRequest) audioFocusRequest);
+                } else {
+                    audioFocusRequested = true;
+                    result = audioManager.requestAudioFocus(
+                        audioFocusListener,
+                        AudioManager.STREAM_MUSIC,
+                        AudioManager.AUDIOFOCUS_GAIN
+                    );
+                }
+            } catch (RuntimeException e) {
+                Log.w("InpxTts", "Audio focus request failed", e);
+                audioFocusRequested = true;
+                result = AudioManager.AUDIOFOCUS_REQUEST_FAILED;
+            }
+            audioFocusHeld = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+            if (!audioFocusHeld) Log.w("InpxTts", "Audio focus not granted: " + result);
+            return audioFocusHeld;
+        }
+    }
+
+    /** Release focus on pause, stop, cancel, shutdown and service destruction. */
+    @SuppressWarnings("NewApi")
+    void abandonAudioFocus() {
+        synchronized (audioFocusLock) {
+            boolean hadFocus = audioFocusHeld || audioFocusRequested;
+            audioFocusHeld = false;
+            audioFocusRequested = false;
+            if (!hadFocus || audioManager == null) return;
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    if (audioFocusRequest != null) {
+                        audioManager.abandonAudioFocusRequest((AudioFocusRequest) audioFocusRequest);
+                    }
+                } else {
+                    audioManager.abandonAudioFocus(audioFocusListener);
+                }
+            } catch (RuntimeException e) {
+                Log.w("InpxTts", "Audio focus abandon failed", e);
+            }
+        }
+    }
+
+    static void abandonAudioFocusIfCreated() {
+        TtsPlaybackManager manager;
+        synchronized (TtsPlaybackManager.class) {
+            manager = instance;
+        }
+        if (manager != null) manager.abandonAudioFocus();
+    }
+
+    /**
+     * Calls and other apps taking focus pause read-aloud. Focus gain is ignored:
+     * playback must only resume from an explicit user action.
+     */
+    private void handleAudioFocusLoss() {
+        if (!sessionActive) {
+            abandonAudioFocus();
+            return;
+        }
+        if (!paused) {
+            // Emit first: pause() suspends the WebView background playback.
+            ReaderNativePlugin.emitTtsMediaAction("pause");
+            pause();
+        }
+        abandonAudioFocus();
+        TtsMediaState.Snapshot snap = TtsMediaState.snapshot();
+        if (snap.active && snap.playing) {
+            TtsMediaState.update(snap.title, snap.artist, false, true);
+            TtsForegroundService.requestRefresh(appContext);
+        }
+    }
+
     private void emitEvent(String type, String utteranceId) {
         emitEvent(type, utteranceId, -1, -1);
     }
 
     private void emitEvent(String type, String utteranceId, int start, int end) {
-        if (utteranceCallback == null) return;
-        utteranceCallback.onEvent(type, utteranceId, start, end);
+        UtteranceCallback callback = utteranceCallback;
+        if (callback == null) return;
+        callback.onEvent(type, utteranceId, start, end);
     }
 
     private boolean startForegroundService() {

@@ -83,6 +83,7 @@ import { fetchSystemPalettes, type SystemPalettes } from './lib/systemTheme';
 import { applyCoverFallbackStyle } from './lib/coverFallbackStyle';
 import {
   APP_SETTING_KEYS,
+  APP_SETTINGS_HYDRATED_EVENT,
   SERIES_PREFETCH_PROGRESS_THRESHOLD,
   getAppSettingString,
   getSeriesPrefetchMode,
@@ -115,7 +116,6 @@ import {
   mapServerBook,
   type InpxBookItem,
   type YearReviewHistoryBook,
-  saveUserPreferences,
   setCollectionOnHomeApi,
   type UiShelf,
 } from './lib/inpxClient';
@@ -130,7 +130,8 @@ import { isBookDownloadInFlight, resolveBookPrimaryAction } from './lib/bookOpen
 import type { Book, Shelf } from './types';
 
 import FoliateReader from './components/FoliateReader';
-import { getHomeLayout, orderShelves, reorderShelfGroup, setHomeLayout, shelfOrderKey, useHomeLayout } from './lib/homeLayout';
+import { getHomeLayout, orderShelves, reorderShelfGroup, shelfOrderKey, useHomeLayout } from './lib/homeLayout';
+import { saveHomeLayoutChange } from './lib/homeLayoutSync';
 import { t } from './i18n';
 
 const CatalogTab = React.lazy(() => import('./components/CatalogTab'));
@@ -383,6 +384,14 @@ export default function App() {
   const [serverUiTheme, setServerUiTheme] = React.useState<Awaited<ReturnType<typeof fetchServerUiTheme>>>(null);
   const [storageDirectory, setStorageDirectoryState] = React.useState<StorageDirectory | null>(null);
   const [storageDirectoryReady, setStorageDirectoryReady] = React.useState(() => !isAndroid());
+  const handleAppearanceChange = React.useCallback((next: AppAppearance) => {
+    setAppearance(next);
+    setAppSettingRaw(APP_SETTING_KEYS.theme, next);
+  }, []);
+  const handleColorSourceChange = React.useCallback((next: AppColorSource) => {
+    setColorSource(next);
+    setAppSettingRaw(APP_SETTING_KEYS.themeColor, next);
+  }, []);
 
   const setStorageDirectory = React.useCallback((directory: StorageDirectory | null) => {
     const normalized = directory ? normalizeStorageDirectory(directory) ?? directory : null;
@@ -501,16 +510,14 @@ export default function App() {
       setColorSource(parseAppColorSource(getAppSettingString(APP_SETTING_KEYS.themeColor)));
     };
     read();
-    // Settings restored from a backup.
+    // Hydration happens after the first render; a backup restore uses `inpx-settings`.
+    window.addEventListener(APP_SETTINGS_HYDRATED_EVENT, read);
     window.addEventListener('inpx-settings', read);
-    return () => window.removeEventListener('inpx-settings', read);
+    return () => {
+      window.removeEventListener(APP_SETTINGS_HYDRATED_EVENT, read);
+      window.removeEventListener('inpx-settings', read);
+    };
   }, [libraryReady]);
-
-  React.useEffect(() => {
-    if (!libraryReady) return;
-    setAppSettingRaw(APP_SETTING_KEYS.themeColor, colorSource);
-    setAppSettingRaw(APP_SETTING_KEYS.theme, appearance);
-  }, [appearance, colorSource, libraryReady]);
 
   const storageNoticeRef = React.useRef((message: string) => snackbar.show(message, undefined, 'error'));
   storageNoticeRef.current = (message: string) => snackbar.show(message, undefined, 'error');
@@ -978,13 +985,13 @@ export default function App() {
       ).map((x) => x.key);
       const next = reorderShelfGroup(current, allKeys, groupKeys);
       if (next === current) return;
-      setHomeLayout(next);
-      void saveUserPreferences(serverConfig, { homeLayout: next }).catch(() => {
-        setHomeLayout(current);
-        snackbar.show(t('app.couldNotSaveTheShelf'), undefined, 'error');
+      void saveHomeLayoutChange(serverConfig, next, isOnline).then((result) => {
+        if (result.status === 'failed') {
+          snackbar.show(t('app.couldNotSaveTheShelf'), undefined, 'error');
+        }
       });
     },
-    [libraryShelves, serverConfig, snackbar],
+    [isOnline, libraryShelves, serverConfig, snackbar],
   );
 
   /** Drag in Каталог → Подборки: the whole list in the new order → `homeLayout.collectionOrder` (web /collections too). */
@@ -992,15 +999,15 @@ export default function App() {
     (slugs: string[]) => {
       const current = getHomeLayout();
       const next = { ...current, collectionOrder: slugs.slice() };
-      setHomeLayout(next);
-      void saveUserPreferences(serverConfig, { homeLayout: next })
-        .then(() => setHomeShelvesEpoch((n) => n + 1))
-        .catch(() => {
-          setHomeLayout(current);
+      void saveHomeLayoutChange(serverConfig, next, isOnline).then((result) => {
+        if (result.status === 'failed') {
           snackbar.show(t('app.couldNotSaveTheCollection'), undefined, 'error');
-        });
+          return;
+        }
+        if (result.status === 'synced') setHomeShelvesEpoch((n) => n + 1);
+      });
     },
-    [serverConfig, snackbar],
+    [isOnline, serverConfig, snackbar],
   );
 
   /** Pin / unpin a shelf on the home page (Мои книги, home shelf header). */
@@ -1201,6 +1208,7 @@ export default function App() {
   });
 
   const handleCloseReader = React.useCallback(async () => {
+    setTtsAutostart(null);
     const closingId = activeReaderRef.current?.bookId ?? null;
     if (closingId) setClosingBookId(closingId);
     try {
@@ -1943,9 +1951,9 @@ export default function App() {
               storageDirectory={storageDirectory}
               onChangeStorageDirectory={setStorageDirectory}
               appearance={appearance}
-              onChangeAppearance={setAppearance}
+              onChangeAppearance={handleAppearanceChange}
               colorSource={colorSource}
-              onChangeColorSource={setColorSource}
+              onChangeColorSource={handleColorSourceChange}
               isAppDark={isAppDark}
               einkMode={einkModePref}
               onChangeEinkMode={setEinkModePref}

@@ -82,8 +82,10 @@ export interface OfflineReaderData {
   annotationsChangedAt?: string | null;
   /** An in-flight bookmark edit was kept by sync; next sync must push it even if server rev is newer. */
   bookmarksDirty?: boolean;
+  editedBookmarkPositions?: string[];
   /** Same for an in-flight annotation edit. */
   annotationsDirty?: boolean;
+  editedAnnotationCfis?: string[];
   /** ISO — last local reading-position mutation. */
   positionChangedAt?: string | null;
   /** Hide from local «недавно читали» without wiping resume coordinates. */
@@ -194,7 +196,9 @@ function normalizeOfflineReaderData(data: Partial<OfflineReaderData>): OfflineRe
     deletedAnnotationCfis: Array.isArray(data.deletedAnnotationCfis) ? data.deletedAnnotationCfis : [],
     bookmarksChangedAt: data.bookmarksChangedAt ?? null,
     annotationsChangedAt: data.annotationsChangedAt ?? null,
+    editedBookmarkPositions: Array.isArray(data.editedBookmarkPositions) ? data.editedBookmarkPositions : undefined,
     bookmarksDirty: Boolean(data.bookmarksDirty),
+    editedAnnotationCfis: Array.isArray(data.editedAnnotationCfis) ? data.editedAnnotationCfis : undefined,
     annotationsDirty: Boolean(data.annotationsDirty),
     positionChangedAt: data.positionChangedAt ?? null,
     recentHiddenAt: typeof data.recentHiddenAt === 'string' ? data.recentHiddenAt : null,
@@ -515,6 +519,12 @@ export function applyIframeReaderStore(
     deletedAnnotationCfis: Array.isArray(payload.deletedAnnotationCfis)
       ? (incoming.deletedAnnotationCfis ?? [])
       : prev.deletedAnnotationCfis,
+    editedBookmarkPositions: incoming.bookmarksChangedAt && incoming.bookmarksChangedAt !== prev.bookmarksChangedAt
+      ? undefined : prev.editedBookmarkPositions,
+    bookmarksDirty: payload.bookmarksDirty ?? prev.bookmarksDirty,
+    editedAnnotationCfis: incoming.annotationsChangedAt && incoming.annotationsChangedAt !== prev.annotationsChangedAt
+      ? undefined : prev.editedAnnotationCfis,
+    annotationsDirty: payload.annotationsDirty ?? prev.annotationsDirty,
     bookmarksChangedAt: incoming.bookmarksChangedAt ?? prev.bookmarksChangedAt,
     annotationsChangedAt: incoming.annotationsChangedAt ?? prev.annotationsChangedAt,
     positionVersion: 4,
@@ -861,6 +871,12 @@ export function updateOfflineReaderBookmarkTitle(bookId: string, bookmarkId: num
     ...data,
     bookmarks: next,
     bookmarksChangedAt: nowIso(),
+    bookmarksDirty: true,
+    editedBookmarkPositions: data.editedBookmarkPositions || (!data.bookmarksDirty
+        && data.serverBookmarkCount === data.bookmarks.length
+        && data.bookmarksChangedAt === data.serverBookmarksRev)
+      ? uniqueStrings([...(data.editedBookmarkPositions ?? []), next[idx].position])
+      : undefined,
   });
   return true;
 }
@@ -959,6 +975,12 @@ export function updateOfflineReaderAnnotation(
     ...data,
     annotations: next,
     annotationsChangedAt: nowIso(),
+    annotationsDirty: true,
+    editedAnnotationCfis: data.editedAnnotationCfis || (!data.annotationsDirty
+        && data.serverAnnotationCount === data.annotations.length
+        && data.annotationsChangedAt === data.serverAnnotationsRev)
+      ? uniqueStrings([...(data.editedAnnotationCfis ?? []), next[idx].cfi])
+      : undefined,
   });
   return true;
 }

@@ -203,6 +203,7 @@ export const en: Record<EnKey, string> = {
   'bookActions.theLocalFileIsUnavailable': 'The local file is unavailable — download the book again.',
   'bookActions.theBookFileWasNot': 'The book file was not found on the device. Check the storage folder in the profile or download it again.',
   'bookActions.theBook': 'the book',
+  'bookActions.couldNotDeleteFile': 'Could not delete the book file. Check access to the folder.',
   'bookActions.deleteFromTheDevice': 'Delete from the device?',
   'bookActions.theFileWillBeDeleted': 'The file “{{title}}” will be deleted. Progress, bookmarks, notes and shelves stay.',
   'bookActions.deleteTheFiles': 'Delete the files?',
@@ -651,8 +652,9 @@ export const en: Record<EnKey, string> = {
   'readerBookmarksPanel.noBookmarksYet': 'No bookmarks yet',
   'readerBookmarksPanel.markPlacesInTheText': 'Mark places in the text while reading.',
   'readerBookmarksPanel.bookmarkName': 'Bookmark name',
-  'readerBookmarksPanel.addAName': 'Add a name',
   'readerBookmarksPanel.deleteTheBookmark': 'Delete the bookmark',
+  'readerBookmarksPanel.editBookmarkName': 'Edit bookmark name',
+  'readerBookmarksPanel.openBookmark': 'Open bookmark “{{label}}”',
 
   'readerNotesPanel.couldNotCopy': 'Could not copy',
   'readerNotesPanel.noNotesYet': 'No notes yet',
@@ -729,6 +731,7 @@ export const en: Record<EnKey, string> = {
   'serverNetworkSettings.down': 'Down',
   'serverNetworkSettings.deleteTheAddress': 'Delete the address',
   'serverNetworkSettings.addAnAddress': 'Add an address',
+  'serverNetworkSettings.alternateAddress': 'Alternative address',
   'serverNetworkSettings.edit': 'Edit {{label}}',
 
   'serverUrl.connectingOverHttpWithoutEncryption': 'Connecting over HTTP without encryption. The login and password can be intercepted on a public network. HTTPS is recommended.',

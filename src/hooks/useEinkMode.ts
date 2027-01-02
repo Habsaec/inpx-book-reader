@@ -1,5 +1,10 @@
 import React from 'react';
-import { APP_SETTING_KEYS, getAppSettingString, setAppSettingRaw } from '../lib/appSettings';
+import {
+  APP_SETTING_KEYS,
+  APP_SETTINGS_HYDRATED_EVENT,
+  getAppSettingString,
+  setAppSettingRaw,
+} from '../lib/appSettings';
 import {
   applyEinkDataset,
   detectEinkDevice,
@@ -11,29 +16,26 @@ import {
 import { isAndroid } from '../lib/platform';
 import { ReaderNative } from '../lib/readerNative';
 
+function readEinkPref(): EinkModePref {
+  return parseEinkModePref(getAppSettingString(APP_SETTING_KEYS.einkMode, 'auto'));
+}
+
 export function useEinkMode(libraryReady: boolean) {
-  const [pref, setPrefState] = React.useState<EinkModePref>(() =>
-    parseEinkModePref(getAppSettingString(APP_SETTING_KEYS.einkMode, 'auto')),
-  );
+  const [pref, setPrefState] = React.useState<EinkModePref>(readEinkPref);
   const [device, setDevice] = React.useState<DeviceIdentity | null>(null);
   const [deviceReady, setDeviceReady] = React.useState(() => !isAndroid());
 
   React.useEffect(() => {
-    if (!libraryReady) return;
-    const saved = parseEinkModePref(getAppSettingString(APP_SETTING_KEYS.einkMode, 'auto'));
-    setPrefState(saved);
-    // Settings restored from a backup.
-    const onSettings = () => setPrefState(
-      parseEinkModePref(getAppSettingString(APP_SETTING_KEYS.einkMode, 'auto')),
-    );
-    window.addEventListener('inpx-settings', onSettings);
-    return () => window.removeEventListener('inpx-settings', onSettings);
-  }, [libraryReady]);
-
-  React.useEffect(() => {
-    if (!libraryReady) return;
-    setAppSettingRaw(APP_SETTING_KEYS.einkMode, pref);
-  }, [pref, libraryReady]);
+    const sync = () => setPrefState(readEinkPref());
+    // Hydration happens after the first render; a backup restore uses `inpx-settings`.
+    window.addEventListener(APP_SETTINGS_HYDRATED_EVENT, sync);
+    window.addEventListener('inpx-settings', sync);
+    sync();
+    return () => {
+      window.removeEventListener(APP_SETTINGS_HYDRATED_EVENT, sync);
+      window.removeEventListener('inpx-settings', sync);
+    };
+  }, []);
 
   React.useEffect(() => {
     if (!libraryReady || !isAndroid()) {
@@ -78,6 +80,7 @@ export function useEinkMode(libraryReady: boolean) {
 
   const setPref = React.useCallback((next: EinkModePref) => {
     setPrefState(next);
+    setAppSettingRaw(APP_SETTING_KEYS.einkMode, next);
   }, []);
 
   return {

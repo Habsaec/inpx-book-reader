@@ -283,19 +283,21 @@ export async function clearServerCredentials(config?: ServerConfig): Promise<voi
       }
     }
     if (isNativeApp()) await SecureCredentials.clear();
+    const loggedOut: ServerConfig = {
+      url: DEFAULT_URL,
+      username: '',
+      password: '',
+      deviceToken: '',
+      deviceTokenId: '',
+      connectionStatus: 'disconnected',
+      autoSwitch: false,
+      localSsid: '',
+      localUrl: '',
+      alternateUrls: [],
+    };
     localStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify(
-        publicStoredConfig(
-          {
-            url: config?.url || DEFAULT_URL,
-            username: '',
-            connectionStatus: 'disconnected',
-            ...switchFieldsFromStored(config || {}),
-          },
-          'disconnected',
-        ),
-      ),
+      JSON.stringify(publicStoredConfig(loggedOut, 'disconnected')),
     );
   });
   return persistQueue;
@@ -308,14 +310,19 @@ export async function clearServerCredentials(config?: ServerConfig): Promise<voi
 export async function activateAccountCredentials(config: ServerConfig): Promise<void> {
   credentialsEpoch += 1;
   credentialsLocked = true;
-  await persistQueue.catch(() => undefined);
-  const connectionStatus: ServerConfig['connectionStatus'] = 'connected';
-  if (isNativeApp()) {
-    await SecureCredentials.save(credentialsForPersist(config));
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(publicStoredConfig(config, connectionStatus)));
-    return;
+  try {
+    await persistQueue.catch(() => undefined);
+    const connectionStatus: ServerConfig['connectionStatus'] = 'connected';
+    if (isNativeApp()) {
+      await SecureCredentials.save(credentialsForPersist(config));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(publicStoredConfig(config, connectionStatus)));
+      return;
+    }
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...config, connectionStatus }));
+  } catch (error) {
+    credentialsLocked = false;
+    throw error;
   }
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...config, connectionStatus }));
 }
 
 const DEV_ACCOUNT_SECRETS_KEY = 'inpx_account_secrets_dev';

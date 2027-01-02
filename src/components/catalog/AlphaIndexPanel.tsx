@@ -11,7 +11,14 @@ import { t, formatNumber, getLocale } from '../../i18n';
    a list of more than 8, so the prefix narrows down to a whole surname).
    The open prefix survives leaving the list (an author page and back) for the rest of the session.
    While a letter is open the two letter rows fold into one «Алфавит» chip — on a phone they took most of the screen. */
-const lastPrefix: Record<'authors' | 'series', string> = { authors: '', series: '' };
+type AlphaKind = 'authors' | 'series';
+
+/** Prefixes are scoped to the server/account and list kind for the rest of the session. */
+const lastPrefix = new Map<string, string>();
+
+function alphaIdentity(kind: AlphaKind, serverConfig: ServerConfig): string {
+  return `${kind}\n${serverConfig.url || ''}\n${serverConfig.username || ''}`;
+}
 
 const cap = (s: string) => s.replace(/^./u, (c) => c.toUpperCase()).replace(/ $/, ' …');
 
@@ -21,23 +28,39 @@ export default function AlphaIndexPanel({
   onOpen,
   onActiveChange,
 }: {
-  kind: 'authors' | 'series';
+  kind: AlphaKind;
   serverConfig: ServerConfig;
   onOpen: (name: string) => void;
   /** true while a letter is open — the regular list below is hidden then. */
   onActiveChange?: (active: boolean) => void;
 }) {
-  const [prefix, setPrefixState] = React.useState(lastPrefix[kind]);
+  const identity = alphaIdentity(kind, serverConfig);
+  const [prefixState, setPrefixState] = React.useState(() => ({
+    identity,
+    prefix: lastPrefix.get(identity) ?? '',
+  }));
+  // The same instance is reused when authors/series or the server changes.
+  const prefix = prefixState.identity === identity
+    ? prefixState.prefix
+    : (lastPrefix.get(identity) ?? '');
   const [root, setRoot] = React.useState<AlphaIndexResult | null>(null);
   const [current, setCurrent] = React.useState<AlphaIndexResult | null>(null);
   const [loading, setLoading] = React.useState(false);
   const [lettersOpen, setLettersOpen] = React.useState(false);
 
   const setPrefix = (next: string) => {
-    lastPrefix[kind] = next;
-    setPrefixState(next);
+    if (next) lastPrefix.set(identity, next);
+    else lastPrefix.delete(identity);
+    setPrefixState({ identity, prefix: next });
     setLettersOpen(false);
   };
+
+  React.useEffect(() => {
+    setLettersOpen(false);
+    setPrefixState((prev) => (
+      prev.identity === identity ? prev : { identity, prefix: lastPrefix.get(identity) ?? '' }
+    ));
+  }, [identity]);
 
   React.useEffect(() => {
     onActiveChange?.(Boolean(prefix));
@@ -75,7 +98,7 @@ export default function AlphaIndexPanel({
     crumbs.push(p);
   }
 
-  const chip = `min-h-9 px-3 rounded-full ${textStyles.captionBold} ${theme.focusRing} ${motion.press}`;
+  const chip = `min-h-12 px-3 rounded-full ${textStyles.captionBold} ${theme.focusRing} ${motion.press}`;
   return (
     <div className="space-y-3 pb-1">
       {prefix ? (
@@ -98,7 +121,7 @@ export default function AlphaIndexPanel({
                 key={g.prefix}
                 type="button"
                 onClick={() => setPrefix(prefix[0] === g.prefix && prefix.length === 1 ? '' : g.prefix)}
-                className={`min-w-9 min-h-9 px-1.5 rounded-lg ${textStyles.bodyBold} ${theme.focusRing} ${motion.press} ${
+                className={`min-w-12 min-h-12 px-1.5 rounded-lg ${textStyles.bodyBold} ${theme.focusRing} ${motion.press} ${
                   prefix[0] === g.prefix ? `${theme.accentMuted} ${theme.accentText}` : theme.text
                 }`}
               >

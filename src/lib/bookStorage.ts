@@ -396,12 +396,7 @@ export async function removeBookFromDirectory(
 ): Promise<void> {
   if (!directory.uri) return;
   const treeUri = directory.uri;
-  const tasks: Promise<void>[] = [];
-  if (localFileName) {
-    tasks.push(BookStorage.deleteFile({ treeUri, path: localFileName }));
-  }
-  if (chaptersPath) {
-    tasks.push(BookStorage.deleteFile({ treeUri, path: chaptersPath }));
-  }
-  await Promise.allSettled(tasks);
+  if (localFileName) await BookStorage.deleteFile({ treeUri, path: localFileName });
+  // Once the book is gone, an orphaned metadata file must not keep a broken library entry.
+  if (chaptersPath) await BookStorage.deleteFile({ treeUri, path: chaptersPath }).catch(() => {});
 }

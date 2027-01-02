@@ -35,7 +35,7 @@ export default function CatalogPagination({
 
   const start = Math.max(1, Math.min(page - 2, totalPages - 5));
   const pages = Array.from({ length: Math.min(totalPages, 6) }, (_, index) => start + index);
-  const btn = `min-w-10 min-h-11 px-2 ${radii.button} text-sm font-semibold ${theme.chip} ${theme.chipHover} ${theme.focusRing} ${motion.press} disabled:opacity-40`;
+  const btn = `min-w-12 min-h-12 px-2 ${radii.button} text-sm font-semibold ${theme.chip} ${theme.chipHover} ${theme.focusRing} ${motion.press} disabled:opacity-40`;
   const arrow = (target: number, label: string, symbol: string, edge = false) => (
     <button type="button" className={`${btn} ${edge ? 'hidden @[365px]:block' : ''}`}
       disabled={target < 1 || target > totalPages || target === page}
@@ -87,7 +87,7 @@ export default function CatalogPagination({
       {arrow(1, t('catalogPagination.first'), '«', true)}
       {arrow(page - 1, t('catalogPagination.previousPage'), '‹')}
       {pages.map(item => item === page ? (
-        <span key={item} aria-current="page" className={`inline-flex items-center justify-center min-w-10 min-h-11 px-2 ${radii.button} text-sm font-semibold ${theme.accentActive}`}>
+        <span key={item} aria-current="page" className={`inline-flex items-center justify-center min-w-12 min-h-12 px-2 ${radii.button} text-sm font-semibold ${theme.accentActive}`}>
           {item}
         </span>
       ) : (

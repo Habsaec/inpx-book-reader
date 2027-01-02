@@ -41,7 +41,7 @@ export default function ChoicePicker({
         aria-expanded={open}
         aria-label={`${title}: ${current?.label ?? ''}`}
         onClick={() => setOpen(true)}
-        className={`min-w-0 max-w-full min-h-10 inline-flex items-center gap-1.5 px-3 ${radii.sm} ${textStyles.captionBold} ${theme.chip} ${theme.chipHover} ${theme.focusRing} ${motion.press} ${buttonClassName}`}
+        className={`min-w-0 max-w-full min-h-12 inline-flex items-center gap-1.5 px-3 ${radii.sm} ${textStyles.captionBold} ${theme.chip} ${theme.chipHover} ${theme.focusRing} ${motion.press} ${buttonClassName}`}
       >
         <span className="truncate">{current?.label}</span>
         <ChevronDown className="w-4 h-4 shrink-0 opacity-70" aria-hidden />

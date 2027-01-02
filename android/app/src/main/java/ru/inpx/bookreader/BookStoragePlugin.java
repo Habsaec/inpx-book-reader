@@ -41,6 +41,8 @@ public class BookStoragePlugin extends Plugin {
         thread.setPriority(Thread.NORM_PRIORITY - 1);
         return thread;
     });
+    private final java.util.concurrent.ConcurrentHashMap<String, BookStorageAccess.DownloadCancelToken>
+        activeDownloadTokens = new java.util.concurrent.ConcurrentHashMap<>();
 
     @Override
     protected void handleOnDestroy() {
@@ -238,6 +240,8 @@ public class BookStoragePlugin extends Plugin {
             JSObject ret = new JSObject();
             ret.put("relativePath", path);
             call.resolve(ret);
+        } catch (OutOfMemoryError oom) {
+            call.reject(UiLocale.str(getContext(), R.string.error_file_too_large));
         } catch (Exception e) {
             call.reject(e.getMessage(), e);
         }
@@ -343,18 +347,20 @@ public class BookStoragePlugin extends Plugin {
         }
     }
 
-    private void submitStorageTask(PluginCall call, java.util.concurrent.Executor executor,
+    private boolean submitStorageTask(PluginCall call, java.util.concurrent.Executor executor,
             java.util.function.Consumer<android.content.Context> task) {
         android.content.Context context = getContext();
         if (context == null) {
             call.reject("Storage plugin closed");
-            return;
+            return false;
         }
         android.content.Context appContext = context.getApplicationContext();
         try {
             executor.execute(() -> task.accept(appContext));
+            return true;
         } catch (java.util.concurrent.RejectedExecutionException error) {
             call.reject("Storage plugin closed", error);
+            return false;
         }
     }
 
@@ -397,8 +403,22 @@ public class BookStoragePlugin extends Plugin {
             return;
         }
         final java.util.Map<String, String> headers = headersMap(headersFromCall(call));
-        submitStorageTask(call, downloadExecutor, context -> {
+        final String effectiveJobId = jobId != null && !jobId.isEmpty() ? jobId : null;
+        final BookStorageAccess.DownloadCancelToken cancelToken =
+            effectiveJobId != null ? new BookStorageAccess.DownloadCancelToken() : null;
+        if (effectiveJobId != null) {
+            BookStorageAccess.DownloadCancelToken previous =
+                activeDownloadTokens.put(effectiveJobId, cancelToken);
+            if (previous != null) {
+                previous.cancel();
+                BookStorageAccess.cancelActiveDownload(effectiveJobId);
+            }
+        }
+        boolean submitted = submitStorageTask(call, downloadExecutor, context -> {
             try {
+                if (cancelToken != null && cancelToken.isCancelled()) {
+                    throw new Exception("Download cancelled");
+                }
                 BookStorageAccess.StorageDownloadResult result = BookStorageAccess.downloadUrlToStorage(
                     context,
                     url,
@@ -412,7 +432,8 @@ public class BookStoragePlugin extends Plugin {
                         progress.put("loaded", loaded);
                         progress.put("total", total);
                         notifyListeners("storageDownloadProgress", progress);
-                    }
+                    },
+                    cancelToken
                 );
                 JSObject ret = new JSObject();
                 ret.put("bytesWritten", result.bytesWritten);
@@ -421,13 +442,24 @@ public class BookStoragePlugin extends Plugin {
                 call.resolve(ret);
             } catch (Exception e) {
                 call.reject(e.getMessage(), e);
+            } finally {
+                if (effectiveJobId != null) {
+                    activeDownloadTokens.remove(effectiveJobId, cancelToken);
+                }
             }
         });
+        if (!submitted && effectiveJobId != null) {
+            activeDownloadTokens.remove(effectiveJobId, cancelToken);
+        }
     }
 
     @PluginMethod
     public void cancelStorageDownload(PluginCall call) {
         String jobId = call.getString("jobId");
+        if (jobId != null && !jobId.isEmpty()) {
+            BookStorageAccess.DownloadCancelToken token = activeDownloadTokens.get(jobId);
+            if (token != null) token.cancel();
+        }
         BookStorageAccess.cancelActiveDownload(jobId);
         call.resolve();
     }

@@ -43,16 +43,20 @@ import {
   mapServerBook,
   isUnreachableServerError,
   isAuthError,
-  saveUserPreferences,
   setShelfOnHomeApi,
   setShelfSharedApi,
 } from '../lib/inpxClient';
 import { applyServerActivitySyncMeta } from '../lib/readerActivitySync';
 import { sameSeriesName } from '../lib/seriesLabel';
 import { setHideRead } from '../lib/hideReadPreference';
-import { ensurePersonalDataOwner, isPersonalDataOwner, rememberAccount } from '../lib/accounts';
+import { ensurePersonalDataOwner, isPersonalDataOwner, personalOwnerFor, rememberAccount } from '../lib/accounts';
 import { setDownloadFormat, setServerDownloadFormats } from '../lib/downloadFormatPreference';
 import { getHomeLayout, setHomeLayout, toggleHomeSection } from '../lib/homeLayout';
+import {
+  getPendingHomeLayoutFor,
+  pushPendingHomeLayout,
+  saveHomeLayoutChange,
+} from '../lib/homeLayoutSync';
 import { APP_SETTING_KEYS, getHomeRecentMode, setAppSettingRaw } from '../lib/appSettings';
 import { dropQueuedToggleReadOps, processSyncQueue } from '../lib/syncQueueProcessor';
 import { toLocalBookId } from '../lib/bookRef';
@@ -175,6 +179,9 @@ export function useInpxServer(
       // Another account's personal data is still on the device («Выйти» → new login): swap before any sync.
       if (!isPersonalDataOwner(config) && await ensurePersonalDataOwner(config)) return;
       void rememberAccount(config).catch(() => undefined);
+      // Push offline Home-layout edits before the profile refresh can apply the server value.
+      await pushPendingHomeLayout(config);
+      if (!isCurrent()) return;
       await processSyncQueue(config);
       if (!isCurrent()) return;
       const shelfGen = ++shelfListGen.current;
@@ -199,14 +206,14 @@ export function useInpxServer(
       setServerDownloadFormats(prof.user?.availableDownloadFormats);
       // «Главная страница» of the account (older servers: keep the local layout).
       if (prof.user?.homeLayout !== undefined) {
-        setHomeLayout(prof.user.homeLayout);
+        // Keep a pending offline edit until its push succeeds.
+        if (!getPendingHomeLayoutFor(config)) setHomeLayout(prof.user.homeLayout);
         // The old local «Новинки: Скрыть» becomes the shared hidden «Новинки» block once.
-        if (getHomeRecentMode() === 'off') {
+        if (!getPendingHomeLayoutFor(config) && getHomeRecentMode() === 'off') {
           const next = toggleHomeSection(getHomeLayout(), 'novinki', false);
-          setHomeLayout(next);
           setAppSettingRaw(APP_SETTING_KEYS.homeRecent, 'on');
           window.dispatchEvent(new Event('inpx-settings'));
-          void saveUserPreferences(config, { homeLayout: next }).catch(() => undefined);
+          void saveHomeLayoutChange(config, next, true);
         }
       }
       setFavoriteAuthorItems(favs.authors);
@@ -298,7 +305,7 @@ export function useInpxServer(
   }, [config, online]);
 
   // URL switches between LAN and external addresses of the same library. Only a new login clears ids.
-  const accountKey = `${config.username}\0${config.deviceToken}`;
+  const accountKey = `${personalOwnerFor(config)}\0${config.deviceToken}`;
   const accountKeyRef = React.useRef(accountKey);
   React.useEffect(() => {
     if (accountKeyRef.current === accountKey) return;

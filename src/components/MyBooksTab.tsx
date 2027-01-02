@@ -659,7 +659,7 @@ export default function MyBooksTab({
           onUpdateReaderBookmark
             ? async (bookId, bmId, title) => {
                 const ok = await onUpdateReaderBookmark(bookId, bmId, title);
-                if (ok === false) return;
+                if (ok === false) return false;
                 setServerBookmarks((prev) =>
                   prev?.map((b) => (b.bookId === bookId && b.id === bmId ? { ...b, label: title } : b)) ?? null,
                 );
@@ -709,7 +709,7 @@ export default function MyBooksTab({
           onUpdateReaderAnnotation
             ? async (bookId, annId, patch) => {
                 const ok = await onUpdateReaderAnnotation(bookId, annId, patch);
-                if (ok === false) return;
+                if (ok === false) return false;
                 setServerAnnotations((prev) =>
                   prev?.map((a) => (a.bookId === bookId && a.id === annId ? { ...a, ...patch } : a)) ?? null,
                 );

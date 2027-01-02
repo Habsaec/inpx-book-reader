@@ -9,6 +9,7 @@ import {
   resolveAuthorPortraitUrl,
   resolveCoverUrl,
 } from '../lib/coverCache';
+import { useEinkDatasetActive } from '../hooks/useEinkDatasetActive';
 
 /**
  * Placeholder letters in the order the name is written on the card: the author key is the INPX form
@@ -135,6 +136,7 @@ export default function AuthorPortrait({
 }: AuthorPortraitProps) {
   const coverId = coverBookId != null && String(coverBookId).trim() ? String(coverBookId) : '';
   const skipPortraitFetch = hasPortrait === false || isPortraitMissCached(authorName);
+  const einkActive = useEinkDatasetActive();
   const [src, setSrc] = React.useState<string | null>(() =>
     skipPortraitFetch ? null : peekPortraitMemory(authorName),
   );
@@ -243,6 +245,7 @@ export default function AuthorPortrait({
     serverConfig.password,
     serverConfig.deviceToken,
     serverConfig.connectionStatus,
+    einkActive,
   ]);
 
   if (src && !portraitFailed) {

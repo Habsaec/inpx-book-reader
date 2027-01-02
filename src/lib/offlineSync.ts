@@ -59,6 +59,14 @@ function localAnnotationsRev(data: OfflineReaderData): string {
     || SYNC_EPOCH;
 }
 
+/** Local collection edits not yet known to be pushed to the server. */
+function localCollectionHasUnpushedChanges(
+  changedAt: string | null | undefined,
+  serverRev: string | null | undefined,
+): boolean {
+  return parseSyncTs(changedAt) > parseSyncTs(serverRev);
+}
+
 async function fetchEnrichedServerPosition(
   config: ServerConfig,
   bookId: string,
@@ -536,7 +544,9 @@ type SyncedCollectionState = Pick<
   | 'deletedAnnotationCfis'
   | 'bookmarksChangedAt'
   | 'annotationsChangedAt'
+  | 'editedBookmarkPositions'
   | 'bookmarksDirty'
+  | 'editedAnnotationCfis'
   | 'annotationsDirty'
 >;
 
@@ -620,7 +630,9 @@ function keepInFlightCollectionEdits(
       : synced.deletedAnnotationCfis,
     bookmarksChangedAt: keepFreshBookmarks ? fresh.bookmarksChangedAt : synced.bookmarksChangedAt,
     annotationsChangedAt: keepFreshAnnotations ? fresh.annotationsChangedAt : synced.annotationsChangedAt,
+    editedBookmarkPositions: !keepFreshBookmarks && pushFailed.bookmarks ? local.editedBookmarkPositions : undefined,
     bookmarksDirty: keepFreshBookmarks || pushFailed.bookmarks,
+    editedAnnotationCfis: !keepFreshAnnotations && pushFailed.annotations ? local.editedAnnotationCfis : undefined,
     annotationsDirty: keepFreshAnnotations || pushFailed.annotations,
   };
 }
@@ -729,14 +741,22 @@ export async function syncOfflineReaderForBook(
   const prevBmCount = local.serverBookmarkCount ?? -1;
   const prevAnnCount = local.serverAnnotationCount ?? -1;
 
-  const serverBookmarksNewer = isServerCollectionNewer(
+  // A known set of edits can merge over the server even when our edit clock is newer.
+  const editedBookmarks = local.bookmarksDirty && local.editedBookmarkPositions?.length
+    && local.bookmarks.length <= (local.serverBookmarkCount ?? -1)
+    ? new Set(local.editedBookmarkPositions) : null;
+  const serverBookmarksNewer = editedBookmarks !== null || isServerCollectionNewer(
     syncMeta.bookmarksRev,
     localBookmarksRev(local),
     syncMeta.bookmarkCount,
     prevBmCount,
     local.bookmarks.length,
   );
-  const serverAnnotationsNewer = isServerCollectionNewer(
+  // A known set of edits can merge over the server even when our edit clock is newer.
+  const editedAnnotations = local.annotationsDirty && local.editedAnnotationCfis?.length
+    && local.annotations.length <= (local.serverAnnotationCount ?? -1)
+    ? new Set(local.editedAnnotationCfis) : null;
+  const serverAnnotationsNewer = editedAnnotations !== null || isServerCollectionNewer(
     syncMeta.annotationsRev,
     localAnnotationsRev(local),
     syncMeta.annotationCount,
@@ -765,8 +785,10 @@ export async function syncOfflineReaderForBook(
     // (including patches for entries that exist on the server), then merge it over the
     // server list so entries only another device has are preserved.
     const localPending = local.bookmarksDirty
-      ? bookmarks
-      : bookmarks.filter((bm) => bm.position && !serverPositions.has(bm.position));
+      ? (editedBookmarks ? bookmarks.filter(item => editedBookmarks.has(item.position)) : bookmarks)
+      : localCollectionHasUnpushedChanges(local.bookmarksChangedAt, local.serverBookmarksRev)
+        ? bookmarks.filter((bm) => bm.position && !serverPositions.has(bm.position))
+        : [];
     const pushed = await pushLocalBookmarks(
       config,
       bookId,
@@ -812,8 +834,10 @@ export async function syncOfflineReaderForBook(
   if (serverAnnotationsNewer) {
     const serverCfis = new Set(serverAnnotations.map((ann) => ann.cfi));
     const localPending = local.annotationsDirty
-      ? annotations
-      : annotations.filter((ann) => ann.cfi && !serverCfis.has(ann.cfi));
+      ? (editedAnnotations ? annotations.filter(item => editedAnnotations.has(item.cfi)) : annotations)
+      : localCollectionHasUnpushedChanges(local.annotationsChangedAt, local.serverAnnotationsRev)
+        ? annotations.filter((ann) => ann.cfi && !serverCfis.has(ann.cfi))
+        : [];
     const pushed = await pushLocalAnnotations(
       config,
       bookId,

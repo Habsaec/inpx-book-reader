@@ -31,6 +31,7 @@ export function useServerConnection() {
   const connectionVerifyIdRef = React.useRef(0);
   const urlSwitchGenRef = React.useRef(0);
   const reconnectAttemptRef = React.useRef(0);
+  const draftBackup = React.useRef<ServerConfig | null>(null);
   const serverConfigRef = React.useRef(serverConfig);
   serverConfigRef.current = serverConfig;
   /** URLs known to belong to the configured server (primary/local/alternate). */
@@ -68,6 +69,12 @@ export function useServerConnection() {
   }, []);
 
   const markServerDisconnected = React.useCallback(() => {
+    if (draftBackup.current && serverConfigRef.current.connectionStatus === 'testing') {
+      setServerConfig(draftBackup.current);
+      draftBackup.current = null;
+      explicitServerSwitchRef.current = false;
+      return;
+    }
     setServerConfig((prev) =>
       prev.connectionStatus === 'connected' || prev.connectionStatus === 'testing'
         ? { ...prev, connectionStatus: 'disconnected' }
@@ -102,9 +109,11 @@ export function useServerConnection() {
 
   const markAuthExpired = React.useCallback(() => {
     setConnectionError(t('common.theDeviceSessionHasExpired'));
+    reconnectAttemptRef.current = 0;
     const next: ServerConfig = {
       ...serverConfigRef.current,
       connectionStatus: 'disconnected',
+      password: '',
       deviceToken: '',
       deviceTokenId: '',
     };
@@ -134,7 +143,7 @@ export function useServerConnection() {
   }, []);
 
   React.useEffect(() => {
-    if (!serverConfigReady) return;
+    if (!serverConfigReady || (draftBackup.current && serverConfig.connectionStatus === 'testing')) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
       void persistServerConfig(serverConfig).catch(() => {
@@ -188,8 +197,32 @@ export function useServerConnection() {
         }
         const result = await testConnection(working);
         if (connectionVerifyIdRef.current !== verifyId) return;
+        if (!result.ok && draftBackup.current && working.deviceToken !== draftBackup.current.deviceToken) {
+          setServerConfig(draftBackup.current);
+          draftBackup.current = null;
+          explicitServerSwitchRef.current = false;
+          setConnectionError(result.error || t('common.couldNotConnect'));
+          return;
+        }
+        draftBackup.current = null;
         if (result.authExpired) {
           markAuthExpired();
+          return;
+        }
+        if (result.authFailed) {
+          reconnectAttemptRef.current = 0;
+          setConnectionError(result.error || t('common.couldNotConnect'));
+          const rejected: ServerConfig = {
+            ...serverConfigRef.current,
+            connectionStatus: 'disconnected',
+            password: '',
+            deviceToken: '',
+            deviceTokenId: '',
+          };
+          setServerConfig(rejected);
+          void persistServerConfig(rejected).catch(() => {
+            setConnectionError(t('serverConnection.couldNotSaveTheCredentials'));
+          });
           return;
         }
         setConnectionError(result.ok ? null : result.error || t('common.couldNotConnect'));
@@ -299,6 +332,7 @@ export function useServerConnection() {
       && Array.isArray(updatedFields.alternateUrls) && updatedFields.alternateUrls.length === 0
       && updatedFields.autoSwitch === false;
     if (signingOut) {
+      draftBackup.current = null;
       known.clear();
       primaryServerUrlRef.current = '';
       explicitServerSwitchRef.current = false;
@@ -309,6 +343,14 @@ export function useServerConnection() {
     const canEditKnown = !activeUrl || isKnownServerTarget(activeUrl);
     const oldLocal = normalizeBaseUrl(previous.localUrl || '');
     const oldAlternates = (previous.alternateUrls || []).map((url) => normalizeBaseUrl(url || '')).filter(Boolean);
+    const nextUrl = updatedFields.url !== undefined ? normalizeBaseUrl(updatedFields.url) : activeUrl;
+    const nextUsername = updatedFields.username !== undefined
+      ? String(updatedFields.username || '').trim().toLowerCase()
+      : String(previous.username || '').trim().toLowerCase();
+    const identityChanged = (updatedFields.url !== undefined && nextUrl !== activeUrl)
+      || (updatedFields.username !== undefined
+        && nextUsername !== String(previous.username || '').trim().toLowerCase());
+    const passwordProvided = updatedFields.password !== undefined && updatedFields.password !== '';
     if (canEditKnown && updatedFields.localUrl !== undefined) {
       const local = normalizeBaseUrl(updatedFields.localUrl || '');
       if (oldLocal && oldLocal !== local && oldLocal !== activeUrl && oldLocal !== primaryServerUrlRef.current && !oldAlternates.includes(oldLocal)) known.delete(oldLocal);
@@ -322,20 +364,29 @@ export function useServerConnection() {
       for (const alternate of nextAlternates) known.add(alternate);
     }
     if (updatedFields.url !== undefined) {
-      const nextUrl = normalizeBaseUrl(updatedFields.url);
       explicitServerSwitchRef.current = Boolean(nextUrl) && known.size > 0 && !isKnownServerTarget(nextUrl);
     } else if (canEditKnown && (updatedFields.localUrl !== undefined || updatedFields.alternateUrls !== undefined)) {
       explicitServerSwitchRef.current = false;
     }
     setServerConfig((prev) => {
       const next = { ...prev, ...updatedFields };
+      // Draft forms open with an empty password: an unchanged identity keeps the working token /
+      // saved password instead of clearing a valid session just by pressing Connect.
+      if (!signingOut && !identityChanged && updatedFields.password === '') {
+        next.password = previous.password || '';
+        next.deviceToken = previous.deviceToken || '';
+        next.deviceTokenId = previous.deviceTokenId || '';
+      }
+      if (identityChanged && updatedFields.password === undefined) next.password = '';
+      if (identityChanged || passwordProvided) {
+        next.deviceToken = '';
+        next.deviceTokenId = '';
+      }
       if (
         updatedFields.url !== undefined ||
         updatedFields.username !== undefined ||
         updatedFields.password !== undefined
       ) {
-        next.deviceToken = '';
-        next.deviceTokenId = '';
         next.connectionStatus = 'disconnected';
         setConnectionError(null);
       }
@@ -354,7 +405,10 @@ export function useServerConnection() {
       setConnectionError(t('serverConnection.enterTheServerAddress'));
       return;
     }
-    if (draft) handleServerConfigChange(draft);
+    if (draft) {
+      if (serverConfigRef.current.deviceToken) draftBackup.current = serverConfigRef.current;
+      handleServerConfigChange(draft);
+    }
     setConnectionError(null);
     // A test of an address that belongs to another server must probe that address directly
     // (not the old LAN/alternate candidates); clear the old setup only after it succeeds.

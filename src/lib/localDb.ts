@@ -57,6 +57,10 @@ export function freezeLocalWrites(): void {
   writesFrozen = true;
 }
 
+export function unfreezeLocalWrites(): void {
+  writesFrozen = false;
+}
+
 async function execSql(sql: string, values: unknown[] = []): Promise<void> {
   if (writesFrozen) return;
   if (sqliteConn) {
@@ -870,15 +874,17 @@ export async function persistLibrarySnapshot(data: {
     persistedLibrary = null;
     // local:* пишется отдельно (папка/ZIP) и может не успеть попасть в React-снимок.
     const isLocalOnly = (id: string) => String(id).startsWith('local:');
+    // Imported copies enter through React. Only folder/ZIP rows are written independently.
+    const keepFolderBook = (id: string) => isLocalOnly(id) && !id.startsWith('local:import:');
     const next: PersistedLibrary = {
-      books: await syncLibraryTable(prev.books, data.books, (b) => b.id, upsertBook, deleteBook, isLocalOnly),
+      books: await syncLibraryTable(prev.books, data.books, (b) => b.id, upsertBook, deleteBook, keepFolderBook),
       progress: await syncLibraryTable(prev.progress, data.progress, (p) => p.bookId, upsertProgress, deleteProgress, isLocalOnly),
       bookmarks: await syncLibraryTable(prev.bookmarks, data.bookmarks, (bm) => bm.id, upsertBookmark, deleteBookmark),
       highlights: await syncLibraryTable(prev.highlights, data.highlights, (h) => h.id, upsertHighlight, deleteHighlight),
       shelves: await syncLibraryTable(prev.shelves, data.shelves, (sh) => sh.id, upsertShelf, deleteShelf),
     };
     // Rows kept although missing from the snapshot (local:*) stay known.
-    for (const [id, json] of prev.books) if (!next.books.has(id) && isLocalOnly(id)) next.books.set(id, json);
+    for (const [id, json] of prev.books) if (!next.books.has(id) && keepFolderBook(id)) next.books.set(id, json);
     for (const [id, json] of prev.progress) if (!next.progress.has(id) && isLocalOnly(id)) next.progress.set(id, json);
     if (!writesFrozen) persistedLibrary = next;
   };

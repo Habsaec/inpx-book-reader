@@ -25,14 +25,14 @@ export default function LocalBookFilter({
         placeholder={placeholder}
         aria-label={placeholder}
         autoComplete="off"
-        className={`w-full min-h-11 pl-10 pr-11 ${textStyles.body} ${radii.md} ${theme.inputFocus} ${theme.input}`}
+        className={`w-full min-h-12 pl-10 pr-12 ${textStyles.body} ${radii.md} ${theme.inputFocus} ${theme.input}`}
       />
       {value ? (
         <button
           type="button"
           aria-label={t('common.clear')}
           onClick={() => onChange('')}
-          className={`absolute right-0 top-0 h-full w-11 inline-flex items-center justify-center ${theme.textMuted} ${theme.focusRing}`}
+          className={`absolute right-0 top-0 h-full w-12 inline-flex items-center justify-center ${theme.textMuted} ${theme.focusRing}`}
         >
           <X className="w-4 h-4" aria-hidden />
         </button>

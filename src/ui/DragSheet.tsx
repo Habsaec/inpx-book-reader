@@ -8,6 +8,7 @@ import { releaseVelocity, rubberband, sheetTarget } from '../lib/sheetPhysics';
 import { SheetGestureContext } from './sheetGesture';
 import { sheetPanelStyle } from './SheetChrome';
 import { createOpeningClickGuard } from './openingClickGuard';
+import { useModalFocus } from './useModalFocus';
 
 type DragSheetProps = {
   open: boolean;
@@ -64,6 +65,7 @@ export default function DragSheet({
   onCloseRef.current = onClose;
 
   const panelRef = React.useRef<HTMLDivElement>(null);
+  const portalRef = React.useRef<HTMLDivElement>(null);
   const y = useMotionValue(0);
   const closedRef = React.useRef(Math.round(window.innerHeight * 0.45));
   const animRef = React.useRef<AnimationPlaybackControls | null>(null);
@@ -153,6 +155,9 @@ export default function DragSheet({
   }, [open, mounted, y]);
 
   useOverlayBackHandler(open && mounted, () => requestClose(0));
+  useModalFocus(open && mounted, portalRef, panelRef, {
+    onEscape: () => requestClose(0),
+  });
 
   React.useEffect(() => {
     if (!open || !swallowOpeningPointer) {
@@ -315,7 +320,7 @@ export default function DragSheet({
   };
 
   return createPortal(
-    <div className={`fixed inset-0 ${zClass} overscroll-contain`}>
+    <div ref={portalRef} className={`fixed inset-0 ${zClass} overscroll-contain`}>
       <motion.div
         className="absolute inset-0 bg-black"
         style={{ opacity: calm ? 0.5 : scrimOpacity }}
@@ -327,6 +332,7 @@ export default function DragSheet({
         aria-modal="true"
         aria-labelledby={labelledBy}
         aria-describedby={describedBy}
+        tabIndex={-1}
         className={`absolute inset-x-0 bottom-0 mx-auto ${className} min-[600px]:bottom-6 min-[600px]:max-w-[28rem] min-[600px]:rounded-[var(--app-radius-lg)] min-[600px]:border`}
         style={{ transform: calm ? 'translateY(0px)' : panelTransform, ...sheetPanelStyle() }}
         onPointerDown={onContentPointerDown}

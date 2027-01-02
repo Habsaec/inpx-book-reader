@@ -34,6 +34,7 @@ const PORTRAIT_FETCH_CONCURRENCY = 3;
 const MAX_PORTRAIT_MISS_ENTRIES = 3000;
 const MAX_APP_CACHE_EXISTS_ENTRIES = 400;
 const memoryCache = new Map<string, string>();
+const pendingBlobRevokes = new Set<string>();
 const inflight = new Map<string, Promise<string | null>>();
 const coverTombstones = new Set<string>();
 const portraitMissCache = new Set<string>();
@@ -96,9 +97,32 @@ function evictMemoryIfNeeded(): void {
   while (memoryCache.size > MAX_MEMORY_ENTRIES) {
     const oldest = memoryCache.keys().next().value;
     if (oldest === undefined) break;
-    // Do not revoke blob: URLs here — mounted <img> may still use them.
-    // remember() still revokes when replacing the same key.
+    const url = memoryCache.get(oldest);
     memoryCache.delete(oldest);
+    if (url) releaseBlobUrl(url);
+  }
+}
+
+function blobUrlMounted(url: string): boolean {
+  if (typeof document === 'undefined') return false;
+  for (const img of Array.from(document.images)) {
+    if (img.isConnected && img.src === url) return true;
+  }
+  return false;
+}
+
+/** Revoke an evicted/replaced blob URL unless a mounted <img> still displays it. */
+function releaseBlobUrl(url: string): void {
+  if (!url.startsWith('blob:')) return;
+  pendingBlobRevokes.add(url);
+  for (const pending of [...pendingBlobRevokes]) {
+    if (blobUrlMounted(pending)) continue;
+    pendingBlobRevokes.delete(pending);
+    try {
+      URL.revokeObjectURL(pending);
+    } catch {
+      /* ignore */
+    }
   }
 }
 
@@ -108,7 +132,7 @@ function remember(key: string, url: string): string {
     return '';
   }
   const prev = memoryCache.get(key);
-  if (prev && prev !== url && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+  if (prev && prev !== url) releaseBlobUrl(prev);
   // Delete + set moves key to the end of Map iteration order in O(1).
   memoryCache.delete(key);
   memoryCache.set(key, url);
@@ -338,6 +362,22 @@ async function touchIdbLru(entryKey: string): Promise<void> {
   return idbLruChain;
 }
 
+async function forgetIdbLruEntries(entryKeys: string[]): Promise<void> {
+  const drop = new Set(entryKeys);
+  const run = async () => {
+    try {
+      const raw = (await idbGet(IDB_LRU)) as string[] | null;
+      if (!Array.isArray(raw)) return;
+      const next = raw.filter((k) => !drop.has(k));
+      if (next.length !== raw.length) await idbSet(IDB_LRU, next);
+    } catch {
+      /* LRU best-effort */
+    }
+  };
+  idbLruChain = idbLruChain.catch(() => {}).then(run);
+  return idbLruChain;
+}
+
 async function persistBlob(entryKey: string, appPath: string, blob: Blob): Promise<void> {
   const b64 = bufferToBase64(await blob.arrayBuffer());
   if (isNativeApp()) {
@@ -392,7 +432,9 @@ async function loadPersistedBlob(entryKey: string, appPath: string): Promise<Blo
         void touchIdbLru(entryKey);
         // Promote browser-cached blob into app files when available.
         if (isNativeApp()) {
-          void BookStorage.writeAppCacheFile({ path: appPath, data: b64 }).catch(() => {});
+          void BookStorage.writeAppCacheFile({ path: appPath, data: b64 })
+            .then(() => rememberAppCacheExists(appPath, true))
+            .catch(() => {});
         }
         return blob;
       }
@@ -417,6 +459,7 @@ async function deletePersisted(entryKey: string, appPath: string): Promise<void>
   } catch {
     /* ignore */
   }
+  await forgetIdbLruEntries([entryKey]);
 }
 
 function urlFromBlob(memKey: string, blob: Blob): string | null {
@@ -429,12 +472,12 @@ function urlFromFile(memKey: string, fileUrl: string): string | null {
   return url || null;
 }
 
-/** Thumb pixels under the full-cover key, so replacing the thumb cannot revoke this URL. */
+/** Fallback thumbnails never occupy the full-size cache entry. */
 async function fallbackFullCoverToThumb(
   bookId: string,
-  memKey: string,
   config: ServerConfig | null | undefined,
 ): Promise<string | null> {
+  const memKey = coverMemKey(bookId, 'thumb');
   let thumb = await loadPersistedBlob(coverIdbKey(bookId, 'thumb'), appCoverPath(bookId, 'thumb'));
   if (!thumb && config?.url && config.connectionStatus === 'connected') {
     await resolveCoverUrl({ bookId, variant: 'thumb', config });
@@ -512,14 +555,14 @@ export async function resolveCoverUrl(options: {
       if (thumbUrl) {
         const config = options.config;
         const online = Boolean(config?.url && config.connectionStatus === 'connected');
-        if (!online) return urlFromFile(memKey, thumbUrl);
+        if (!online) return urlFromFile(coverMemKey(bookId, 'thumb'), thumbUrl);
       }
       const thumb = await loadPersistedBlob(coverIdbKey(bookId, 'thumb'), appCoverPath(bookId, 'thumb'));
       if (thumb) {
         // Show thumb immediately; still try network for full below if online.
         const config = options.config;
         const online = Boolean(config?.url && config.connectionStatus === 'connected');
-        if (!online) return urlFromBlob(memKey, thumb);
+        if (!online) return urlFromBlob(coverMemKey(bookId, 'thumb'), thumb);
       }
     }
 
@@ -529,6 +572,14 @@ export async function resolveCoverUrl(options: {
       if (variant === 'full') {
         const thumb = await loadPersistedBlob(coverIdbKey(bookId, 'thumb'), appCoverPath(bookId, 'thumb'));
         if (thumb) return urlFromBlob(memKey, thumb);
+      }
+      // Local covers may have been extracted before E-Ink switched to the HD thumb tag.
+      if (variant === 'thumb' && coverKeyTag(variant) === 'thumbhd') {
+        const sdPath = appCoverPath(bookId, 'thumb-sd');
+        const sdUrl = await loadPersistedDisplayUrl(sdPath);
+        if (sdUrl) return urlFromFile(memKey, sdUrl);
+        const sd = await loadPersistedBlob(coverIdbKey(bookId, 'thumb-sd'), sdPath);
+        if (sd) return urlFromBlob(memKey, sd);
       }
       return null;
     }
@@ -544,7 +595,7 @@ export async function resolveCoverUrl(options: {
     }
 
     if (isCoverMissFresh(memKey)) {
-      if (variant === 'full') return fallbackFullCoverToThumb(bookId, memKey, config);
+      if (variant === 'full') return fallbackFullCoverToThumb(bookId, config);
       return null;
     }
 
@@ -561,12 +612,12 @@ export async function resolveCoverUrl(options: {
           const fileUrl = await appCacheDisplayUrl(appPath);
           if (fileUrl) return urlFromFile(memKey, fileUrl);
         }
-        if (variant === 'full') return fallbackFullCoverToThumb(bookId, memKey, config);
+        if (variant === 'full') return fallbackFullCoverToThumb(bookId, config);
         return null;
       }
       const blob = await withCoverFetchSlot(() => fetchCoverBlob(config!, bookId, variant));
       if (!blob || blob.size < 32) {
-        if (variant === 'full') return fallbackFullCoverToThumb(bookId, memKey, config);
+        if (variant === 'full') return fallbackFullCoverToThumb(bookId, config);
         return null;
       }
       await persistBlob(idbKey, appPath, blob);
@@ -574,7 +625,7 @@ export async function resolveCoverUrl(options: {
     } catch (e) {
       if (isAuthError(e)) throw e;
       console.warn('[coverCache] fetch cover failed', bookId, e);
-      if (variant === 'full') return fallbackFullCoverToThumb(bookId, memKey, config);
+      if (variant === 'full') return fallbackFullCoverToThumb(bookId, config);
       return null;
     }
   })().finally(() => {

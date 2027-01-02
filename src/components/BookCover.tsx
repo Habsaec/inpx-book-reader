@@ -7,6 +7,7 @@ import { peekCoverMemory, resolveCoverUrl } from '../lib/coverCache';
 import bookFallbackPng from '../assets/book-fallback.png';
 import bookFallbackLightPng from '../assets/book-fallback-light.png';
 import { useCustomCoverFallbackUrl } from '../lib/coverFallbackStyle';
+import { useEinkDatasetActive } from '../hooks/useEinkDatasetActive';
 
 function fillsParent(className: string): boolean {
   return (
@@ -151,6 +152,7 @@ function BookCover({
   height,
   placeholder,
 }: BookCoverProps) {
+  const einkActive = useEinkDatasetActive();
   const [src, setSrc] = React.useState<string | null>(() => peekCoverMemory(bookId, variant));
   const [failed, setFailed] = React.useState(false);
 
@@ -207,6 +209,7 @@ function BookCover({
     serverConfig?.password,
     serverConfig?.deviceToken,
     serverConfig?.connectionStatus,
+    einkActive,
   ]);
 
   if (src && !failed) {

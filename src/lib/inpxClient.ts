@@ -224,6 +224,8 @@ export interface ConnectionTestResult {
   ok: boolean;
   error?: string;
   authExpired?: boolean;
+  /** Wrong login/password: automatic reconnects must stop until the user edits credentials. */
+  authFailed?: boolean;
 }
 
 /** Сеть недоступна или сервер не отвечает (не путать с 401/404). */
@@ -420,7 +422,7 @@ export async function testConnection(config: ServerConfig): Promise<ConnectionTe
           error: t('common.theDeviceSessionHasExpired'),
         };
       }
-      return { ok: false, error: t('inpxClient.wrongLoginOrPassword') };
+      return { ok: false, authFailed: true, error: t('inpxClient.wrongLoginOrPassword') };
     }
     if (!profileRes.ok) {
       const hint = profileRes.status === 404

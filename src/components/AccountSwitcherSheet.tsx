@@ -16,6 +16,7 @@ import {
   switchToAccount,
   type SavedAccount,
 } from '../lib/accounts';
+import { normalizeBaseUrl } from '../lib/inpxClient';
 import { serverHostLabel } from '../lib/serverUrl';
 import type { ServerConfig } from '../types';
 import { t } from '../i18n';
@@ -49,9 +50,22 @@ export default function AccountSwitcherSheet({ open, onClose, serverConfig, onAd
 
   const currentKey = accountKeyFor(serverConfig);
   const currentOwner = personalOwnerFor(serverConfig);
-  const isCurrent = (account: SavedAccount) =>
-    account.key === currentKey
-    || (account.username.trim().toLowerCase() === currentOwner && serverConfig.connectionStatus !== 'disconnected');
+  const currentUrls = new Set(
+    [serverConfig.url, serverConfig.localUrl, ...(serverConfig.alternateUrls || [])]
+      .map((url) => normalizeBaseUrl(url || ''))
+      .filter(Boolean),
+  );
+  const isCurrent = (account: SavedAccount) => {
+    if (account.key === currentKey || account.key === currentOwner) return true;
+    if (serverConfig.connectionStatus === 'disconnected') return false;
+    if (account.username.trim().toLowerCase() !== String(serverConfig.username || '').trim().toLowerCase()) {
+      return false;
+    }
+    // Same username on another server is another account: only matching server addresses count.
+    return [account.url, account.localUrl, ...(account.alternateUrls || [])]
+      .map((url) => normalizeBaseUrl(url || ''))
+      .some((url) => url && currentUrls.has(url));
+  };
 
   const handleSwitch = async (account: SavedAccount) => {
     if (switchingKey || isCurrent(account)) return;

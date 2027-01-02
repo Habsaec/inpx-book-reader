@@ -16,7 +16,6 @@ import {
   downloadBookToStorageNative,
   type NativeBookDownloadResult,
 } from './nativeDownload';
-import { bookStorageRelativePath, removeBookFromDirectory } from './bookStorage';
 import { downloadFormatFallback, resolveBookDownloadFormat } from './downloadFormatPreference';
 import { t } from '../i18n';
 
@@ -135,17 +134,15 @@ class DownloadQueueManager {
     this.hydratePromise = this.doHydrate().finally(() => {
       this.hydrated = true;
       this.hydratePromise = null;
+      if (this.persistAfterHydrate) {
+        this.persistAfterHydrate = false;
+        this.persistNow();
+      }
     });
     return this.hydratePromise;
   }
 
   private async doHydrate(): Promise<void> {
-    // Live downloads already own memory state — never clobber them from IDB.
-    if (this.abortControllers.size > 0 || this.activeCount > 0) {
-      this.notify();
-      this.pumpQueue();
-      return;
-    }
     try {
       const saved = await get(QUEUE_STORAGE_KEY) as unknown;
       const persisted = readPersistedDownloadQueue(saved, this.serverKey);
@@ -153,17 +150,11 @@ class DownloadQueueManager {
       /* Old arrays have no server identity; running them under whatever account is active now
          could download another library's ids. Compare before touching the jobs. */
       if (persisted && savedJobs.length) {
-        // Race: a download may have started while IDB was loading.
-        if (this.abortControllers.size > 0 || this.activeCount > 0) {
-          this.notify();
-          this.pumpQueue();
-          return;
-        }
         this.jobsServerKey = persisted.serverKey;
         const incoming = savedJobs
           .map((j) =>
-            j.status === 'downloading' || j.status === 'saving'
-              ? { ...j, status: 'queued' as const, progress: 0, startedAt: null }
+            j.status === 'downloading' || j.status === 'saving' || (j.status === 'error' && j.error === DOWNLOAD_OFFLINE_MSG)
+              ? { ...j, status: 'queued' as const, progress: 0, error: null, finishedAt: null, startedAt: null }
               : j,
           )
           .filter((j) => {
@@ -211,9 +202,21 @@ class DownloadQueueManager {
     this.progressListeners.forEach((fn) => fn());
   }
 
+  private persistAfterHydrate = false;
+
   private persistNow(): void {
+    if (!this.hydrated) {
+      this.persistAfterHydrate = true;
+      void this.hydrate();
+      return;
+    }
     const tag = this.jobsServerKey || this.serverKey;
-    const jobs = this.jobs.filter(job => !job.silent);
+    const jobs = this.jobs.filter(job => !job.silent).map(job =>
+      // Persist a resumable state independent of locale and finished-history expiry.
+      job.status === 'error' && job.error === DOWNLOAD_OFFLINE_MSG
+        ? { ...job, status: 'queued' as const, error: null, finishedAt: null, progress: 0 }
+        : job,
+    );
     void set(QUEUE_STORAGE_KEY, { serverKey: tag, jobs } satisfies PersistedDownloadQueue).catch(() => {});
   }
 
@@ -313,15 +316,17 @@ class DownloadQueueManager {
 
   private resumeDownloadsAfterReconnect(): void {
     this.offlinePaused = false;
+    let resumed = false;
     for (const job of this.jobs) {
       if (job.status === 'error' && job.error === DOWNLOAD_OFFLINE_MSG) {
         job.status = 'queued';
         job.error = null;
         job.progress = 0;
         job.finishedAt = null;
+        resumed = true;
       }
     }
-    this.persist();
+    if (resumed) this.persist();
   }
 
   getJobs(): DownloadJob[] {
@@ -523,7 +528,6 @@ class DownloadQueueManager {
 
     // Нативная загрузка стримит сразу в финальный путь — при сбое/отмене
     // частичный файл нужно удалить, иначе он останется мусором на диске.
-    let nativeTargetPath: string | null = null;
 
     try {
       if (this.cancelledIds.has(next.id) || controller.signal.aborted) throw new Error(t('downloadQueue.cancelled'));
@@ -545,7 +549,6 @@ class DownloadQueueManager {
       let nativeResult: NativeBookDownloadResult | undefined;
 
       if (isNativeApp()) {
-        nativeTargetPath = bookStorageRelativePath(enriched);
         nativeResult = await this.fetchNative(next, controller, storageDirectory, enriched, format);
         await assertDownloadedBookReadableNative(storageDirectory, enriched, nativeResult.relativePath);
       } else {
@@ -613,10 +616,6 @@ class DownloadQueueManager {
         }
       }
     } catch (err) {
-      if (nativeTargetPath) {
-        // Сбой/отмена нативной загрузки — подчистить частичный файл.
-        await removeBookFromDirectory(storageDirectory, nativeTargetPath).catch(() => {});
-      }
       const offlineAbort = controller.signal.aborted
         && (this.offlinePaused || this.offlineAbortedIds.has(next.id));
       if (this.cancelledIds.has(next.id)) {

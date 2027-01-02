@@ -1,6 +1,6 @@
 # Reader Sync, Prefetch & Native Cache Notes
 
-Android builds run scripts/build-reader-webview.mjs after Vite. Public reader modules bypass Vite, so esbuild lowers their syntax in dist only for WebView 83. Source assets and sync checksums remain shared with the server. reader-polyfills.js supplies replaceChildren for elements and shadow roots. PDF.js still needs a modern WebView.
+Android builds run scripts/build-reader-webview.mjs after Vite. Public reader modules bypass Vite, so esbuild lowers their syntax in dist only for WebView 83. Source assets and sync checksums remain shared with the server. reader-polyfills.js supplies replaceChildren for elements and shadow roots. Foliate TTS uses a punctuation-based sentence fallback when Intl.Segmenter is absent (WebView 83). PDF.js still needs a modern WebView.
 
 Cross-device reader regression coverage lives in e2e/cross-device-sync.mjs. The test selects the emulator by ADB serial and connects with Playwright Android WebView support. The iframe GET payload retains EPUB CFIs even above 1% progress when no FB2 href is present. EPUB restore skips the one-page correction and fraction retry if the visible range already contains the saved quote in the same section. When the parent supplies newer bookmarks after the iframe loads, bootstrap.js refreshes the open bookmark panel from the merged local store.
 Saving a position does not advance the revision of an empty bookmark or annotation collection. On the next book sync, matching revisions with missing local entries are repaired from the server.
@@ -82,3 +82,7 @@ Short touch gestures suppress the synthetic click in Android WebView. Hit-test t
 Explicit jumps from notes, bookmarks, search, contents, page/percentage entry and the progress slider commit the landing position even one page backwards within a chapter. Boot restoration and external annotation previews do not opt into this bypass of the drift guard.
 
 После поворота экрана при включённом слежении за TTS читалка возвращается к произносимому фрагменту после пересчёта страниц, включая паузу. В альбомном режиме телефона панель занимает две строки при ширине от 640 и высоте до 500 CSS-пикселей. Поиск по книге различает главы внутри одной секции FB2.
+
+## Локальные правки коллекций
+
+Изменение названия закладки, текста или цвета заметки помечает коллекцию для отправки даже при прежнем количестве элементов. Для правок в синхронизированном наборе сохраняем изменённые позиции и CFI, чтобы при объединении не вернуть другие удалённые на сервере записи. После временного отказа DELETE повторяем отправку, даже если локальный список пуст. Снимок позиции из читалки без признаков правок не сбрасывает их.

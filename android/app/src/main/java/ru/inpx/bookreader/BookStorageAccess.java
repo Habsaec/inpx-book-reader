@@ -378,6 +378,8 @@ public final class BookStorageAccess {
             deleteSafFile(context, storageUri, path);
         } catch (SecurityException se) {
             throw permissionRevokedError();
+        } catch (java.io.IOException rejected) {
+            throw rejected;
         } catch (Exception safErr) {
             // Only MediaStore-delete when this tree maps under Download/* — never nuke default library.
             String fallbackFolder = downloadsFolderFromSafUri(storageUri);
@@ -452,17 +454,50 @@ public final class BookStorageAccess {
         return null;
     }
 
+    /**
+     * Tree root relative to Download: "" for Download itself, or "Folder/..." for a subtree.
+     * null when the tree is not under Download at all.
+     */
+    private static String downloadsTreeSubpath(String treeUri) {
+        if (treeUri == null || !treeUri.startsWith("content://")) return null;
+        try {
+            String docId = Uri.decode(DocumentsContract.getTreeDocumentId(Uri.parse(treeUri)));
+            if (docId.startsWith("primary:")) {
+                docId = docId.substring("primary:".length());
+            }
+            while (docId.endsWith("/")) {
+                docId = docId.substring(0, docId.length() - 1);
+            }
+            String downloads = Environment.DIRECTORY_DOWNLOADS;
+            if (docId.equalsIgnoreCase(downloads)) return "";
+            String prefix = downloads + "/";
+            if (docId.length() > prefix.length()
+                    && docId.regionMatches(true, 0, prefix, 0, prefix.length())) {
+                return docId.substring(prefix.length());
+            }
+        } catch (Exception ignored) {
+            /* not a tree URI */
+        }
+        return null;
+    }
+
     /** Persisted SAF tree that covers Download/&lt;baseFolder&gt; — survives reinstall ownership loss. */
     static String findPersistedDownloadsTree(Context context, String baseFolder) {
         if (context == null || baseFolder == null || baseFolder.isEmpty()) return null;
+        String folder = baseFolder;
+        while (folder.startsWith("/")) folder = folder.substring(1);
+        while (folder.endsWith("/")) folder = folder.substring(0, folder.length() - 1);
+        if (folder.isEmpty()) return null;
         for (android.content.UriPermission perm : context.getContentResolver().getPersistedUriPermissions()) {
-            if (!perm.isReadPermission()) continue;
+            // A read-only grant cannot be used for downloads; writing would fail.
+            if (!perm.isReadPermission() || !perm.isWritePermission()) continue;
             Uri uri = perm.getUri();
             if (uri == null) continue;
             String tree = uri.toString();
-            String folder = downloadsFolderFromSafUri(tree);
-            if (folder == null) continue;
-            if (folder.equals(baseFolder) || folder.startsWith(baseFolder + "/")) {
+            String root = downloadsTreeSubpath(tree);
+            if (root == null) continue;
+            // Only the Download root, the exact folder, or an ancestor covers it — never a child.
+            if (root.isEmpty() || root.equals(folder) || folder.startsWith(root + "/")) {
                 return tree;
             }
         }
@@ -478,23 +513,13 @@ public final class BookStorageAccess {
         String baseFolder,
         String relativePath
     ) {
-        try {
-            Uri uri = Uri.parse(treeUri);
-            String treeId = Uri.decode(DocumentsContract.getTreeDocumentId(uri));
-            if (treeId.startsWith("primary:")) {
-                treeId = treeId.substring("primary:".length());
-            }
-            while (treeId.endsWith("/")) {
-                treeId = treeId.substring(0, treeId.length() - 1);
-            }
-            if (
-                treeId.equals(Environment.DIRECTORY_DOWNLOADS)
-                || treeId.equalsIgnoreCase("Download")
-            ) {
-                return baseFolder + "/" + relativePath;
-            }
-        } catch (Exception ignored) {
-            /* use relative path as-is */
+        String root = downloadsTreeSubpath(treeUri);
+        if (root == null) return relativePath;
+        if (root.isEmpty()) {
+            return baseFolder + "/" + relativePath;
+        }
+        if (baseFolder.startsWith(root + "/")) {
+            return baseFolder.substring(root.length() + 1) + "/" + relativePath;
         }
         return relativePath;
     }
@@ -649,10 +674,23 @@ public final class BookStorageAccess {
         int slash = n.lastIndexOf('/');
         String name = (slash >= 0 ? n.substring(slash + 1) : n).toLowerCase(Locale.US);
         if (name.endsWith(".json")) return "application/json";
+        if (name.endsWith(".fb2.zip")) return "application/x-fictionbook+xml";
         if (name.endsWith(".epub")) return "application/epub+zip";
         if (name.endsWith(".fb2") || name.endsWith(".fbz")) return "application/x-fictionbook+xml";
+        if (name.endsWith(".mobi")) return "application/x-mobipocket-ebook";
+        if (name.endsWith(".azw") || name.endsWith(".azw3") || name.endsWith(".kf8")) {
+            return "application/vnd.amazon.ebook";
+        }
+        if (name.endsWith(".cbz")) return "application/vnd.comicbook+zip";
+        if (name.endsWith(".cbr")) return "application/vnd.comicbook-rar";
+        if (name.endsWith(".djvu") || name.endsWith(".djv")) return "image/vnd.djvu";
+        if (name.endsWith(".rtf")) return "application/rtf";
+        if (name.endsWith(".docx")) {
+            return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+        }
         if (name.endsWith(".txt")) return "text/plain";
         if (name.endsWith(".pdf")) return "application/pdf";
+        if (name.endsWith(".zip")) return "application/zip";
         if (name.endsWith(".jpg") || name.endsWith(".jpeg")) return "image/jpeg";
         if (name.endsWith(".png")) return "image/png";
         if (name.endsWith(".webp")) return "image/webp";
@@ -998,7 +1036,10 @@ public final class BookStorageAccess {
         Uri uri = findDownloadsUri(context, baseFolder, relativePath);
         if (uri == null && hasDownloadAlias(context, baseFolder, relativePath)) return;
         if (uri != null && !"file".equals(uri.getScheme())) {
-            context.getContentResolver().delete(uri, null, null);
+            int deleted = context.getContentResolver().delete(uri, null, null);
+            if (deleted <= 0) {
+                throw new Exception("Could not delete file");
+            }
             DOWNLOADS_URI_CACHE.remove(downloadsCacheKey(baseFolder, relativePath));
             String key = downloadsRelativeDir(baseFolder, relativePath) + fileNameFromPath(relativePath);
             android.content.SharedPreferences prefs = context.getSharedPreferences(DOWNLOAD_ALIASES, Context.MODE_PRIVATE);
@@ -1008,21 +1049,19 @@ public final class BookStorageAccess {
             }
         }
         File disk = resolveDownloadsDiskFile(baseFolder, relativePath);
-        if (disk.isFile()) {
-            //noinspection ResultOfMethodCallIgnored
-            disk.delete();
+        if (disk.isFile() && !disk.delete()) {
+            throw new Exception("Could not delete file");
         }
         File parent = disk.getParentFile();
         if (parent != null) {
             File binTwin = new File(parent, disk.getName() + ".bin");
-            if (binTwin.isFile()) {
-                //noinspection ResultOfMethodCallIgnored
-                binTwin.delete();
+            if (binTwin.isFile() && !binTwin.delete()) {
+                throw new Exception("Could not delete file");
             }
         }
         File libraryRoot = new File(android.os.Environment.getExternalStoragePublicDirectory(
             android.os.Environment.DIRECTORY_DOWNLOADS), baseFolder);
-        pruneEmptyFileParents(libraryRoot, disk.getParentFile());
+        pruneEmptyFileParents(libraryRoot, parent);
     }
 
     private static File resolveLegacyFile(String storageUri, String relativePath, boolean createParents)
@@ -1073,18 +1112,19 @@ public final class BookStorageAccess {
         return sb.toString();
     }
 
-    private static void deleteLegacyFile(String storageUri, String relativePath) {
+    private static void deleteLegacyFile(String storageUri, String relativePath) throws Exception {
+        File file;
         try {
-            File file = resolveLegacyFile(storageUri, relativePath, false);
-            if (file.exists()) {
-                //noinspection ResultOfMethodCallIgnored
-                file.delete();
-            }
-            File root = new File(storageUri.substring("file://".length()));
-            pruneEmptyFileParents(root, file.getParentFile());
-        } catch (Exception ignored) {
+            file = resolveLegacyFile(storageUri, relativePath, false);
+        } catch (Exception invalid) {
             /* invalid path — nothing to delete */
+            return;
         }
+        if (file.exists() && !file.delete()) {
+            throw new Exception("Could not delete file");
+        }
+        File root = new File(storageUri.substring("file://".length()));
+        pruneEmptyFileParents(root, file.getParentFile());
     }
 
     private static DocumentFile resolveSafPath(DocumentFile root, String relativePath, boolean create) {
@@ -1201,11 +1241,11 @@ public final class BookStorageAccess {
         return sb.toString();
     }
 
-    private static void deleteSafFile(Context context, String treeUri, String path) {
+    private static void deleteSafFile(Context context, String treeUri, String path) throws Exception {
         DocumentFile root = DocumentFile.fromTreeUri(context, Uri.parse(treeUri));
         DocumentFile file = resolveSafPath(root, path, false);
-        if (file != null && file.exists()) {
-            file.delete();
+        if (file != null && file.exists() && !file.delete()) {
+            throw new java.io.IOException("Could not delete file");
         }
         pruneEmptySafParents(root, path);
     }
@@ -2110,6 +2150,34 @@ public final class BookStorageAccess {
         }
     }
 
+    /** Mirrors JS sanitizeFileName(): NFC, forbidden/control chars → _, collapse spaces, trim, cap 120, no dot segments. */
+    private static String sanitizeImportFileName(String name) {
+        String raw = name == null ? "" : name;
+        String normalized = java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFC);
+        StringBuilder sb = new StringBuilder(normalized.length());
+        for (int i = 0; i < normalized.length(); i++) {
+            char c = normalized.charAt(i);
+            if (c < 0x20 || c == 0x7f
+                || c == '/' || c == '\\' || c == ':' || c == '*' || c == '?'
+                || c == '"' || c == '<' || c == '>' || c == '|' || c == '#') {
+                sb.append('_');
+            } else {
+                sb.append(c);
+            }
+        }
+        String cleaned = sb.toString()
+            .replaceAll("[\\s\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+", " ")
+            .trim()
+            .replaceAll("[. ]+$", "");
+        if (cleaned.length() > 120) {
+            cleaned = cleaned.substring(0, 120);
+        }
+        if (cleaned.isEmpty() || cleaned.matches("\\.+")) {
+            return "_";
+        }
+        return cleaned;
+    }
+
     public static synchronized String importContentUri(Context context, String treeUri, String contentUri)
         throws Exception {
         Uri uri = Uri.parse(contentUri);
@@ -2135,7 +2203,7 @@ public final class BookStorageAccess {
             }
         }
         if (displayName.isEmpty()) displayName = "imported-book.fb2";
-        displayName = displayName.replaceAll("[\\\\/:*?\"<>|]", "_");
+        displayName = sanitizeImportFileName(displayName);
         String nameOnly = displayName;
         String ext = "";
         int dot = displayName.lastIndexOf('.');
@@ -2147,39 +2215,122 @@ public final class BookStorageAccess {
             nameOnly = displayName.substring(0, dot);
             ext = displayName.substring(dot);
         }
-        byte[] bytes;
-        try (InputStream in = resolver.openInputStream(uri)) {
-            bytes = readStreamBytes(in);
-        }
-        String relativePath = "Imports/" + displayName;
-        int n = 2;
-        /* fileExists handles downloads://, file:// and SAF trees. DocumentFile.fromTreeUri
-           throws on the default downloads:// / file:// storage, which made import from a file
-           manager fail before anything was written. */
-        while (fileExists(context, treeUri, relativePath)) {
-            // MediaStore VIEW URIs can be opaque. Reuse only a byte-identical copy.
-            try (InputStream existing = openStorageInputStream(context, treeUri, relativePath)) {
-                if (existing != null && sameImportContent(existing, bytes)) return relativePath;
+        File bytes = File.createTempFile("inpx-import-", ".tmp", context.getCacheDir());
+        try {
+            try (InputStream in = resolver.openInputStream(uri)) {
+                if (in == null) throw new Exception("File not found");
+                try (FileOutputStream out = new FileOutputStream(bytes)) {
+                    copyStream(in, out);
+                }
             }
-            if (n > 200) throw new Exception("Too many import name conflicts");
-            relativePath = "Imports/" + nameOnly + " (" + n + ")" + ext;
-            n++;
+            String relativePath = "Imports/" + displayName;
+            int n = 2;
+            /* fileExists handles downloads://, file:// and SAF trees. DocumentFile.fromTreeUri
+               throws on the default downloads:// / file:// storage, which made import from a file
+               manager fail before anything was written. */
+            while (fileExists(context, treeUri, relativePath)) {
+                // MediaStore VIEW URIs can be opaque. Reuse only a byte-identical copy.
+                try (InputStream existing = openStorageInputStream(context, treeUri, relativePath)) {
+                    if (existing != null && sameImportContent(existing, bytes)) return relativePath;
+                }
+                if (n > 200) throw new Exception("Too many import name conflicts");
+                relativePath = "Imports/" + nameOnly + " (" + n + ")" + ext;
+                n++;
+            }
+            writeBinaryFileFromFile(context, treeUri, relativePath, bytes);
+            return relativePath;
+        } finally {
+            //noinspection ResultOfMethodCallIgnored
+            bytes.delete();
         }
-        writeBinaryFile(context, treeUri, relativePath, bytes);
-        return relativePath;
     }
 
-    private static boolean sameImportContent(InputStream existing, byte[] bytes) throws java.io.IOException {
+    private static boolean sameImportContent(InputStream existing, File bytes) throws java.io.IOException {
         byte[] buffer = new byte[16384];
-        int offset = 0;
-        while (offset < bytes.length) {
-            int count = existing.read(buffer, 0, Math.min(buffer.length, bytes.length - offset));
-            if (count <= 0) return false;
-            for (int i = 0; i < count; i++) {
-                if (buffer[i] != bytes[offset++]) return false;
+        byte[] compare = new byte[16384];
+        try (InputStream incoming = new FileInputStream(bytes)) {
+            int read;
+            while ((read = incoming.read(buffer)) != -1) {
+                int offset = 0;
+                while (offset < read) {
+                    int count = existing.read(compare, 0, Math.min(compare.length, read - offset));
+                    if (count <= 0) return false;
+                    for (int i = 0; i < count; i++) {
+                        if (compare[i] != buffer[offset + i]) return false;
+                    }
+                    offset += count;
+                }
             }
         }
         return existing.read() == -1;
+    }
+
+    private static void copyStream(InputStream in, OutputStream out) throws Exception {
+        byte[] buf = new byte[65536];
+        int read;
+        while ((read = in.read(buf)) != -1) {
+            out.write(buf, 0, read);
+        }
+        out.flush();
+    }
+
+    private static void writeBinaryFileFromFile(
+        Context context,
+        String storageUri,
+        String path,
+        File source
+    ) throws Exception {
+        requireStorageAccess(context, storageUri);
+        long totalBytes = source.length();
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        String downloadsFolder = effectiveDownloadsFolder(storageUri);
+        if (downloadsFolder != null) {
+            try (InputStream in = new FileInputStream(source)) {
+                writeDownloadsFromStream(context, downloadsFolder, path, in, md, totalBytes, null, null);
+            }
+            return;
+        }
+        if (isFileUri(storageUri)) {
+            File target = resolveLegacyFile(storageUri, path, true);
+            File parent = target.getParentFile();
+            if (parent != null && !parent.isDirectory() && !parent.mkdirs() && !parent.isDirectory()) {
+                throw new Exception("Could not create directory");
+            }
+            File tmp = File.createTempFile("inpx-import-", ".tmp", parent);
+            try {
+                try (InputStream in = new FileInputStream(source);
+                     OutputStream out = new FileOutputStream(tmp)) {
+                    copyStream(in, out);
+                }
+                if (!tmp.renameTo(target)) throw new Exception("Could not finalize imported file");
+            } finally {
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+            }
+            return;
+        }
+        try (InputStream in = new FileInputStream(source)) {
+            writeSafFromStream(context, storageUri, path, in, md, totalBytes, null, null);
+        } catch (SecurityException se) {
+            throw permissionRevokedError();
+        } catch (Exception safErr) {
+            try {
+                deleteSafFile(context, storageUri, path);
+            } catch (Exception ignored) {
+                /* best-effort cleanup of a partially written import */
+            }
+            String fallbackFolder = downloadsFolderFromSafUri(storageUri);
+            if (fallbackFolder != null) {
+                try (InputStream fallbackIn = new FileInputStream(source)) {
+                    writeDownloadsFromStream(context, fallbackFolder, path, fallbackIn, md, totalBytes, null, null);
+                }
+                return;
+            }
+            if (!hasStorageAccess(context, storageUri)) {
+                throw permissionRevokedError();
+            }
+            throw safErr;
+        }
     }
 
     /**
@@ -2248,7 +2399,10 @@ public final class BookStorageAccess {
     public static boolean appCacheFileExists(Context context, String relativePath) {
         try {
             File file = resolveAppCacheFile(context, relativePath);
-            return file.isFile() && file.length() > 0;
+            if (!file.isFile() || file.length() <= 0) return false;
+            //noinspection ResultOfMethodCallIgnored
+            file.setLastModified(System.currentTimeMillis());
+            return true;
         } catch (Exception ignored) {
             return false;
         }
@@ -2324,8 +2478,24 @@ public final class BookStorageAccess {
         }
     }
 
+    /** Per-job cancellation flag shared by the plugin bridge and the worker thread. */
+    public static final class DownloadCancelToken {
+        private volatile boolean cancelled;
+
+        public void cancel() {
+            cancelled = true;
+        }
+
+        public boolean isCancelled() {
+            return cancelled;
+        }
+    }
+
     private static final ConcurrentHashMap<String, HttpURLConnection> ACTIVE_DOWNLOADS =
         new ConcurrentHashMap<>();
+
+    private static final java.util.concurrent.atomic.AtomicLong TEMP_FILE_SEQ =
+        new java.util.concurrent.atomic.AtomicLong();
 
     /** MediaStore URI for recently written Download/* files (scoped storage — no direct disk path). */
     private static final ConcurrentHashMap<String, Uri> DOWNLOADS_URI_CACHE = new ConcurrentHashMap<>();
@@ -2378,7 +2548,12 @@ public final class BookStorageAccess {
     }
 
     public static String getAppCacheAbsolutePath(Context context, String relativePath) throws Exception {
-        return resolveAppCacheFile(context, relativePath).getAbsolutePath();
+        File file = resolveAppCacheFile(context, relativePath);
+        if (file.isFile()) {
+            //noinspection ResultOfMethodCallIgnored
+            file.setLastModified(System.currentTimeMillis());
+        }
+        return file.getAbsolutePath();
     }
 
     /** App-private copies of large SAF books — file URL instead of base64 through the JS bridge. */
@@ -2627,6 +2802,9 @@ public final class BookStorageAccess {
         HttpURLConnection conn = openUrlConnection(url, headers, "Accept", "image/*");
         try {
             int code = conn.getResponseCode();
+            if (code == 206) {
+                throw new Exception("HTTP 206 Partial Content");
+            }
             if (code == 404) {
                 return new StorageDownloadResult(0, "", 404);
             }
@@ -2681,7 +2859,30 @@ public final class BookStorageAccess {
         String jobId,
         DownloadProgressListener listener
     ) throws Exception {
+        return downloadUrlToStorage(
+            context,
+            url,
+            storageUri,
+            path,
+            headers,
+            jobId,
+            listener,
+            null
+        );
+    }
+
+    public static StorageDownloadResult downloadUrlToStorage(
+        Context context,
+        String url,
+        String storageUri,
+        String path,
+        Map<String, String> headers,
+        String jobId,
+        DownloadProgressListener listener,
+        DownloadCancelToken cancelToken
+    ) throws Exception {
         requireStorageAccess(context, storageUri);
+        checkNotCancelled(cancelToken);
         if (jobId != null && !jobId.isEmpty()) {
             // Replace any stale connection for this job (e.g. remount race).
             cancelActiveDownload(jobId);
@@ -2691,7 +2892,11 @@ public final class BookStorageAccess {
             ACTIVE_DOWNLOADS.put(jobId, conn);
         }
         try {
+            checkNotCancelled(cancelToken);
             int code = conn.getResponseCode();
+            if (code == 206) {
+                throw new Exception("HTTP 206 Partial Content");
+            }
             if (code < 200 || code >= 300) {
                 String detail = "";
                 try (InputStream err = conn.getErrorStream()) {
@@ -2709,15 +2914,25 @@ public final class BookStorageAccess {
                 }
                 throw new Exception("HTTP " + code);
             }
+            checkNotCancelled(cancelToken);
             long total = conn.getContentLengthLong();
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             try (InputStream in = conn.getInputStream()) {
-                long written = writeStorageFromStream(context, storageUri, path, in, md, total, listener);
+                long written = writeStorageFromStream(
+                    context,
+                    storageUri,
+                    path,
+                    in,
+                    md,
+                    total,
+                    listener,
+                    cancelToken
+                );
                 return new StorageDownloadResult(written, digestHex(md), code);
             }
         } finally {
             if (jobId != null && !jobId.isEmpty()) {
-                ACTIVE_DOWNLOADS.remove(jobId);
+                ACTIVE_DOWNLOADS.remove(jobId, conn);
             }
             conn.disconnect();
         }
@@ -2811,29 +3026,65 @@ public final class BookStorageAccess {
         InputStream in,
         MessageDigest md,
         long totalHint,
-        DownloadProgressListener listener
+        DownloadProgressListener listener,
+        DownloadCancelToken cancelToken
     ) throws Exception {
+        CountingInputStream counted = new CountingInputStream(in);
         String downloadsFolder = effectiveDownloadsFolder(storageUri);
         if (downloadsFolder != null) {
-            return writeDownloadsFromStream(context, downloadsFolder, path, in, md, totalHint, listener);
+            return writeDownloadsFromStream(
+                context,
+                downloadsFolder,
+                path,
+                counted,
+                md,
+                totalHint,
+                listener,
+                cancelToken
+            );
         }
         if (isFileUri(storageUri)) {
-            return writeLegacyFromStream(storageUri, path, in, md, totalHint, listener);
+            return writeLegacyFromStream(storageUri, path, counted, md, totalHint, listener, cancelToken);
         }
         try {
-            return writeSafFromStream(context, storageUri, path, in, md, totalHint, listener);
+            return writeSafFromStream(context, storageUri, path, counted, md, totalHint, listener, cancelToken);
         } catch (SecurityException se) {
             throw permissionRevokedError();
         } catch (Exception safErr) {
+            // Never replay a stream that already supplied bytes (or a cancelled/failed body).
+            if (counted.count > 0) throw safErr;
             String fallbackFolder = downloadsFolderFromSafUri(storageUri);
             if (fallbackFolder != null) {
-                return writeDownloadsFromStream(context, fallbackFolder, path, in, md, totalHint, listener);
+                return writeDownloadsFromStream(
+                    context,
+                    fallbackFolder,
+                    path,
+                    counted,
+                    md,
+                    totalHint,
+                    listener,
+                    cancelToken
+                );
             }
             if (!hasStorageAccess(context, storageUri)) {
                 throw permissionRevokedError();
             }
             throw safErr;
         }
+    }
+
+    private static void checkNotCancelled(DownloadCancelToken cancelToken) throws Exception {
+        if (cancelToken != null && cancelToken.isCancelled()) {
+            throw new Exception("Download cancelled");
+        }
+    }
+
+    private static String tempSiblingPath(String relativePath) throws Exception {
+        String safe = normalizeRelativePath(relativePath);
+        int slash = safe.lastIndexOf('/');
+        String parent = slash >= 0 ? safe.substring(0, slash + 1) : "";
+        return parent + ".inpx-tmp-" + System.nanoTime() + "-"
+            + TEMP_FILE_SEQ.incrementAndGet() + ".part";
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
@@ -2844,26 +3095,61 @@ public final class BookStorageAccess {
         InputStream in,
         MessageDigest md,
         long totalHint,
-        DownloadProgressListener listener
+        DownloadProgressListener listener,
+        DownloadCancelToken cancelToken
     ) throws Exception {
         ContentResolver resolver = context.getContentResolver();
         Uri existing = findDownloadsUri(context, baseFolder, relativePath);
+        String mimeType = mimeForPath(relativePath);
 
-        // Перезапись существующего файла на месте — insert+delete при том же имени
-        // даёт дедуп « (1)» и потерю канонического имени (книга «пропадает» после
-        // перезапуска, следующая скачка плодит « (2)» и т.д.).
         if (existing != null) {
-            try (OutputStream mediaOut = resolver.openOutputStream(existing, "wt")) {
-                if (mediaOut == null) throw new Exception("Could not open output stream");
-                long written = copyStreamDigestProgress(in, mediaOut, md, totalHint, listener);
+            ContentValues tempValues = new ContentValues();
+            tempValues.put(
+                MediaStore.MediaColumns.DISPLAY_NAME,
+                ".inpx-tmp-" + System.nanoTime() + "-" + TEMP_FILE_SEQ.incrementAndGet() + ".part"
+            );
+            tempValues.put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream");
+            tempValues.put(MediaStore.MediaColumns.RELATIVE_PATH, downloadsRelativeDir(baseFolder, relativePath));
+            tempValues.put(MediaStore.MediaColumns.IS_PENDING, 1);
+            Uri tempUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, tempValues);
+            if (tempUri == null) throw new Exception("Could not create temporary download");
+            try {
+                long written;
+                try (OutputStream stagedOut = resolver.openOutputStream(tempUri)) {
+                    if (stagedOut == null) throw new Exception("Could not open output stream");
+                    written = copyStreamDigestProgress(in, stagedOut, md, totalHint, listener);
+                }
+                // Only touch the existing MediaStore row once the whole body is staged,
+                // so cancellation/failure never truncates the previous book.
+                checkNotCancelled(cancelToken);
+                try (InputStream stagedIn = resolver.openInputStream(tempUri)) {
+                    if (stagedIn == null) throw new Exception("Could not open temporary download");
+                    try (OutputStream mediaOut = resolver.openOutputStream(existing, "wt")) {
+                        if (mediaOut == null) throw new Exception("Could not open output stream");
+                        copyRawStream(stagedIn, mediaOut);
+                    }
+                }
+                try {
+                    ContentValues fixMime = new ContentValues();
+                    fixMime.put(MediaStore.MediaColumns.MIME_TYPE, mimeType);
+                    resolver.update(existing, fixMime, null, null);
+                } catch (Exception ignored) {
+                    /* keep canonical row even if MIME update is unsupported */
+                }
                 rememberDownloadsUri(baseFolder, relativePath, existing);
                 return written;
+            } finally {
+                try {
+                    resolver.delete(tempUri, null, null);
+                } catch (Exception ignored) {
+                    /* best-effort cleanup of hidden staging row */
+                }
             }
         }
 
         ContentValues values = new ContentValues();
         values.put(MediaStore.MediaColumns.DISPLAY_NAME, fileNameFromPath(relativePath));
-        values.put(MediaStore.MediaColumns.MIME_TYPE, mimeForPath(relativePath));
+        values.put(MediaStore.MediaColumns.MIME_TYPE, mimeType);
         values.put(MediaStore.MediaColumns.RELATIVE_PATH, downloadsRelativeDir(baseFolder, relativePath));
         values.put(MediaStore.MediaColumns.IS_PENDING, 1);
 
@@ -2878,6 +3164,7 @@ public final class BookStorageAccess {
                 if (mediaOut == null) throw new Exception("Could not open output stream");
                 written = copyStreamDigestProgress(in, mediaOut, md, totalHint, listener);
             }
+            checkNotCancelled(cancelToken);
             ContentValues publish = new ContentValues();
             publish.put(MediaStore.MediaColumns.IS_PENDING, 0);
             resolver.update(uri, publish, null, null);
@@ -2897,15 +3184,34 @@ public final class BookStorageAccess {
         InputStream in,
         MessageDigest md,
         long totalHint,
-        DownloadProgressListener listener
+        DownloadProgressListener listener,
+        DownloadCancelToken cancelToken
     ) throws Exception {
         File file = resolveLegacyFile(storageUri, path, true);
         File parent = file.getParentFile();
         if (parent != null && !parent.isDirectory() && !parent.mkdirs() && !parent.isDirectory()) {
             throw new Exception("Could not create directory");
         }
-        try (FileOutputStream out = new FileOutputStream(file)) {
-            return copyStreamDigestProgress(in, out, md, totalHint, listener);
+        File tmp = new File(
+            parent,
+            ".inpx-tmp-" + System.nanoTime() + "-" + TEMP_FILE_SEQ.incrementAndGet() + ".part"
+        );
+        try {
+            long written;
+            try (FileOutputStream out = new FileOutputStream(tmp)) {
+                written = copyStreamDigestProgress(in, out, md, totalHint, listener);
+                out.getFD().sync();
+            }
+            checkNotCancelled(cancelToken);
+            if (!tmp.renameTo(file)) {
+                throw new Exception("Could not finalize download");
+            }
+            return written;
+        } finally {
+            if (tmp.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+            }
         }
     }
 
@@ -2916,14 +3222,86 @@ public final class BookStorageAccess {
         InputStream in,
         MessageDigest md,
         long totalHint,
-        DownloadProgressListener listener
+        DownloadProgressListener listener,
+        DownloadCancelToken cancelToken
     ) throws Exception {
         DocumentFile root = DocumentFile.fromTreeUri(context, Uri.parse(treeUri));
-        DocumentFile file = resolveSafPath(root, path, true);
-        if (file == null) throw new Exception("Could not create file");
-        try (OutputStream out = context.getContentResolver().openOutputStream(file.getUri(), "wt")) {
-            if (out == null) throw new Exception("Could not open output stream");
-            return copyStreamDigestProgress(in, out, md, totalHint, listener);
+        if (root == null) throw new Exception("Could not open storage folder");
+        String safe = normalizeRelativePath(path);
+        DocumentFile tmp = resolveSafPath(root, tempSiblingPath(safe), true);
+        if (tmp == null) throw new Exception("Could not create temporary file");
+        try {
+            long written;
+            try (OutputStream out = context.getContentResolver().openOutputStream(tmp.getUri(), "wt")) {
+                if (out == null) throw new Exception("Could not open output stream");
+                written = copyStreamDigestProgress(in, out, md, totalHint, listener);
+            }
+            checkNotCancelled(cancelToken);
+            DocumentFile existing = resolveSafPath(root, safe, false);
+            boolean createdTarget = false;
+            DocumentFile dest = existing;
+            if (dest == null) {
+                dest = resolveSafPath(root, safe, true);
+                if (dest == null) throw new Exception("Could not create file");
+                createdTarget = true;
+            }
+            try (InputStream staged = context.getContentResolver().openInputStream(tmp.getUri())) {
+                if (staged == null) throw new Exception("Could not open temporary file");
+                try (OutputStream finalOut = context.getContentResolver().openOutputStream(dest.getUri(), "wt")) {
+                    if (finalOut == null) throw new Exception("Could not open output stream");
+                    copyRawStream(staged, finalOut);
+                }
+            } catch (Exception commitErr) {
+                if (createdTarget) {
+                    try {
+                        //noinspection ResultOfMethodCallIgnored
+                        dest.delete();
+                    } catch (Exception ignored) {
+                        /* best-effort cleanup */
+                    }
+                }
+                throw commitErr;
+            }
+            return written;
+        } finally {
+            try {
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+            } catch (Exception ignored) {
+                /* best-effort cleanup */
+            }
+        }
+    }
+
+    private static void copyRawStream(InputStream in, OutputStream out) throws Exception {
+        byte[] buf = new byte[65536];
+        int read;
+        while ((read = in.read(buf)) != -1) {
+            out.write(buf, 0, read);
+        }
+        out.flush();
+    }
+
+    private static final class CountingInputStream extends InputStream {
+        private final InputStream in;
+        long count;
+
+        CountingInputStream(InputStream in) {
+            this.in = in;
+        }
+
+        @Override
+        public int read() throws IOException {
+            int b = in.read();
+            if (b >= 0) count++;
+            return b;
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            int n = in.read(b, off, len);
+            if (n > 0) count += n;
+            return n;
         }
     }
 
@@ -2965,6 +3343,9 @@ public final class BookStorageAccess {
                     lastNotifyMs = now;
                 }
             }
+        }
+        if (totalHint >= 0 && written != totalHint) {
+            throw new Exception("Incomplete download: expected " + totalHint + " bytes, got " + written);
         }
         primaryOut.flush();
         if (mirrorOut != null) {

@@ -46,7 +46,8 @@ import {
   useDownloadFormat,
   useServerDownloadFormats,
 } from '../lib/downloadFormatPreference';
-import { setHomeLayout, useHomeLayout } from '../lib/homeLayout';
+import { useHomeLayout } from '../lib/homeLayout';
+import { saveHomeLayoutChange } from '../lib/homeLayoutSync';
 import { forgetAccountForConfig } from '../lib/accounts';
 import HomeLayoutSettings, { HomeDeviceBlocksSettings } from './HomeLayoutSettings';
 import LauncherSettings from './LauncherSettings';
@@ -673,17 +674,11 @@ export default function SyncSettingsTab({
             <HomeLayoutSettings
               layout={homeLayout}
               onChange={(next) => {
-                const previous = homeLayout;
-                setHomeLayout(next);
-                if (!connected) return;
-                void saveUserPreferences(serverConfig, { homeLayout: next })
-                  .then((prefs) => {
-                    if (prefs.homeLayout !== undefined) setHomeLayout(prefs.homeLayout);
-                  })
-                  .catch(() => {
-                    setHomeLayout(previous);
+                void saveHomeLayoutChange(serverConfig, next, connected).then((result) => {
+                  if (result.status === 'failed') {
                     snackbar.show(t('syncSettingsTab.couldNotSaveTheHome'), undefined, 'error');
-                  });
+                  }
+                });
               }}
             />
             <HomeDeviceBlocksSettings />

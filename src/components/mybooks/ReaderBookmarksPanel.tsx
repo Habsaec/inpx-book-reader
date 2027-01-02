@@ -1,6 +1,6 @@
 import React from 'react';
 import ChoicePicker from '../../ui/ChoicePicker';
-import { Bookmark, Trash2 } from 'lucide-react';
+import { Bookmark, Pencil, Trash2 } from 'lucide-react';
 import EmptyState from '../../ui/EmptyState';
 import { theme } from '../../lib/appTheme';
 import type { LocalReaderBookmarkItem } from '../../lib/offlineReaderStore';
@@ -33,7 +33,7 @@ interface ReaderBookmarksPanelProps {
   downloadedBookIds?: string[];
   onOpenBookmark: (bookId: string, position: string, book: Book) => void;
   onRemoveBookmark?: (bookId: string, bmId: number) => void | Promise<void>;
-  onRenameBookmark?: (bookId: string, bmId: number, title: string) => void | Promise<void>;
+  onRenameBookmark?: (bookId: string, bmId: number, title: string) => void | boolean | Promise<void | boolean>;
   onGoBack?: () => void;
 }
 
@@ -72,83 +72,92 @@ export default function ReaderBookmarksPanel({
   return (
     <div className="relative flex-1 min-h-0" style={{ ['--inpx-tool' as string]: `${toolH}px` }}>
       <ul className="absolute inset-0 overflow-y-auto inpx-page-scroll px-[max(1.25rem,calc((100%_-_45rem)/2))] py-3 space-y-3">
-        {filtered.map((bm) => (
-          <li key={`${bm.bookId}-${bm.id}`} className={`${radii.lg} ${theme.card} ${elevation.card}`}>
-            <div className="px-4 py-4">
-              <button
-                type="button"
-                className={`w-full text-left ${theme.focusRing} ${radii.md} ${motion.press}`}
-                onClick={() => onOpenBookmark(bm.bookId, bm.position, bookmarkToBook(bm, serverConfig))}
-              >
-                <p className={`m-0 ${textStyles.caption} ${theme.textMuted} truncate`}>{bm.bookTitle}</p>
-              </button>
-              {editingId === `${bm.bookId}-${bm.id}` ? (
-                <form
-                  className="mt-2 space-y-2"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const next = editTitle.trim();
-                    if (!next || !onRenameBookmark) return;
-                    void onRenameBookmark(bm.bookId, bm.id, next);
-                    setEditingId(null);
-                  }}
+        {filtered.map((bm) => {
+          const key = `${bm.bookId}-${bm.id}`;
+          const editing = editingId === key;
+          const defaultLabel = isDefaultBookmarkLabel(bm.label);
+          return (
+            <li key={key} className={`${radii.lg} ${theme.card} ${elevation.card}`}>
+              <div className="px-4 py-4">
+                <button
+                  type="button"
+                  aria-label={t('readerBookmarksPanel.openBookmark', { label: bm.label })}
+                  className={`w-full text-left ${theme.focusRing} ${radii.md} ${motion.press}`}
+                  onClick={() => onOpenBookmark(bm.bookId, bm.position, bookmarkToBook(bm, serverConfig))}
                 >
-                  <input
-                    value={editTitle}
-                    onChange={(e) => setEditTitle(e.target.value)}
-                    aria-label={t('readerBookmarksPanel.bookmarkName')}
-                    placeholder={t('readerBookmarksPanel.bookmarkName')}
-                    className={`w-full min-h-11 px-3 ${radii.button} ${textStyles.body} ${theme.input} ${theme.inputFocus}`}
-                    autoFocus
-                  />
-                  <div className="flex gap-2">
-                    <button
-                      type="submit"
-                      className={`min-h-11 px-4 ${radii.button} ${textStyles.captionBold} ${theme.accentBg} ${theme.focusRing} ${motion.press}`}
-                    >
-                      {t('common.save')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditingId(null)}
-                      className={`min-h-11 px-4 ${radii.button} ${textStyles.caption} ${theme.chip} ${theme.focusRing} ${motion.press}`}
-                    >
-                      {t('common.cancel')}
-                    </button>
+                  <p className={`m-0 ${textStyles.caption} ${theme.textMuted} truncate`}>{bm.bookTitle}</p>
+                  <p className={`m-0 mt-1 ${textStyles.bodyBold} line-clamp-2`}>{bm.label}</p>
+                </button>
+                {editing ? (
+                  <form
+                    className="mt-2 space-y-2"
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const next = editTitle.trim();
+                      if (!next || !onRenameBookmark) return;
+                      if (await onRenameBookmark(bm.bookId, bm.id, next) === false) return;
+                      setEditingId(null);
+                    }}
+                  >
+                    <input
+                      value={editTitle}
+                      onChange={(e) => setEditTitle(e.target.value)}
+                      aria-label={t('readerBookmarksPanel.bookmarkName')}
+                      placeholder={t('readerBookmarksPanel.bookmarkName')}
+                      className={`w-full min-h-11 px-3 ${radii.button} ${textStyles.body} ${theme.input} ${theme.inputFocus}`}
+                      autoFocus
+                    />
+                    <div className="flex gap-2">
+                      <button
+                        type="submit"
+                        className={`min-h-11 px-4 ${radii.button} ${textStyles.captionBold} ${theme.accentBg} ${theme.focusRing} ${motion.press}`}
+                      >
+                        {t('common.save')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingId(null)}
+                        className={`min-h-11 px-4 ${radii.button} ${textStyles.caption} ${theme.chip} ${theme.focusRing} ${motion.press}`}
+                      >
+                        {t('common.cancel')}
+                      </button>
+                    </div>
+                  </form>
+                ) : null}
+                {downloadedBookIds && !downloadedBookIds.includes(bm.bookId) ? (
+                  <p className={`m-0 mt-1 ${textStyles.caption} ${theme.textMuted}`}>{t('common.notDownloaded')}</p>
+                ) : null}
+                {!editing && (onRenameBookmark || onRemoveBookmark) ? (
+                  <div className="mt-1 flex items-center gap-1">
+                    {onRenameBookmark ? (
+                      <button
+                        type="button"
+                        aria-label={t('readerBookmarksPanel.editBookmarkName')}
+                        className={`${touchMin} inline-flex items-center justify-center ${radii.button} ${theme.textMuted} ${theme.focusRing} ${motion.press}`}
+                        onClick={() => {
+                          setEditingId(key);
+                          setEditTitle(defaultLabel ? '' : bm.label);
+                        }}
+                      >
+                        <Pencil className="w-4 h-4" aria-hidden />
+                      </button>
+                    ) : null}
+                    {onRemoveBookmark ? (
+                      <button
+                        type="button"
+                        aria-label={t('readerBookmarksPanel.deleteTheBookmark')}
+                        className={`${touchMin} inline-flex items-center justify-center ${radii.button} ${semantic.error} ${theme.focusRing} ${motion.press}`}
+                        onClick={() => void onRemoveBookmark(bm.bookId, bm.id)}
+                      >
+                        <Trash2 className="w-4 h-4" aria-hidden />
+                      </button>
+                    ) : null}
                   </div>
-                </form>
-              ) : onRenameBookmark ? (
-                <button
-                  type="button"
-                  className={`mt-1 w-full text-left ${theme.focusRing} ${radii.md} ${motion.press}`}
-                  onClick={() => {
-                    setEditingId(`${bm.bookId}-${bm.id}`);
-                    setEditTitle(isDefaultBookmarkLabel(bm.label) ? '' : bm.label);
-                  }}
-                >
-                  <p className={`m-0 ${textStyles.bodyBold} line-clamp-2`}>
-                    {isDefaultBookmarkLabel(bm.label) ? t('readerBookmarksPanel.addAName') : bm.label}
-                  </p>
-                </button>
-              ) : (
-                <p className={`m-0 mt-1 ${textStyles.bodyBold} line-clamp-2`}>{bm.label}</p>
-              )}
-              {downloadedBookIds && !downloadedBookIds.includes(bm.bookId) ? (
-                <p className={`m-0 mt-1 ${textStyles.caption} ${theme.textMuted}`}>{t('common.notDownloaded')}</p>
-              ) : null}
-              {onRemoveBookmark && editingId !== `${bm.bookId}-${bm.id}` ? (
-                <button
-                  type="button"
-                  aria-label={t('readerBookmarksPanel.deleteTheBookmark')}
-                  className={`${touchMin} mt-1 inline-flex items-center justify-center ${radii.button} ${semantic.error} ${theme.focusRing} ${motion.press}`}
-                  onClick={() => void onRemoveBookmark(bm.bookId, bm.id)}
-                >
-                  <Trash2 className="w-4 h-4" aria-hidden />
-                </button>
-              ) : null}
-            </div>
-          </li>
-        ))}
+                ) : null}
+              </div>
+            </li>
+          );
+        })}
       </ul>
       {bookOptions.length > 1 && (
         <div

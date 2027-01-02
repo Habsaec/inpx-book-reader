@@ -142,7 +142,7 @@ export default function SegmentTabStrip<T extends string>({
               if (tab.id !== active) impactLight();
               onChange(tab.id);
             }}
-            className={`relative z-[1] shrink-0 min-h-10 px-3.5 ${textStyles.body} ${radii.sm} ${theme.focusRing} ${motionTokens.press} ${
+            className={`relative z-[1] shrink-0 min-h-12 px-3.5 ${textStyles.body} ${radii.sm} ${theme.focusRing} ${motionTokens.press} ${
               isActive ? theme.segActive : theme.segInactive
             }`}
           >

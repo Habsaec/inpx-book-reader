@@ -12,6 +12,7 @@ export function normalizeBookExt(ext: string | null | undefined): string {
 }
 
 export function isAppReaderFormat(ext: string | null | undefined): boolean {
+  if (/\.zip$/i.test(ext?.trim() || '') && normalizeBookExt(ext) !== 'fb2') return false;
   return APP_READER_FORMATS.has(normalizeBookExt(ext));
 }
 
@@ -32,5 +33,6 @@ const MIME_BY_EXT: Record<string, string> = {
 
 /** MIME type for the «open with» intent (Android picks the apps by it). */
 export function bookMimeType(ext: string | null | undefined): string {
+  if (/\.zip$/i.test(ext?.trim() || '')) return 'application/zip';
   return MIME_BY_EXT[normalizeBookExt(ext)] || 'application/octet-stream';
 }

@@ -7,7 +7,7 @@ describe('bookFormats', () => {
     for (const ext of ['epub', 'FB2', 'fb2.zip', 'fbz', 'mobi', 'azw3', 'cbz', 'pdf', 'txt', '', undefined]) {
       expect(isAppReaderFormat(ext)).toBe(true);
     }
-    for (const ext of ['djvu', 'cbr', 'rtf', 'docx', '.DJVU']) {
+    for (const ext of ['djvu', 'cbr', 'rtf', 'docx', 'epub.zip', 'txt.zip', 'PDF.ZIP', '.DJVU']) {
       expect(isAppReaderFormat(ext)).toBe(false);
     }
   });
@@ -15,6 +15,7 @@ describe('bookFormats', () => {
   it('normalizes extensions and picks a MIME type for the open-with intent', () => {
     expect(normalizeBookExt('.PDF')).toBe('pdf');
     expect(normalizeBookExt('djvu.zip')).toBe('djvu');
+    expect(bookMimeType('pdf.zip')).toBe('application/zip');
     expect(bookMimeType('djvu')).toBe('image/vnd.djvu');
     expect(bookMimeType('docx')).toBe('application/vnd.openxmlformats-officedocument.wordprocessingml.document');
     expect(bookMimeType('xyz')).toBe('application/octet-stream');

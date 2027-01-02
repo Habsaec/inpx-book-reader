@@ -291,6 +291,17 @@ export default function FoliateReader({
         accepted,
       }, '*');
       if (positionPromptGenRef.current !== promptGen) return;
+    } catch {
+      // Never leave the iframe waiting for a response that will not come.
+      try {
+        source.postMessage({
+          type: 'inpx-reader-position-prompt-response',
+          requestId,
+          accepted: false,
+        }, '*');
+      } catch {
+        /* iframe is gone */
+      }
     } finally {
       if (positionPromptGenRef.current !== promptGen) {
         positionPromptBusyRef.current = false;
@@ -1217,7 +1228,7 @@ export default function FoliateReader({
   }, [nextInSeries, iframeSrc]);
 
   useBackHandler(() => {
-    if (loadError || !iframeSrc) {
+    if (loadError || !iframeSrc || iframeRef.current?.contentDocument?.readyState === 'loading') {
       if (loadError) onClose();
       else void requestClose();
       return true;

@@ -34,7 +34,7 @@ export async function getSafeAreaInsets(): Promise<SafeAreaInsets> {
   if (Capacitor.isNativePlatform()) {
     try {
       const native = await ReaderNative.getSafeAreaInsets();
-      if (native && (native.top > 0 || native.bottom > 0)) {
+      if (native && (native.top > 0 || native.bottom > 0 || native.left > 0 || native.right > 0)) {
         return {
           top: Number(native.top) || 0,
           bottom: Number(native.bottom) || 0,

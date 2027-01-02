@@ -36,11 +36,10 @@ export function applyUiFontScale(value: number): void {
 export async function installUiFontScale(): Promise<void> {
   if (!Capacitor.isNativePlatform()) return;
   try {
-    const res = await Promise.race([
-      ReaderNative.getFontScale(),
+    await Promise.race([
+      ReaderNative.getFontScale().then(res => applyUiFontScale(res.fontScale)),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), NATIVE_TIMEOUT_MS)),
     ]);
-    if (res) applyUiFontScale(res.fontScale);
   } catch {
     // older native shell without getFontScale — stay at 100%
   }

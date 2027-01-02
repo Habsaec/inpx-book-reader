@@ -13,7 +13,7 @@ import { t } from '../i18n';
 import { downloadFormatLabel } from '../lib/downloadFormatPreference';
 
 function looksLikeAuthDownloadError(message: string): boolean {
-  return /401|403|устарела|недостаточно прав/i.test(message);
+  return /401|403|СѓСЃС‚Р°СЂРµР»Р°|РЅРµРґРѕСЃС‚Р°С‚РѕС‡РЅРѕ РїСЂР°РІ/i.test(message);
 }
 
 export function useDownloadPipeline(opts: {
@@ -73,7 +73,6 @@ export function useDownloadPipeline(opts: {
 
       try {
         if (downloadQueue.isAborted(enriched.id)) {
-          await removeBookFromDirectory(storageDirectory, paths.localFileName, paths.chaptersPath);
           throw new Error(t('downloadQueue.cancelled'));
         }
         if (native) {
@@ -82,11 +81,11 @@ export function useDownloadPipeline(opts: {
           await verifyBookFileIntegrity(storageDirectory, paths.localFileName, byteLength, digest);
         }
       } catch (err) {
-        await removeBookFromDirectory(storageDirectory, paths.localFileName, paths.chaptersPath);
+        if (!native) await removeBookFromDirectory(storageDirectory, paths.localFileName, paths.chaptersPath).catch(() => {});
         throw err;
       }
       if (downloadQueue.isAborted(enriched.id)) {
-        await removeBookFromDirectory(storageDirectory, paths.localFileName, paths.chaptersPath);
+        if (!native) await removeBookFromDirectory(storageDirectory, paths.localFileName, paths.chaptersPath).catch(() => {});
         throw new Error(t('downloadQueue.cancelled'));
       }
       const record: Book = {
@@ -151,7 +150,7 @@ export function useDownloadPipeline(opts: {
           onAuthExpiredRef.current?.();
         }
         snackbarShowRef.current(
-          `«${book.title || t('common.book')}»: ${error}`,
+          `В«${book.title || t('common.book')}В»: ${error}`,
           undefined,
           'error',
         );

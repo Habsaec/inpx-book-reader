@@ -5,7 +5,6 @@ import android.content.res.Configuration;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import java.io.File;
-import java.util.Calendar;
 
 /**
  * Resolves splash background (light/dark) from saved app theme in SQLite app_meta.
@@ -19,9 +18,13 @@ public final class SplashThemeResolver {
     private SplashThemeResolver() {}
 
     public static boolean useDarkSplash(Context context) {
-        String mode = readAppThemeMode(context);
+        boolean systemDark = isSystemDark(context);
+        return resolveDarkMode(readAppThemeMode(context), systemDark);
+    }
+
+    static boolean resolveDarkMode(String mode, boolean systemDark) {
         if (mode == null || mode.isEmpty()) {
-            return isSystemDark(context);
+            return systemDark;
         }
         switch (mode) {
             case "dark":
@@ -30,11 +33,10 @@ public final class SplashThemeResolver {
             case "sepia":
                 return false;
             case "auto":
-                return isAutoDark();
             case "system":
             case "server":
             default:
-                return isSystemDark(context);
+                return systemDark;
         }
     }
 
@@ -46,11 +48,6 @@ public final class SplashThemeResolver {
         int nightMode =
             context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
         return nightMode == Configuration.UI_MODE_NIGHT_YES;
-    }
-
-    private static boolean isAutoDark() {
-        int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-        return hour >= 20 || hour < 7;
     }
 
     private static String readAppThemeMode(Context context) {

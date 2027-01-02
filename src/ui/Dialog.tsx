@@ -41,9 +41,6 @@ interface DialogContextValue {
 
 const DialogContext = React.createContext<DialogContextValue | null>(null);
 
-const FOCUSABLE_SELECTOR =
-  'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
-
 export function useDialog(): DialogContextValue {
   const ctx = React.useContext(DialogContext);
 
@@ -61,46 +58,6 @@ function DialogModal({
   open: boolean;
   onClose: (result: boolean) => void;
 }) {
-  const [panelEl, setPanelEl] = React.useState<HTMLDivElement | null>(null);
-
-  React.useEffect(() => {
-    if (!open || !panelEl) return;
-
-    const focusables = () =>
-      Array.from(panelEl.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-        (el) => !el.hasAttribute("disabled"),
-      );
-
-    focusables()[0]?.focus();
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onClose(false);
-        return;
-      }
-      if (e.key !== "Tab") return;
-
-      const items = focusables();
-      if (!items.length) return;
-
-      const firstEl = items[0];
-      const lastEl = items[items.length - 1];
-      const active = document.activeElement;
-
-      if (e.shiftKey && active === firstEl) {
-        e.preventDefault();
-        lastEl.focus();
-      } else if (!e.shiftKey && active === lastEl) {
-        e.preventDefault();
-        firstEl.focus();
-      }
-    };
-
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [onClose, open, panelEl]);
-
   return (
     <DragSheet
       open={open}
@@ -111,7 +68,7 @@ function DialogModal({
       zClass="z-[600]"
       className={`w-full max-w-lg rounded-t-[var(--app-radius-lg)] rounded-b-none border-t ${theme.sheet} ${elevation.sheet} px-5 pt-3 space-y-4 overscroll-contain`}
     >
-      <div ref={setPanelEl}>
+      <div>
         <SheetDragHandle />
         <h2
           id="dialog-title"
